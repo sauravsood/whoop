@@ -276,6 +276,8 @@
   // ---------- live data ----------
   const series = []; // [t, hr] for the chart (last 10 min)
   function onLive(x) {
+    if (away) away.hr++;
+    tick();
     if (!session) newSession();
     session.end = x.t;
     if (x.hr > 0) {
@@ -519,7 +521,23 @@
     return h;
   }
   // Keep catching up while the page is open.
-  setInterval(() => { if (!document.hidden && !withheld && Date.now() - lastHist > 15 * 60000) syncHistory(); }, 60000);
+  // Also in the background, where a browser allows that. There, timers may be
+  // held back while Bluetooth packets still arrive, so both of them call this.
+  let lastTick = Date.now(), away = null;
+  function tick() {
+    const now = Date.now();
+    if (away) { away.ticks++; away.longest = Math.max(away.longest, now - lastTick); }
+    lastTick = now;
+    if (paired && !withheld && now - lastHist > 15 * 60000) syncHistory();
+  }
+  setInterval(tick, 5000);
+  // Measures by itself what this browser really does in the background.
+  function awayReport() {
+    if (!away) return;
+    const a = away, secs = Math.round((Date.now() - a.t) / 1000); away = null;
+    log('Was in the background for ' + secs + ' s: ' + a.hr + ' heart rate packets, ' + a.ticks + ' timer or packet wake-ups, longest silence ' + Math.round(Math.max(a.longest, Date.now() - Math.max(lastTick, a.t)) / 1000) + ' s.');
+    uploadLog();
+  }
 
   // Keeps trying by itself until live data flows, then stops.
   async function run(maxTries, quiet) {
@@ -734,8 +752,8 @@
   // An iPhone pairing prompt usually takes focus from the page: a hint that it appeared.
   ['blur', 'focus'].forEach((k) => window.addEventListener(k, () => { if (pairingNow) log('Page ' + k + ' during pairing.'); }));
   window.addEventListener('pagehide', persistSession);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { log('App hidden.'); persistSession(); DB.flush(); syncNow(); return; }
-    log('App back on screen.');
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { log('App hidden.'); lastTick = Date.now(); away = { t: Date.now(), hr: 0, ticks: 0, longest: 0 }; persistSession(); DB.flush(); syncNow(); return; }
+    log('App back on screen.'); awayReport();
     versionReady = checkVersion();
     // iOS pauses the page in the background and the link may have died unnoticed.
     if (demo || !wantConnected || connecting || !band) return;

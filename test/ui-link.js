@@ -95,6 +95,13 @@ const assert = require('assert');
       const r = await page.evaluate(async () => [(await StrapStore.sessions()).some((s) => s.id === 5 && s.hr.length === 2), localStorage.getItem('strap.sessions.v1')]);
       assert.deepStrictEqual(r, [true, null]);
     }),
+    scene('background: packets that arrive are counted, and a report is logged', {}, async (page, txt) => {
+      await page.waitForTimeout(2500);
+      const hide = (h) => page.evaluate((v) => { Object.defineProperty(document, 'hidden', { configurable: true, value: v }); document.dispatchEvent(new Event('visibilitychange')); }, h);
+      await hide(true); await page.waitForTimeout(3000); await hide(false); await page.waitForTimeout(300);
+      const m = /background for (\d+) s: (\d+) heart rate packets/.exec(await txt('log'));
+      assert.ok(m && +m[1] === 3 && +m[2] >= 2, String(m)); await live(txt);
+    }),
     scene('disconnect button stops it for good', {}, async (page, txt) => {
       await page.waitForTimeout(3000); await page.click('#disconnect'); await page.waitForTimeout(5000);
       assert.strictEqual(await txt('status'), 'Not connected');
