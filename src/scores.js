@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 3; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 4; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -314,12 +314,13 @@
   // One HRV for the night. WHOOP says it weights slow wave sleep and the later
   // part of the night; here later windows count up to three times as much as the
   // first, and windows in deep sleep (or, without stages, the calmest third by
-  // heart rate) count double. Weighted median, so a few bad windows don't matter.
+  // heart rate) count up to double, by how much of the window was deep. Weighted median, so a few bad windows don't matter.
   function nightHrv(ln, at, s) {
     const hrs = s.curve.filter((x) => x != null), calm = quantile(hrs, 0.33), n = s.curve.length;
     const rows = ln.map((v, k) => {
-      const i = at[k], deep = s.stage5 ? s.stage5[i] === 'd' : s.curve[i] != null && s.curve[i] <= calm;
-      return [v, (0.5 + i / n) * (deep ? 2 : 1)];
+      const i = at[k], st = s.stages && s.stages.slice(i * 10, i * 10 + 10);
+      const deep = st ? (st.split('d').length - 1) / 10 : s.curve[i] != null && s.curve[i] <= calm ? 1 : 0;
+      return [v, (0.5 + i / n) * (1 + deep)];
     }).sort((a, b) => a[0] - b[0]);
     const half = rows.reduce((a, x) => a + x[1], 0) / 2;
     let sum = 0;
@@ -485,8 +486,15 @@
 
   // ---------- recovery ----------
   // Spread of a personal baseline, pulled towards a typical value while there
-  // are few nights, so one odd night can't swing the score.
-  function baseline(vals, prior) {
+  // are few nights, so one odd night can't swing the score. From seven values
+  // on, outliers are pulled in to 3 robust SDs of the median first, so a few
+  // nights of illness don't widen "usual" for a month.
+  function baseline(all, prior) {
+    let vals = all;
+    if (all.length >= 7) {
+      const m = median(all), q = 3 * 1.4826 * median(all.map((x) => Math.abs(x - m)));
+      if (q > 0) vals = all.map((x) => clamp(x, m - q, m + q));
+    }
     const n = vals.length, s = n > 1 ? sd(vals) : 0;
     return { n, mean: mean(vals), sd: Math.sqrt((n * s * s + 5 * prior * prior) / (n + 5)) };
   }
@@ -504,7 +512,7 @@
     let off = 0;
     for (const k of ['resp', 'temp']) if (base[k] && night[k] != null) {
       z[k] = (night[k] - base[k].mean) / base[k].sd;
-      off += 0.2 * clamp(Math.abs(z[k]) - 1.5, 0, 2);
+      off += 0.35 * clamp(Math.abs(z[k]) - 1.5, 0, 2);
     }
     return { score: Math.round(clamp(100 * normCdf(sum / w / spread - off), 1, 99)), z };
   }

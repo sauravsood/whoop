@@ -118,4 +118,8 @@ t('body age: better habits read younger, each part has a cap', () => {
   const d = (o) => ({ hrMin: 900, zones: [o.z, 0, 0, 0, 0], consistency: o.c, sleep: { asleep: o.h * 60, rhr: o.r }, workouts: [] }), y = (o) => S.healthYears(Array(30).fill(d(o))).years;
   assert.ok(y({ z: 40, c: 88, h: 7.5, r: 52 }) < -2); assert.ok(y({ z: 0, c: 60, h: 5, r: 80 }) > 4); near(y({ z: 75 / 7, c: 81, h: 7.5, r: 65 }), 0, 0.05);
 });
+t('a few ill nights do not widen the usual range', () => {
+  const v = Array.from({ length: 27 }, (_, i) => 55 + (i % 5) - 2), a = S.baseline(v, 2.5), b = S.baseline(v.concat([75, 78, 76]), 2.5);
+  assert.ok(b.sd < 1.7 * a.sd, b.sd + ' ' + a.sd); assert.ok(b.mean - a.mean < 1);
+});
 console.log(n + ' passed');

@@ -1,30 +1,54 @@
-# WHOOP features and where this app stands
+# Scorecard: WHOOP's features against this app
 
-Structure and behaviour follow the same ideas; the name, artwork, code and formulas are our own. "Estimated" means a published method or our own stated rule, never WHOOP's formula. See [scores.md](scores.md).
+- **Matched**: works the same way and looks the same as WHOOP's public screenshots, with our own name, icons and code.
+- **Close**: same idea and layout, with a difference that is written down.
+- **Estimated**: same inputs and scale where WHOOP publishes them, but the formula is ours, because WHOOP's is private. The numbers will differ. See [scores.md](scores.md).
+- **Not possible**: the real limit is written next to it.
 
-| Feature | Status | Notes |
-|---|---|---|
-| Home with Sleep, Recovery and Strain dials | Done | Tap a dial for detail |
-| Day timeline, plan, dashboard numbers, streak | Done | |
-| + button: start or log an activity | Done | Live clock and heart rate; own strain, zones, calories |
-| Automatic activity detection | Done | From heart rate; you name it |
-| Recovery | Estimated | After 4 earlier nights |
-| Strain, activity strain, zones, calories | Estimated | |
-| Strain target | Estimated | Our own guide from recovery |
-| Sleep time, efficiency, regular bedtimes, need, debt | Estimated | Times can be corrected |
-| Sleep planner | Done | Bedtime from your wake time |
-| Naps | Done | Only with the band's stored history |
-| Stress monitor and breathing session | Estimated | 0 to 3, after 3 waking hours on earlier days |
-| Health monitor: HRV, resting heart rate, breathing rate | Estimated | |
-| Skin temperature, steps | Done | Only with the band's stored history |
-| Journal and effect on recovery | Done | Own questions allowed |
-| Trends, weekly report | Done | 7 to 60 days |
-| Data export | Done | On the Band page |
-| Light, deep and REM sleep | Not possible reliably | The band sends no stages |
-| Blood oxygen | Not possible yet | Raw value's meaning is unknown |
-| Body age and pace of aging | Not included | No published formula to do it honestly |
-| Haptic alarm | Not built | Needs a private band command |
-| ECG, blood pressure | Not possible | Different hardware and medical clearance |
-| AI coach | Not built | Would need a paid AI service |
-| Teams, community | Not built | This is a one-person app |
-| Recording with the page closed | Depends on the band | Relies on the band releasing its stored history |
+Screens were compared with the App Store screenshots of 29 December 2026 and WHOOP's support articles. Screens WHOOP doesn't show in public are our best reading of its descriptions.
+
+| Area | Feature | Status | Why |
+|---|---|---|---|
+| Home | Three rings: Sleep, Recovery, Strain with target arc | Matched | |
+| Home | Day switcher, streak, battery, insight cards | Close | Insight sentences come from fixed rules |
+| Home | Health and Stress Monitor cards, My Day, activities, Tonight's Sleep | Matched | |
+| Home | My Plan | Close | Four fixed weekly goals |
+| Home | My Dashboard you can edit | Matched | |
+| Home | Daily Outlook | Close | Fixed rules instead of an AI writer |
+| Recovery | Page, four drivers, arrows against 30 days, breakdown | Matched | |
+| Recovery | The score | Estimated | Same inputs, colours and baseline; private weights |
+| Sleep | Page, four parts, poor / sufficient / optimal | Matched | Same thresholds |
+| Sleep | Sleep Performance, consistency, need, debt | Estimated | Private weights |
+| Sleep | Awake, light, deep, REM, restorative sleep, latency, wake events | Estimated | From heart rate, 68% right against sleep-lab nights; not tested on this band |
+| Sleep | Sleep planner with goals and bedtime | Close | No vibrating alarm |
+| Sleep | Naps | Estimated | Need the band's stored history |
+| Strain | Page, zones, strength time, steps, target | Matched | Same zone limits |
+| Strain | The score | Estimated | Heart part only |
+| Strain | Muscle load, Strength Trainer | Not possible to match | WHOOP works it out from movement with a private method and exercise library |
+| Strain | Start, log, detect and name activities | Close | Fewer sports; detection from heart rate |
+| Health | Health Monitor ranges: breathing, resting rate, HRV, skin temperature | Estimated | |
+| Health | Blood oxygen | Not possible yet | The band sends a raw value whose meaning isn't public |
+| Health | Healthspan: body age, pace of aging | Estimated | Weekly update and layout as in WHOOP; own method from published studies; no VO2 max (ours comes from resting rate, which is already counted) or lean body mass |
+| Health | VO2 max | Estimated | Simple heart rate formula |
+| Health | ECG, blood pressure | Not possible | Other hardware and medical clearance |
+| Health | Cycle and pregnancy insights, blood tests | Not possible from the band alone | Need cycle entries or a lab |
+| Stress | 0 to 3 through the day, levels, week comparison; total day, sleep and non-activity trends | Estimated | Private formula |
+| Stress | Relaxation and alertness breathing | Close | Own exercises |
+| Journal | Yes / no habits, choose what to track, own questions | Close | 32 habits, not 160+ |
+| Journal | Recovery Impact Analysis | Close | Same layout; own statistics |
+| Trends | Week, month, 6 months for every number, weekly report | Close | Reports are read on screen, no PDF |
+| Coach | Chat | Not possible privately | Needs an AI service, and health data would leave this app |
+| Community | Teams, leaderboards | Not possible | One person uses this app |
+| Band | Live heart rate, stored history, cloud copy | See the README | Owned by the sync code |
+| Band | Vibrating alarm | Not possible yet | Sending it needs a band command WHOOP doesn't publish; not tried, to avoid harming the band |
+| App | Notifications and home-screen widgets | Not possible | Bluefy pages can't send them |
+| App | Recording with the page closed | Depends on the band | It relies on the band's own memory and catches up when opened |
+
+## Outside review, 29 December 2026
+
+Gemini compared the screens with the App Store pictures and criticised the scoring. Each point was checked before anything changed.
+
+- **Used:** no tab bar on detail pages, larger link arrow, wording, baselines that resist outliers, a stronger pull from odd breathing or temperature, and deep sleep weighted by share instead of simply doubled.
+- **Already there:** the link between HRV and resting rate in the recovery spread, a sleep need with strain and debt, walking and exercise left out of stress, the background gradient, inset legend and square check mark.
+- **Not used:** ignoring the later night in HRV, because WHOOP's own patent takes slow wave sleep nearest waking; lower targets at low recovery, because no published figure supports it.
+- **Real limits:** muscle load, movement-based sleep stages until the band's stored movement data is confirmed, and recording while the page is closed, which a native app would do better.
