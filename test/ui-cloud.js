@@ -28,7 +28,7 @@ const fs = require('fs');
       uploads.push(JSON.parse(req.postData()));
       const last = uploads[uploads.length - 1].records;
       if (last && failOnce()) { uploads.pop(); return route.fulfill({ status: 500, body: '{}' }); }
-      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, stored: last ? { n: last.n } : undefined }) });
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, stored: last ? { n: last.n, sha256: require('crypto').createHash('sha256').update(Buffer.from(last.data, 'base64')).digest('hex') } : undefined }) });
     }
     route.fulfill({ status: 404, body: '' });
   });

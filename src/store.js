@@ -180,7 +180,8 @@
     split,
     async sessions() { return (await all('sessions')).sort((a, b) => b.id - a.id); },
     async saveSession(s) { await tx('sessions', 'readwrite', (st) => st.put(s)); },
-    pack, unpack,
+    pack, unpack, fromB64,
+    async sha256(b) { return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', b)), (x) => x.toString(16).padStart(2, '0')).join(''); },
   };
   root.StrapStore = Store;
 

@@ -39,7 +39,7 @@ Written from scratch. Protocol knowledge comes from the open-source [OpenStrap](
 The band records one summary per second by itself, whether or not a phone is near. WHOOP says it keeps up to 14 days. After the one-time unlock, the app fetches what it has missed on every connection and every 15 minutes while open.
 
 - Rule: every packet of a batch is stored raw, whatever its type, and confirmed on the phone and in D1 before the band is told it may erase the batch. Nothing stored, no acknowledgement. Version 3 broke this rule by skipping packet types it did not know.
-- `HISTORY_MODE` in `src/index.html` is `probe` for now: it stores the first batch and gives the band no answer, so nothing is erased. `sync` turns the full transfer on.
+- `HISTORY_MODE` in `src/index.html` is `sync`. `probe` stores the first batch and gives the band no answer, for a safe look at a new firmware.
 - Batches are checked against the band's packet count, damaged packets, and gaps in the record numbers.
 - The page compares itself with `version.json` before it talks to the band. An old copy reloads itself, and history stays off if the check fails.
 - Raw packets go to `band_records` in D1. A new or wiped phone restores them from there.

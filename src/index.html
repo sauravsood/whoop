@@ -146,7 +146,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '4';
+  const LOGKEY = 'strap.log.v1', VERSION = '5';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -459,9 +459,9 @@
     try { const t = await DB.newest(); $('hist').textContent = t ? 'synced to ' + when(t) : 'not synced yet'; } catch (e) {}
   }
   // 'probe' only reads: it stores the first batch and gives the band no answer, so
-  // the band erases nothing. 'sync' acknowledges, and only after every packet is
+  // the band erases nothing. It passed on the real band on 2026-12-29. 'sync' acknowledges, and only after every packet is
   // confirmed on this phone AND in the cloud database.
-  const HISTORY_MODE = window.strapHistoryMode || 'probe';
+  const HISTORY_MODE = window.strapHistoryMode || 'sync';
   let probed = false;
   async function keep(packets) {
     const b = await DB.saveRecords(packets);
@@ -482,6 +482,7 @@
     try {
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
       $('hist').textContent = 'asking the band…';
+      if (!probe) msg('good', 'Syncing the band\'s stored history. Keep this page on screen until it says it is caught up.');
       log('History ' + (probe ? 'read-only check' : 'sync') + ' started.');
       const t0 = Date.now(); let shown = 0;
       h = await b.syncHistory({
@@ -491,7 +492,7 @@
         onProgress: (o) => {
           if (Date.now() - shown < 500) return;
           shown = Date.now();
-          $('hist').textContent = o.records.toLocaleString() + ' records' + (o.newest ? ', up to ' + when(o.newest) : ', reading older entries');
+          $('hist').textContent = (o.part ? Math.floor(o.part * 100) + '%, ' : '') + (o.records ? o.records.toLocaleString() + ' health records' + (o.newest ? ', up to ' + when(o.newest) : '') : 'saving the band\'s own logs');
         },
       });
       if (h.result === 'probed') probed = true;
@@ -510,6 +511,9 @@
       } else if (h.result === 'storage' || h.result === 'unsaved') {
         $('hist').textContent = 'stopped, band kept its data';
         msg('warn', 'The sync stopped because a batch could not be stored safely. The band was not told to erase it, so it will be offered again.');
+      } else if (h.result === 'complete' && h.packets && !h.records) {
+        $('hist').textContent = 'caught up, no health records yet';
+        msg('good', 'Caught up. Everything the band held is saved: ' + h.packets.toLocaleString() + ' log entries, and no heart rate or sleep records so far.');
       } else if (h.records > 60) {
         msg('good', 'Caught up ' + h.records.toLocaleString() + ' stored records from the band' + (h.result === 'complete' ? '.' : '. The rest follows on the next sync.'));
       }
@@ -650,7 +654,7 @@
     const r = await cloudPost({ records: Object.assign(p, { id: b.id, serial: bandInfo.serial, t0: b.t0, t1: b.t1 }) });
     if (!r.ok) throw new Error('cloud answered ' + r.status);
     const a = await r.json();
-    if (!a.stored || a.stored.n !== b.n) throw new Error('cloud did not confirm the data');
+    if (!a.stored || a.stored.n !== b.n || a.stored.sha256 !== await DB.sha256(DB.fromB64(p.data))) throw new Error('cloud did not confirm the data');
     await DB.markSent([b]);
   }
   // Upload whatever each session has that the cloud hasn't seen, in chunks.

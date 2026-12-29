@@ -58,7 +58,8 @@
     function dataRangeBody() {
       const b = new Array(65).fill(0);
       b[0] = 1;
-      le32(5000).forEach((v, i) => (b[21 + i] = v));
+      le32(flash.count).forEach((v, i) => (b[9 + i] = v)); le32(flash.trim).forEach((v, i) => (b[13 + i] = v));
+      le32(131072).forEach((v, i) => (b[21 + i] = v));
       le32(flash.count - flash.trim).forEach((v, i) => (b[25 + i] = v));
       le32(now() - 86400).forEach((v, i) => (b[33 + i] = v));
       le32(now()).forEach((v, i) => (b[57 + i] = v));

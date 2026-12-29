@@ -92,7 +92,12 @@ await t('stored band records round-trip byte for byte; a retry is a no-op', asyn
   const Store = createRequire(import.meta.url)('../src/store.js');
   const recs = Array.from({ length: 300 }, (_, i) => Uint8Array.from({ length: 112 }, (_, j) => (i * j + 7) & 255));
   const body = { records: { id: 'a_b_300', serial: 'SIM1', t0: 100, t1: 399, ...(await Store.pack(recs)) } };
-  for (let i = 0; i < 2; i++) assert.strictEqual((await call(sync, 'POST', '/api/sync', { env, key: KEY, body })).status, 200);
+  const { createHash } = await import('node:crypto');
+  const sha256 = createHash('sha256').update(Buffer.from(body.records.data, 'base64')).digest('hex');
+  for (let i = 0; i < 2; i++) assert.strictEqual((await call(sync, 'POST', '/api/sync', { env, key: KEY, body })).data.stored.sha256, sha256);
+  // Same id with other bytes: the answer shows what is really stored, so the phone notices.
+  const other = { records: { ...body.records, data: btoa('something else') } };
+  assert.strictEqual((await call(sync, 'POST', '/api/sync', { env, key: KEY, body: other })).data.stored.sha256, sha256);
   const r = await call(records, 'GET', '/api/records?after=0', { env, key: KEY });
   assert.strictEqual(r.data.records.length, 1);
   assert.deepStrictEqual(await Store.unpack(r.data.records[0]), recs);

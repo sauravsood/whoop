@@ -24,10 +24,12 @@ export async function onRequestPost({ request, env }) {
       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`)
       .bind(r.id, str(r.serial, 40), r.t0, r.t1, r.n, r.len, r.enc, bytes, Date.now()).run();
     // Read it back: the band may erase its copy on the strength of this answer.
-    const { results } = await env.DB.prepare('SELECT n, length(data) AS bytes FROM band_records WHERE id = ?1').bind(r.id).all();
+    const { results } = await env.DB.prepare('SELECT n, data FROM band_records WHERE id = ?1').bind(r.id).all();
     const row = results[0];
-    if (!row || row.n !== r.n || row.bytes !== bytes.length) return json({ error: 'not stored' }, 500);
-    return json({ ok: true, stored: { n: row.n, bytes: row.bytes } });
+    if (!row || row.n !== r.n) return json({ error: 'not stored' }, 500);
+    const kept = new Uint8Array(row.data);
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', kept));
+    return json({ ok: true, stored: { n: row.n, bytes: kept.length, sha256: Array.from(hash, (x) => x.toString(16).padStart(2, '0')).join('') } });
   }
 
   if (b && b.journal) {

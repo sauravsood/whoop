@@ -563,6 +563,12 @@
         if (await answer([1].concat(m.token))) out.batches++;
         else if (!this.gone) finish('stalled');
         run.last = Date.now();
+        // The token starts with the page the band has read up to.
+        const c = out.range && out.range.cursor, cap = out.range && out.range.totalPages;
+        if (c && cap) {
+          const total = (c.write - c.trim + cap) % cap, done = (word - c.trim + cap) % cap;
+          if (total && done <= total) out.part = done / total;
+        }
         if (o.onProgress) o.onProgress(out);
       };
       // The end of the stream is never acknowledged; leftovers are still stored.

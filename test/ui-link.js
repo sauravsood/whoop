@@ -7,7 +7,7 @@ const assert = require('assert');
   async function scene(name, simOpts, fn) {
     const ctx = await browser.newContext(); const page = await ctx.newPage();
     const errors = []; page.on('pageerror', (e) => errors.push(e.message));
-    await page.addInitScript(([o, mode]) => { window.simOpts = o; window.strapHistoryMode = mode; }, [simOpts, /read-only/.test(name) ? undefined : 'sync']);
+    await page.addInitScript(([o, mode]) => { window.simOpts = o; window.strapHistoryMode = mode; }, [simOpts, /read-only/.test(name) ? 'probe' : undefined]);
     await page.addInitScript(require('./fake-bluetooth.js'));
     await page.goto('file://' + __dirname + '/../index.html#band');
     await page.click('#connect');
@@ -76,11 +76,18 @@ const assert = require('assert');
       await page.reload(); await page.waitForTimeout(5000); await live(txt);
       assert.strictEqual(await page.evaluate(() => window.simFlash.trim), 100);
     }),
-    scene('history is read-only by default: the band gives nothing up', { historyLocked: false, historyRecords: 200, mtu: 185 }, async (page, txt) => {
+    scene('read-only mode: the band gives nothing up', { historyLocked: false, historyRecords: 200, mtu: 185 }, async (page, txt) => {
       await page.waitForTimeout(1500); await page.click('#pair'); await page.click('#pair'); await page.waitForTimeout(4000); await live(txt);
       assert.deepStrictEqual(await page.evaluate(() => [window.simFlash.trim, window.sim.commandsSeen.includes(0x17)]), [0, false]);
       assert.match(await txt('hist'), /nothing erased/);
       assert.strictEqual(await page.evaluate(() => StrapStore.count()), 1);
+    }),
+    scene('a band that only kept logs: they are saved, and the page says so', { historyLocked: false, historyRecords: 300, mtu: 185 }, async (page, txt) => {
+      await page.evaluate(() => { window.simOpts.kind = (i) => (i % 3 ? 0x32 : 0x30); });
+      await page.waitForTimeout(1500); await page.click('#disconnect'); await page.waitForTimeout(300); await page.click('#connect'); await page.waitForTimeout(1500);
+      await page.click('#pair'); await page.click('#pair'); await page.waitForTimeout(5000); await live(txt);
+      assert.match(await txt('hist'), /no health records yet/); assert.match(await txt('msg'), /300 log entries/);
+      assert.strictEqual(await page.evaluate(async () => (await StrapStore.unsent(999)).reduce((a, b) => a + b.n, 0)), 300);
     }),
     scene('storage fails: sync stops, the band keeps its records', { historyLocked: false, historyRecords: 200, mtu: 185 }, async (page, txt) => {
       await page.waitForTimeout(1500);
