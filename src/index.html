@@ -145,7 +145,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '3';
+  const LOGKEY = 'strap.log.v1', VERSION = '3-safe';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -439,6 +439,8 @@
   }
   async function syncHistory() {
     const b = band;
+    $('hist').textContent = 'paused for a safety fix';
+    return null; // SAFETY STOP: no history request, no acknowledgement
     if (histBusy || demo || !b || b.gone || !paired) return null;
     histBusy = true; $('history').disabled = true;
     let h = null;

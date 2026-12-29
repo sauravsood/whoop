@@ -457,6 +457,9 @@
     async syncHistory(opt) {
       const o = Object.assign({ firstMs: 20000, idleMs: 30000, graceMs: 300, maxRefusals: 15 }, opt);
       const out = { result: null, range: null, status: null, records: 0, batches: 0, refusals: 0, newest: null };
+      // SAFETY STOP 2026-12-29: v3 acknowledged batches it had not saved. Nothing may
+      // request or acknowledge history until every packet is stored first.
+      if (!o.allowUnsafeForTests) return Object.assign(out, { result: 'paused' });
       if (this.sync) return Object.assign(out, { result: 'stopped' });
       const run = this.sync = { recs: new Map(), traffic: 0, seen: 0, last: Date.now(), chain: Promise.resolve(),
         lastToken: null, lastAckAt: 0, lastIndex: null, streak: 0, gapTries: 0, realGaps: 0, done: null };

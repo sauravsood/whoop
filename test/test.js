@@ -88,7 +88,7 @@ async function t(name, fn) {
     tr.disconnect();
   }));
   // ---- stored history ----
-  const quick = { firstMs: 1200, idleMs: 1500, graceMs: 30 };
+  const quick = { allowUnsafeForTests: true, firstMs: 1200, idleMs: 1500, graceMs: 30 };
   const saver = () => { const got = new Map(); let dup = 0; return { got, dups: () => dup,
     save: async (recs) => { for (const r of recs) { const k = C.recordKey(r); if (got.has(k)) dup++; got.set(k, r); } } }; };
   run(() => t('history: a locked band is reported as withheld, nothing acknowledged', async () => {
