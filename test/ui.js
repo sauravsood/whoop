@@ -6,7 +6,7 @@ const { chromium } = require('/opt/node-tools/node_modules/playwright');
   page.on('pageerror', (e) => errors.push(e.message));
   // Fake Web Bluetooth backed by the simulator, to exercise the real transport code.
   await page.addInitScript(require('./fake-bluetooth.js'));
-  await page.goto('file://' + __dirname + '/../index.html');
+  await page.goto('file://' + __dirname + '/../index.html#band');
   await page.click('#connect');
   await page.waitForTimeout(5000);
   const r = await page.evaluate(() => ({

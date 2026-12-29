@@ -23,9 +23,13 @@ Setup: create a D1 database, run `schema.sql` on it, bind it to the Pages projec
 
 `GET /api/sessions` lists what arrived and `GET /api/export` returns every sample as CSV (header `Authorization: Bearer <key>`).
 
+## Scores
+Today, Recovery, Sleep, Strain, Trends and Journal are worked out on the phone. Methods and limits: [docs/scores.md](docs/scores.md). Add `#sample` to the address to see the app with invented data.
+
 ## Files
 - `index.html`: the built single-file app (what Cloudflare Pages serves; every push to `main` deploys).
 - `src/core.js`: wire format, decoders and connection logic. `src/sim.js`: simulated band. `src/index.html`: the UI.
+- `src/scores.js`: score maths. `src/app.js`, `src/app.css`: the screens. `src/sample.js`: invented data for the sample view and tests.
 - `node build.js` rebuilds `index.html`. `node test/test.js` runs the protocol tests; `node test/api.test.mjs` runs the API against local SQLite; `test/ui-link.js` checks refusals, drops and reconnects; `test/ui.js` drives the page in headless Chrome with a fake Bluetooth stack.
 
 Written from scratch. Protocol knowledge comes from the open-source [OpenStrap](https://github.com/OpenStrap) project. Not affiliated with WHOOP.

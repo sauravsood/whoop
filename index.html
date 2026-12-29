@@ -48,6 +48,61 @@
   details { font-size:12px; color:var(--dim); }
   pre { white-space:pre-wrap; word-break:break-all; max-height:260px; overflow:auto; background:#0e1116; padding:8px; border-radius:8px; }
   a { color:var(--acc); }
+  body.app main { padding-bottom:calc(env(safe-area-inset-bottom) + 92px); }
+  #status { cursor:pointer; font:inherit; font-size:13px; font-weight:400; width:auto; }
+  #nav { position:fixed; left:0; right:0; bottom:0; z-index:5; background:#0f1216; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
+  #nav div { max-width:560px; margin:0 auto; display:flex; }
+  #nav button { flex:1; min-width:0; background:none; color:var(--dim); font-size:11px; font-weight:500; padding:9px 0 10px; border-radius:0; }
+  #nav svg { display:block; margin:0 auto 3px; width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  #nav button[aria-current="page"] { color:var(--txt); }
+  #nav button[aria-current="page"] svg { color:var(--acc); }
+  button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+  .daynav { display:flex; align-items:center; justify-content:space-between; margin:0 0 10px; }
+  .daynav button { width:44px; height:44px; padding:0; background:none; color:var(--txt); font-size:24px; }
+  .daynav button:disabled { opacity:.25; }
+  .daynav b { font-size:16px; }
+  .dials { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .dial { background:none; color:var(--txt); padding:2px; text-align:center; font-weight:400; }
+  .dial svg, .big svg { width:100%; display:block; }
+  .dial .n { font-size:26px; font-weight:700; margin-top:-34px; line-height:34px; font-variant-numeric:tabular-nums; }
+  .dial .l { font-size:13px; color:var(--dim); margin-top:4px; }
+  .big { text-align:center; }
+  .big > div:first-child { max-width:230px; margin:0 auto; }
+  .big .n { font-size:58px; font-weight:700; margin-top:-70px; line-height:64px; font-variant-numeric:tabular-nums; }
+  .big .n small { font-size:20px; color:var(--dim); font-weight:500; }
+  .big .l { color:var(--dim); font-size:14px; margin-top:8px; }
+  .tiles { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin-bottom:12px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px; }
+  .tile b { display:block; font-size:24px; font-variant-numeric:tabular-nums; }
+  .tile b small { font-size:13px; font-weight:500; color:var(--dim); margin-left:3px; }
+  .tile span { display:block; font-size:13px; color:var(--dim); }
+  .note { font-size:13px; color:var(--dim); margin:8px 0 0; }
+  .banner { background:#1b2230; border:1px solid #344056; border-radius:12px; padding:10px 12px; font-size:14px; margin-bottom:12px; }
+  .banner button { margin-top:8px; }
+  .chart { position:relative; touch-action:pan-y; }
+  .chart svg { display:block; width:100%; height:auto; overflow:visible; }
+  .chart text { fill:var(--dim); font-size:11px; }
+  .tip { position:absolute; top:-6px; transform:translateX(-50%); background:#262e3a; border-radius:8px; padding:4px 8px; font-size:13px; white-space:nowrap; pointer-events:none; }
+  .bar { height:8px; border-radius:4px; background:#262d38; overflow:hidden; margin-top:5px; }
+  .bar i { display:block; height:100%; border-radius:4px; }
+  .line { padding:9px 0; border-top:1px solid var(--line); font-size:14px; }
+  .line:first-of-type { border-top:0; }
+  .line > div:first-child { display:flex; justify-content:space-between; gap:10px; }
+  .line em { font-style:normal; color:var(--dim); }
+  .seg { display:flex; gap:6px; }
+  .seg button { padding:10px 8px; background:#1c222c; color:var(--dim); font-size:14px; }
+  .seg button[aria-pressed="true"] { background:var(--txt); color:#0b0d10; }
+  .q { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 0; border-top:1px solid var(--line); }
+  .q:first-of-type { border-top:0; }
+  .q .seg { flex:0 0 124px; } .q .seg button { padding:9px 4px; }
+  .fields { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .fields label { font-size:13px; color:var(--dim); min-width:0; }
+  .fields input, .fields select, #addQ { font:inherit; font-size:16px; width:100%; min-width:0; height:46px; margin-top:4px; padding:10px; border-radius:10px; border:1px solid var(--line); background:#10141a; color:var(--txt); }
+  .scroll { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; font-size:13px; color:var(--txt); }
+  th, td { text-align:right; padding:6px 5px; border-top:1px solid var(--line); white-space:nowrap; font-variant-numeric:tabular-nums; }
+  th { color:var(--dim); font-weight:500; } th:first-child, td:first-child { text-align:left; }
+
   .hidden { display:none !important; }
 </style>
 </head>
@@ -55,10 +110,13 @@
 <main>
   <header>
     <h1>Strap</h1>
-    <span id="status" class="pill">Not connected</span>
+    <button id="status" class="pill" title="Band and backup">Not connected</button>
   </header>
 
-  <div id="msg" class="msg"></div>
+  <div id="msg" class="msg" role="status"></div>
+  <div id="screen"></div>
+
+  <div id="tab-band" class="hidden">
 
   <section class="card hero">
     <div class="bpm"><span class="heart" id="heart">♥</span> <span id="hr">--</span><small>bpm</small></div>
@@ -124,7 +182,9 @@
     <div class="row"><button class="ghost" id="copyLog">Copy log</button><button class="ghost" id="shareLog">Share log</button></div>
   </details>
   <p class="sub" style="font-size:12px">Sessions are kept on this phone and, once you add your cloud key, backed up to your own Cloudflare database. Not affiliated with WHOOP. Protocol knowledge from the open-source OpenStrap project.</p>
+  </div>
 </main>
+<nav id="nav" aria-label="Screens"><div><button data-tab="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6h-6v6H4z"/></svg>Today</button><button data-tab="recovery"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 3v4h-4"/></svg>Recovery</button><button data-tab="sleep"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14A8.5 8.5 0 0 1 10 4a8.5 8.5 0 1 0 10 10z"/></svg>Sleep</button><button data-tab="strain"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg>Strain</button><button data-tab="trends"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>Trends</button><button data-tab="journal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6zM9 8h6M9 12h6M9 16h3"/></svg>Journal</button></div></nav>
 
 <script>// core.js: WHOOP band wire format (frames, CRCs, commands, decoders) and the
 // connection logic, with no DOM. Written from scratch; the protocol facts were
@@ -1643,6 +1703,877 @@
   }
   showHistory();
   log('Ready. Bluetooth API: ' + (navigator.bluetooth ? 'yes' : 'no'));
+})();
+</script>
+<script>// scores.js: daily scores from heart rate and beat-to-beat intervals. Pure
+// functions, no DOM, no storage. All results are estimates from published
+// methods; none of this is WHOOP's formula. See docs/scores.md.
+(function (root) {
+  'use strict';
+  const MIN = 60000, HOUR = 3600000;
+  const VERSION = 1; // bump when analyzeDay changes, so cached days are redone
+
+  // ---------- small maths ----------
+  const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+  const median = (a) => { const b = a.slice().sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+  const sd = (a) => { const m = mean(a); return Math.sqrt(a.reduce((s, v) => s + (v - m) * (v - m), 0) / Math.max(1, a.length - 1)); };
+  const quantile = (a, q) => { const b = a.slice().sort((x, y) => x - y); return b[Math.min(b.length - 1, Math.floor(q * b.length))]; };
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  // Abramowitz & Stegun 7.1.26
+  function normCdf(z) {
+    const x = Math.abs(z) / Math.SQRT2, t = 1 / (1 + 0.3275911 * x);
+    const erf = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+    return z >= 0 ? 0.5 * (1 + erf) : 0.5 * (1 - erf);
+  }
+
+  // ---------- days (local time) ----------
+  const pad = (n) => String(n).padStart(2, '0');
+  function dayKey(t) { const d = new Date(t); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function dayStart(key) { const p = key.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]).getTime(); }
+  function addDays(key, n) { const p = key.split('-').map(Number); return dayKey(new Date(p[0], p[1] - 1, p[2] + n, 12).getTime()); }
+  // What analyzeDay needs: the evening before until the end of the day.
+  function dayWindow(key) { return { from: dayStart(key) - 6 * HOUR, to: dayStart(addDays(key, 1)) }; }
+
+  // ---------- profile ----------
+  // { age, sex: 'm'|'f'|'x', weight (kg), hrMax (own measured), sleepNeed (hours) }
+  function hrMaxOf(p, peak) {
+    if (p && p.hrMax) return p.hrMax;
+    if (!p || !p.age) return null;
+    const formula = Math.round(208 - 0.7 * p.age); // Tanaka 2001
+    return peak && peak > formula && peak <= 220 ? Math.round(peak) : formula;
+  }
+
+  // ---------- heart rate in one-minute bins ----------
+  function bins(hr, from, to) {
+    const n = Math.ceil((to - from) / MIN);
+    const c = new Float64Array(n), s = new Float64Array(n), q = new Float64Array(n);
+    for (const [t, v] of hr) {
+      if (t < from || t >= to || !(v >= 25 && v <= 230)) continue;
+      const i = Math.floor((t - from) / MIN); c[i]++; s[i] += v; q[i] += v * v;
+    }
+    const m = new Array(n);
+    for (let i = 0; i < n; i++) m[i] = c[i] ? s[i] / c[i] : null;
+    return { n, c, s, q, m };
+  }
+  function lowest5(b, i0, i1) { // lowest five-minute mean with at least 4 minutes of data
+    let best = null;
+    for (let i = i0; i + 5 <= i1; i++) {
+      const v = b.m.slice(i, i + 5).filter((x) => x != null);
+      if (v.length >= 4) { const x = mean(v); if (best == null || x < best) best = x; }
+    }
+    return best;
+  }
+
+  // ---------- sleep window ----------
+  // labels: per minute true (asleep) / false (awake) / null (no data)
+  function mainBlock(labels, minBlock, maxGap) {
+    const runs = [];
+    let start = -1, last = -1;
+    for (let i = 0; i <= labels.length; i++) {
+      if (i < labels.length && labels[i] === true) { if (start < 0) start = i; last = i; }
+      // a stretch without data over half an hour also ends the run
+      else if (start >= 0 && (i === labels.length || labels[i] === false || i - last > 30)) { runs.push([start, last + 1]); start = -1; }
+    }
+    const kept = runs.filter((r) => r[1] - r[0] >= minBlock), merged = [];
+    for (const r of kept) {
+      const p = merged[merged.length - 1];
+      if (p && r[0] - p[1] <= maxGap) p[1] = r[1]; else merged.push(r.slice());
+    }
+    return merged.sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0] || null;
+  }
+  function smooth5(labels) {
+    return labels.map((v, i) => {
+      if (v == null) return null;
+      const w = labels.slice(Math.max(0, i - 2), i + 3).filter((x) => x != null);
+      return w.filter(Boolean).length * 2 > w.length;
+    });
+  }
+  function fromBand(states, from, n) {
+    const votes = Array.from({ length: n }, () => [0, 0]);
+    for (const [t, s] of states) {
+      const i = Math.floor((t - from) / MIN);
+      if (i >= 0 && i < n) votes[i][s === 2 ? 0 : 1]++;
+    }
+    const labels = votes.map(([a, b]) => (a + b ? a >= b : null));
+    const known = labels.filter((x) => x != null).length;
+    if (known < 180) return null;
+    const blk = mainBlock(labels, 20, 60);
+    if (!blk || blk[1] - blk[0] < 60) return null;
+    // "still" inside the block is quiet rest, so only wake/up count as awake
+    const awake = Array.from({ length: n }, () => [0, 0]);
+    for (const [t, s] of states) {
+      const i = Math.floor((t - from) / MIN);
+      if (i >= 0 && i < n) awake[i][s === 0 || s === 3 ? 0 : 1]++;
+    }
+    return { a: blk[0], b: blk[1], labels: awake.map(([w, r]) => (w + r ? r >= w : null)), how: 'band' };
+  }
+  // Heart-rate-only method after Perez-Pozuelo et al. 2022 (Sci Rep 12:7956):
+  // a personal quantile threshold, 5-minute smoothing, 20-minute minimum
+  // blocks and gap merging, with edges moved to the nearest restless stretch.
+  function fromHr(b) {
+    const have = b.m.filter((x) => x != null).length;
+    const fullDay = have >= 16 * 60;
+    // window starts 18:00, so 21:00 to 11:00 is minutes 180 to 1020
+    const lo = fullDay ? 0 : 180, hi = fullDay ? b.n : Math.min(b.n, 1020);
+    const pool = b.m.slice(lo, hi).filter((x) => x != null);
+    if (pool.length < 180) return null;
+    const thr = quantile(pool, fullDay ? 0.325 : 0.8);
+    const labels = smooth5(b.m.map((v, i) => (v == null || i < lo || i >= hi ? null : v <= thr)));
+    const blk = mainBlock(labels, 20, 90);
+    if (!blk) return null;
+    const restless = (i) => { // SD of the raw beats per minute over ten minutes
+      let c = 0, s = 0, q = 0;
+      for (let k = Math.max(0, i - 5); k < Math.min(b.n, i + 5); k++) { c += b.c[k]; s += b.s[k]; q += b.q[k]; }
+      return c > 60 && Math.sqrt(Math.max(0, q / c - (s / c) * (s / c))) > 6;
+    };
+    let [a, e] = blk;
+    for (let i = Math.min(a + 30, e - 1); i >= Math.max(0, a - 60); i--) if (restless(i)) { a = i + 1; break; }
+    for (let i = Math.max(e - 30, a + 1); i < Math.min(b.n, e + 60); i++) if (restless(i)) { e = i; break; }
+    if (e - a < 180) return null; // too short to call a night from heart rate alone
+    return { a, b: e, labels, how: 'hr' };
+  }
+
+  function longestGap(b, i0, i1) {
+    let run = 0, best = 0;
+    for (let i = i0; i < i1; i++) { run = b.m[i] == null ? run + 1 : 0; if (run > best) best = run; }
+    return best;
+  }
+
+  // ---------- HRV ----------
+  // rr rows: [t, ms, adjacentToPrevious]. A beat is rejected when it is outside
+  // 300 to 2000 ms or more than 20% off the median of the five beats around it.
+  function cleanBeats(rows) {
+    return rows.map((r, i) => {
+      if (!(r[1] >= 300 && r[1] <= 2000)) return false;
+      const w = [];
+      for (let k = Math.max(0, i - 2); k <= Math.min(rows.length - 1, i + 2); k++) w.push(rows[k][1]);
+      return Math.abs(r[1] - median(w)) <= 0.2 * median(w);
+    });
+  }
+  function windowRmssd(rows) {
+    if (rows.length < 60) return null;
+    const ok = cleanBeats(rows);
+    if (ok.filter(Boolean).length < 0.9 * rows.length) return null;
+    let sum = 0, n = 0;
+    for (let i = 1; i < rows.length; i++) {
+      if (!rows[i][2] || !ok[i] || !ok[i - 1]) continue;
+      const d = rows[i][1] - rows[i - 1][1]; sum += d * d; n++;
+    }
+    return n >= 50 ? Math.sqrt(sum / n) : null;
+  }
+
+  // ---------- breathing rate ----------
+  // After Natarajan et al. 2021 (npj Digit Med): 5-minute windows, 512 evenly
+  // spaced samples, Hann, FFT, averaged over the night; the peak above the
+  // background is breathing. The background here is one straight line, simpler
+  // than theirs.
+  const NF = 512, WIN_S = 300;
+  function fft(re, im) {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+    }
+    for (let len = 2; len <= n; len <<= 1) {
+      const ang = -2 * Math.PI / len;
+      for (let i = 0; i < n; i += len) for (let k = 0; k < len / 2; k++) {
+        const c = Math.cos(ang * k), s = Math.sin(ang * k), p = i + k, q = p + len / 2;
+        const xr = re[q] * c - im[q] * s, xi = re[q] * s + im[q] * c;
+        re[q] = re[p] - xr; im[q] = im[p] - xi; re[p] += xr; im[p] += xi;
+      }
+    }
+  }
+  function windowPsd(rows, t0) {
+    const ok = cleanBeats(rows), pts = [];
+    if (ok.filter(Boolean).length < 0.9 * rows.length) return null;
+    let clock = null, covered = 0;
+    rows.forEach((r, i) => {
+      const at = (r[0] - t0) / 1000;
+      // consecutive beats carry their own clock; re-anchor when it drifts off
+      clock = clock != null && r[2] && Math.abs(clock + r[1] / 1000 - at) < 3 ? clock + r[1] / 1000 : at;
+      if (pts.length && clock <= pts[pts.length - 1][0]) return;
+      if (ok[i]) { pts.push([clock, r[1]]); covered += r[1] / 1000; }
+    });
+    if (covered < 0.8 * WIN_S || pts.length < 100) return null;
+    const re = new Float64Array(NF), im = new Float64Array(NF);
+    let k = 0;
+    for (let i = 0; i < NF; i++) {
+      const x = (i * WIN_S) / NF;
+      while (k < pts.length - 2 && pts[k + 1][0] < x) k++;
+      const a = pts[k], b = pts[k + 1];
+      re[i] = a[1] + (b[1] - a[1]) * clamp((x - a[0]) / (b[0] - a[0]), 0, 1);
+    }
+    const m = mean(Array.from(re));
+    for (let i = 0; i < NF; i++) re[i] = (re[i] - m) * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (NF - 1)));
+    fft(re, im);
+    const psd = [];
+    let tot = 0;
+    for (let i = 0; i <= 150; i++) { const v = re[i] * re[i] + im[i] * im[i]; psd.push(v); if (i) tot += v; }
+    return tot > 0 ? psd.map((v) => v / tot) : null;
+  }
+  function respFrom(psds) {
+    if (psds.length < 4) return null;
+    const N = 151, y = [];
+    for (let i = 0; i < N; i++) y.push(Math.log10(mean(psds.map((p) => p[i])) + 1e-12));
+    const f = (i) => i / WIN_S;
+    let n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+    const bg = [];
+    for (let i = 15; i < N; i++) if (f(i) < 0.13 || f(i) > 0.4) { bg.push(i); n++; sx += f(i); sy += y[i]; sxx += f(i) * f(i); sxy += f(i) * y[i]; }
+    const k = (n * sxy - sx * sy) / (n * sxx - sx * sx), c = (sy - k * sx) / n;
+    const r = y.map((v, i) => v - (c + k * f(i)));
+    const noise = sd(bg.map((i) => r[i]));
+    const s = r.map((v, i) => (i && i < N - 1 ? median([r[i - 1], v, r[i + 1]]) : v));
+    let best = -1;
+    for (let i = 39; i <= 120; i++) if (best < 0 || s[i] > s[best]) best = i;
+    if (best <= 39 || best >= 120) return null; // an edge is not a peak
+    // 3 dB above the middle of the breathing band, and clear of the noise
+    const floor = median(s.slice(39, 121));
+    if (s[best] - floor < 0.3 || s[best] < 2.5 * noise) return null;
+    let a = best, b = best;
+    const half = s[best] - (s[best] - floor) * 0.3935;
+    while (a > 1 && s[a - 1] > half) a--;
+    while (b < N - 1 && s[b + 1] > half) b++;
+    return 60 * f((a + b) / 2);
+  }
+
+  // ---------- one day ----------
+  // data: { hr, rr, motion?, temp?, steps?, sleep? } covering dayWindow(key)
+  // fix: { bed, wake } in ms when the user set the times, or { none: true }
+  function analyzeDay(key, data, profile, fix) {
+    const w = dayWindow(key), ds = dayStart(key), de = w.to;
+    const hr = data.hr || [], rr = data.rr || [];
+    const out = { day: key, v: VERSION, hrMin: 0 };
+
+    // sleep: 18:00 the evening before to 18:00
+    const nightEnd = Math.min(de, w.from + 24 * HOUR), b = bins(hr, w.from, nightEnd);
+    let blk = null;
+    if (fix && fix.none) blk = null;
+    else if (fix && fix.bed && fix.wake > fix.bed) {
+      const auto = (data.sleep && data.sleep.length && fromBand(data.sleep, w.from, b.n)) || fromHr(b);
+      blk = { a: clamp(Math.floor((fix.bed - w.from) / MIN), 0, b.n), b: clamp(Math.ceil((fix.wake - w.from) / MIN), 0, b.n), labels: auto ? auto.labels : null, how: 'you' };
+      if (blk.b - blk.a < 30) blk = null;
+    } else blk = (data.sleep && data.sleep.length && fromBand(data.sleep, w.from, b.n)) || fromHr(b);
+
+    if (blk) {
+      const len = blk.b - blk.a;
+      const cov = b.m.slice(blk.a, blk.b).filter((x) => x != null).length / len;
+      const gap = longestGap(b, blk.a, blk.b);
+      const s = { bed: w.from + blk.a * MIN, wake: w.from + blk.b * MIN, how: blk.how, coverage: cov };
+      const lab = blk.labels ? blk.labels.slice(blk.a, blk.b).filter((x) => x != null) : [];
+      const labelled = lab.length / len;
+      if ((blk.how === 'band' ? labelled >= 0.8 : cov >= 0.8 && gap <= 30) && lab.length) {
+        s.asleep = (len * lab.filter(Boolean).length) / lab.length;
+      } else if (blk.how === 'you') s.asleep = len; // only the times you gave
+      if (cov >= 0.6 && len * cov >= 180) s.rhr = lowest5(b, blk.a, blk.b);
+      s.curve = [];
+      for (let i = blk.a; i < blk.b; i += 5) { const v = b.m.slice(i, i + 5).filter((x) => x != null); s.curve.push(v.length ? Math.round(mean(v)) : null); }
+
+      // five-minute windows inside sleep; restless ones are left out
+      const still = (data.motion || []).filter((x) => x[0] >= s.bed && x[0] < s.wake);
+      const limit = still.length > 600 ? Math.max(0.05, 4 * median(still.map((x) => x[1]))) : null;
+      const moved = {};
+      if (limit) for (const [t, g] of still) { const i = Math.floor((t - s.bed) / (5 * MIN)); moved[i] = moved[i] || [0, 0]; moved[i][1]++; if (g > limit) moved[i][0]++; }
+      const wins = {};
+      for (const r of rr) if (r[0] >= s.bed && r[0] < s.wake) { const i = Math.floor((r[0] - s.bed) / (5 * MIN)); (wins[i] = wins[i] || []).push(r); }
+      const ln = [], at = [], psds = [];
+      Object.keys(wins).map(Number).sort((x, y) => x - y).forEach((i) => {
+        if (moved[i] && moved[i][0] > 0.2 * moved[i][1]) return;
+        const v = windowRmssd(wins[i]);
+        if (v) { ln.push(Math.log(v)); at.push(i); }
+        const p = windowPsd(wins[i], s.bed + i * 5 * MIN);
+        if (p) psds.push(p);
+      });
+      s.windows = ln.length;
+      // six clean windows spread over at least two hours, or it isn't the night
+      if (ln.length >= 6 && at[at.length - 1] - at[0] >= 24) { s.lnrmssd = median(ln); s.hrv = Math.exp(s.lnrmssd); s.resp = respFrom(psds); }
+      const temp = (data.temp || []).filter((x) => x[0] >= s.bed && x[0] < s.wake && x[1] > 25 && x[1] < 42).map((x) => x[1]);
+      if (temp.length >= 600) s.temp = median(temp);
+      out.sleep = s;
+    }
+
+    // the calendar day: seconds spent at each heart rate, so load can be
+    // recomputed when the profile or resting rate changes
+    const hist = {}, day = hr.filter((x) => x[0] >= ds && x[0] < de && x[1] >= 25 && x[1] <= 230);
+    let secs = 0, max = 0, min = 999;
+    for (let i = 0; i < day.length; i++) {
+      const dt = i + 1 < day.length ? Math.min(10, Math.max(0, (day[i + 1][0] - day[i][0]) / 1000)) : 1;
+      hist[day[i][1]] = Math.round(((hist[day[i][1]] || 0) + dt) * 10) / 10; secs += dt;
+      if (day[i][1] > max) max = day[i][1];
+      if (day[i][1] < min) min = day[i][1];
+    }
+    out.hrMin = Math.round(secs / 60);
+    if (day.length) {
+      out.hist = hist; out.max = max; out.min = min;
+      let lo = 0, sum = 0, peak = 0; // highest 30-second mean
+      for (let i = 0; i < day.length; i++) {
+        sum += day[i][1];
+        while (day[i][0] - day[lo][0] > 30000) sum -= day[lo++][1];
+        if (i - lo >= 20 && day[i][0] - day[lo][0] >= 25000) peak = Math.max(peak, sum / (i - lo + 1));
+      }
+      out.peak = Math.round(peak);
+      const d = bins(day, ds, de);
+      out.low5 = lowest5(d, 0, d.n);
+      out.curve = [];
+      for (let i = 0; i < d.n; i += 5) { const v = d.m.slice(i, i + 5).filter((x) => x != null); out.curve.push(v.length ? Math.round(mean(v)) : null); }
+      out.workouts = workouts(d, ds, profile, out.low5);
+    }
+    const st = (data.steps || []).filter((x) => x[0] >= ds && x[0] < de);
+    if (st.length > 1) { let n = 0; for (let i = 1; i < st.length; i++) { const x = (st[i][1] - st[i - 1][1] + 65536) % 65536; if (x < 1000) n += x; } out.steps = n; }
+    return out;
+  }
+  // At least ten minutes at half of heart rate reserve or more, allowing
+  // three-minute breaks.
+  function workouts(d, ds, profile, low) {
+    const top = hrMaxOf(profile);
+    if (!top || low == null) return [];
+    const rest = Math.min(low, 70), thr = rest + 0.5 * (top - rest);
+    const blocks = [];
+    let cur = null;
+    d.m.forEach((v, i) => {
+      if (v == null || v < thr) return;
+      if (cur && i - cur[1] <= 3) cur[1] = i; else blocks.push(cur = [i, i]);
+    });
+    return blocks.filter((x) => x[1] - x[0] >= 9).map(([a, b]) => {
+      const v = d.m.slice(a, b + 1).filter((x) => x != null);
+      return { start: ds + a * MIN, end: ds + (b + 1) * MIN, avg: Math.round(mean(v)), max: Math.round(Math.max.apply(null, v)) };
+    });
+  }
+
+  // ---------- load ----------
+  const K = 110;
+  function strainOf(hist, rest, top, sex) {
+    let trimp = 0, active = 0;
+    const zones = [0, 0, 0, 0, 0];
+    for (const bpm in hist) {
+      const x = clamp((bpm - rest) / (top - rest), 0, 1), min = hist[bpm] / 60;
+      if (x >= 0.5) zones[Math.min(4, Math.floor((x - 0.5) * 10))] += min;
+      if (x < 0.3) continue; // sitting and pottering add nothing
+      const men = 0.64 * Math.exp(1.92 * x), women = 0.86 * Math.exp(1.67 * x);
+      trimp += min * x * (sex === 'f' ? women : sex === 'm' ? men : (men + women) / 2);
+      active += min;
+    }
+    return { trimp, strain: 21 * (1 - Math.exp(-trimp / K)), zones, active };
+  }
+  // Keytel 2005, only for minutes above 30% of reserve, where it applies
+  function caloriesOf(hist, rest, top, p) {
+    if (!p || !p.age || !p.weight) return null;
+    let kj = 0;
+    for (const bpm in hist) {
+      if ((bpm - rest) / (top - rest) < 0.3) continue;
+      const men = -55.0969 + 0.6309 * bpm + 0.1988 * p.weight + 0.2017 * p.age;
+      const women = -20.4022 + 0.4472 * bpm - 0.1263 * p.weight + 0.074 * p.age;
+      kj += Math.max(0, p.sex === 'f' ? women : p.sex === 'm' ? men : (men + women) / 2) * hist[bpm] / 60;
+    }
+    return kj / 4.184;
+  }
+
+  // ---------- recovery ----------
+  // Spread of a personal baseline, pulled towards a typical value while there
+  // are few nights, so one odd night can't swing the score.
+  function baseline(vals, prior) {
+    const n = vals.length, s = n > 1 ? sd(vals) : 0;
+    return { n, mean: mean(vals), sd: Math.sqrt((n * s * s + 5 * prior * prior) / (n + 5)) };
+  }
+  const W = { hrv: 0.55, rhr: 0.25, sleep: 0.2 }, R = 0.5; // R: usual HRV to resting-rate correlation
+  function recoveryOf(night, base, needMin) {
+    const z = { hrv: (night.lnrmssd - base.hrv.mean) / base.hrv.sd, rhr: (base.rhr.mean - night.rhr) / base.rhr.sd };
+    if (night.asleep != null && needMin) z.sleep = clamp((night.asleep - needMin) / 90, -2, 0.5);
+    let w = 0, sum = 0, v = 0;
+    for (const k in z) { w += W[k]; sum += W[k] * z[k]; v += W[k] * W[k]; }
+    // a weighted sum of z-scores has SD below 1, which would crowd every day
+    // towards 50; divide by its expected SD
+    const spread = Math.sqrt(v + 2 * W.hrv * W.rhr * R) / w;
+    return { score: Math.round(clamp(100 * normCdf(sum / w / spread), 1, 99)), z };
+  }
+  const band = (score) => (score >= 67 ? 'good' : score >= 34 ? 'mid' : 'low');
+
+  // days: analyzeDay results, oldest first. Adds everything that depends on
+  // other days or the profile.
+  function finalize(days, profile) {
+    const p = profile || {}, base0 = (p.sleepNeed || 7.6) * 60;
+    const ago = (d, n) => addDays(d.day, -n);
+    const peak = Math.max(0, ...days.map((d) => d.peak || 0));
+    const top = hrMaxOf(p, peak);
+    const res = [];
+    days.forEach((d, i) => {
+      const o = Object.assign({}, d), prev = res.slice(Math.max(0, i - 40));
+      const within = (n) => prev.filter((x) => x.day >= ago(d, n));
+      const nights = within(30).filter((x) => x.sleep && x.sleep.lnrmssd != null && x.sleep.rhr != null);
+      const rhr14 = within(14).concat(d).filter((x) => x.sleep && x.sleep.rhr != null).map((x) => x.sleep.rhr);
+
+      // resting rate: nights if there are any, else the calmest five minutes seen
+      const lows = within(14).concat(d).map((x) => x.low5).filter((x) => x != null);
+      o.rest = rhr14.length ? median(rhr14) : lows.length ? Math.min(70, Math.min.apply(null, lows)) : null;
+      o.restKnown = rhr14.length > 0; o.hrMax = top;
+      if (d.hist && top && o.rest != null) {
+        Object.assign(o, strainOf(d.hist, o.rest, top, p.sex));
+        o.kcal = caloriesOf(d.hist, o.rest, top, p);
+        o.partial = d.hrMin < 600; // under 10 hours of heart rate
+      }
+      if (o.restKnown && rhr14.length >= 4 && top) o.vo2 = 15.3 * top / o.rest; // Uth 2004
+
+      // sleep need: your usual, plus some for a hard day before, plus debt
+      const y = prev.find((x) => x.day === ago(d, 1));
+      const short = within(7).filter((x) => x.sleep && x.sleep.asleep != null).map((x) => base0 - x.sleep.asleep);
+      const debt = short.length ? clamp(mean(short), 0, 60) : 0;
+      const extra = y && y.strain != null ? clamp((y.strain - 10) * 4, 0, 40) : 0;
+      o.need = { total: base0 + debt + extra, base: base0, debt, extra };
+      if (d.sleep && d.sleep.asleep != null) o.sleepPct = Math.round(clamp(100 * d.sleep.asleep / o.need.total, 0, 100));
+      const beds = within(7).concat(d).filter((x) => x.sleep).map((x) => [(x.sleep.bed - dayStart(x.day)) / MIN, (x.sleep.wake - dayStart(x.day)) / MIN]);
+      if (beds.length >= 4) o.regular = Math.round((sd(beds.map((x) => x[0])) + sd(beds.map((x) => x[1]))) / 2);
+
+      o.nights = nights.length;
+      if (d.sleep && d.sleep.lnrmssd != null && d.sleep.rhr != null && nights.length >= 4) {
+        const bl = { hrv: baseline(nights.map((x) => x.sleep.lnrmssd), 0.15), rhr: baseline(nights.map((x) => x.sleep.rhr), 2.5) };
+        o.base = bl;
+        const r = recoveryOf(d.sleep, bl, o.need.total);
+        o.recovery = r.score; o.z = r.z; o.band = band(r.score); o.calibrating = nights.length < 14;
+      }
+      // vitals against your own normal range
+      o.vitals = {};
+      [['hrv', 'lnrmssd', 0.15], ['rhr', 'rhr', 2.5], ['resp', 'resp', 0.6], ['temp', 'temp', 0.3]].forEach(([k, f, prior]) => {
+        const now = d.sleep ? d.sleep[f] : null;
+        const past = within(30).filter((x) => x.sleep && x.sleep[f] != null).map((x) => x.sleep[f]);
+        if (now == null) return;
+        const v = { value: k === 'hrv' ? d.sleep.hrv : now };
+        if (past.length >= 4) {
+          const bl = baseline(past, prior), un = k === 'hrv' ? Math.exp : (x) => x;
+          v.lo = un(bl.mean - 1.5 * bl.sd); v.hi = un(bl.mean + 1.5 * bl.sd); v.mid = un(bl.mean);
+          v.ok = v.value >= v.lo && v.value <= v.hi;
+        }
+        o.vitals[k] = v;
+      });
+      res.push(o);
+    });
+    return res;
+  }
+
+  // Journal: recovery the morning after "yes" days against "no" days. Needs
+  // five of each. This is an association, not a cause.
+  function impact(days, journal, id) {
+    const yes = [], no = [];
+    days.forEach((d) => {
+      const j = journal[addDays(d.day, -1)], a = j && j.answers ? j.answers[id] : undefined;
+      if (d.recovery != null && a != null) (a ? yes : no).push(d.recovery);
+    });
+    return { yes: yes.length, no: no.length, diff: yes.length >= 5 && no.length >= 5 ? Math.round(mean(yes) - mean(no)) : null };
+  }
+
+  const api = { VERSION, dayKey, dayStart, addDays, dayWindow, analyzeDay, finalize, impact, hrMaxOf, strainOf, caloriesOf,
+    recoveryOf, baseline, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.StrapScores = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>// sample.js: invented data for "See it with sample data" and the score tests.
+// It goes through the same score code as real data and is never saved.
+(function (root) {
+  'use strict';
+  const S = typeof module !== 'undefined' && module.exports ? require('./scores.js') : root.StrapScores;
+  const MIN = 60000, HOUR = 3600000;
+  function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  // One night and day. o: { bed, wake (hours from midnight, bed is negative),
+  //   sleepHr, rmssd, resp, workout: [startHour, minutes, bpm] | null }
+  function day(key, o, seed) {
+    const r = rng(seed || 1), ds = S.dayStart(key), hr = [], rr = [];
+    const bed = ds + o.bed * HOUR, wake = ds + o.wake * HOUR, end = S.dayStart(S.addDays(key, 1));
+    for (let t = ds - 6 * HOUR; t < end; t += 5000) {
+      let v;
+      if (t >= bed && t < wake) {
+        const x = (t - bed) / (wake - bed);
+        v = o.sleepHr + 6 * (1 - x) * (1 - x) + 2 * Math.sin(x * 25) + (r() - 0.5) * 2;
+      } else {
+        v = 74 + 9 * Math.sin(t / 2.3e6) + 7 * Math.sin(t / 2.1e5) + (r() - 0.5) * 8 + (Math.sin(t / 9e4) > 0.6 ? 10 : 0);
+        const w = o.workout, h = (t - ds) / HOUR;
+        if (w && h >= w[0] && h < w[0] + w[1] / 60) v = w[2] + 8 * Math.sin(t / 1.5e5) + (r() - 0.5) * 3;
+      }
+      hr.push([t, Math.round(v)]);
+    }
+    let t = bed, first = true;
+    const f = o.resp / 60, amp = o.rmssd / (2 * Math.sin(Math.PI * f * 60 / o.sleepHr)); // RMSSD of a sine
+    while (t < wake) {
+      const x = (t - bed) / (wake - bed), mid = 60000 / (o.sleepHr + 6 * (1 - x) * (1 - x));
+      const ms = Math.round(mid + 0.97 * amp * Math.SQRT2 * Math.sin(2 * Math.PI * f * (t - bed) / 1000) + (r() - 0.5) * 12);
+      t += ms; rr.push([Math.round(t), ms, first ? 0 : 1]); first = false;
+    }
+    return { hr, rr };
+  }
+  function month(today, n) {
+    const r = rng(7), days = {}, journal = {};
+    for (let i = n; i >= 0; i--) {
+      const key = S.addDays(today, -i), prev = S.addDays(today, -i - 1);
+      const late = r() < 0.3, hard = r() < 0.4, wine = r() < 0.35;
+      const lastWine = journal[prev] && journal[prev].answers.alcohol;
+      days[key] = () => day(key, {
+        bed: -0.9 + (late ? 1.2 : 0) + (i % 5) * 0.08, wake: 6.6 + (i % 3) * 0.2, sleepHr: 52 + (lastWine ? 4 : 0) + (i % 4) * 0.5,
+        rmssd: (lastWine ? 46 : 62) + ((i * 37) % 11) - 5, resp: 14.4 + ((i * 13) % 5) * 0.1,
+        workout: hard ? [18, 45, 148] : i % 3 ? [7.5, 30, 112] : null }, 100 + i);
+      journal[key] = { answers: { alcohol: wine, lateMeal: late, stress: r() < 0.3 }, updated: 0 };
+    }
+    return { days, journal };
+  }
+  const api = { day, month };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.StrapSample = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>// app.js: the Today, Recovery, Sleep, Strain, Trends and Journal screens.
+// Reads window.StrapData.range(from, to) and never touches the band link.
+(function () {
+  'use strict';
+  const S = window.StrapScores, $ = (id) => document.getElementById(id);
+  const MIN = 60000, HISTORY = 60;
+  const COL = { good: '#0aac23', mid: '#fbb315', low: '#dc3c3d', strain: '#338ced', sleep: '#e24d8b', plain: '#8b96a6' };
+  const WORD = { good: 'Good', mid: 'Fair', low: 'Low' };
+  const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
+  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
+  const PROFILE = 'strap.profile.v1', JOURNAL = 'strap.journal.v1', CACHE = 'strap.days.v1', ITEMS = 'strap.journal.items.v1';
+
+  // ---------- data ----------
+  let profile = read(PROFILE, {}), journal = read(JOURNAL, {}), sample = null;
+  let tab = 'today', view = S.dayKey(Date.now()), today = view, days = [], loading = true, span = 14;
+  // The band-sync code owns storage; without it there is simply no data.
+  const store = () => window.StrapData || { range: async () => ({ hr: [], rr: [] }), extent: async () => null };
+  const fixOf = (key) => { const j = (sample ? sample.journal : journal)[key]; return j && j.answers && j.answers._sleep; };
+  // Days are worked out once and kept; only days with new data are redone.
+  let running = null, again = null;
+  function refresh(keys) {
+    if (running) { again = (again || []).concat(keys || []); return running; }
+    running = (async () => {
+      const tag = [S.VERSION, profile.age, profile.hrMax].join('|');
+      let c = sample ? sample.cache : read(CACHE, {});
+      if (c.tag !== tag) c = { tag, days: {} };
+      today = S.dayKey(Date.now());
+      const redo = new Set(keys || []), keep = {}, none = { hr: [], rr: [] };
+      const has = sample ? null : await store().extent();
+      for (let i = HISTORY; i >= 0; i--) {
+        const key = S.addDays(today, -i);
+        const settled = c.days[key] && !redo.has(key) && i > 0 && c.days[key].at > S.dayWindow(key).to;
+        if (settled) { keep[key] = c.days[key]; continue; }
+        const w = S.dayWindow(key);
+        try {
+          const data = sample ? (sample.days[key] ? sample.days[key]() : { hr: [], rr: [] }) : has && has.from < w.to && has.to >= w.from ? await store().range(w.from, w.to) : none;
+          if (sample && key === today) data.hr = data.hr.filter((x) => x[0] < Date.now());
+          keep[key] = Object.assign(S.analyzeDay(key, data, profileNow(), fixOf(key)), { at: Date.now() });
+        } catch (e) { console.error('day ' + key, e); if (c.days[key]) keep[key] = c.days[key]; }
+        if (i % 10 === 0) await new Promise((r) => setTimeout(r, 0));
+      }
+      c.days = keep;
+      if (sample) sample.cache = c; else write(CACHE, c);
+      days = S.finalize(Object.keys(keep).sort().map((k) => keep[k]), profileNow());
+      loading = false; render();
+    })().finally(() => { running = null; if (again) { const k = again; again = null; refresh(k); } });
+    return running;
+  }
+  const profileNow = () => (sample ? { age: 40, sex: 'm', weight: 75 } : profile);
+  const dayOf = (key) => days.find((d) => d.day === key) || { day: key, hrMin: 0, vitals: {}, need: { total: 456, base: 456, debt: 0, extra: 0 } };
+  function redoFrom(key) { const k = [key]; if (key < today) k.push(S.addDays(key, 1)); return refresh(k); }
+
+  // ---------- formatting ----------
+  const n0 = (v) => (v == null || isNaN(v) ? '--' : String(Math.round(v)));
+  const n1 = (v) => (v == null || isNaN(v) ? '--' : v.toFixed(1));
+  const hm = (m) => (m == null ? '--' : Math.floor(Math.round(m) / 60) + 'h ' + pad(Math.round(m) % 60) + 'm');
+  const pad = (n) => String(n).padStart(2, '0');
+  const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const dateOf = (key, o) => new Date(S.dayStart(key) + 12 * 60 * MIN).toLocaleDateString(undefined, o || { weekday: 'short', day: 'numeric', month: 'short' });
+  const dayName = (key) => (key === today ? 'Today' : key === S.addDays(today, -1) ? 'Yesterday' : dateOf(key));
+
+  // ---------- pieces ----------
+  function arc(frac, color) { // half dial
+    const len = Math.PI * 42, f = frac == null ? 0 : Math.max(0.015, Math.min(1, frac));
+    const p = 'M8 52 A42 42 0 0 1 92 52';
+    return '<svg viewBox="0 0 100 58" aria-hidden="true"><path d="' + p + '" fill="none" stroke="#262d38" stroke-width="8" stroke-linecap="round"/>' +
+      (frac == null ? '' : '<path d="' + p + '" fill="none" stroke="' + color + '" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + (len * f) + ' 400"/>') + '</svg>';
+  }
+  const big = (frac, color, text, label) => '<section class="card big"><div>' + arc(frac, color) + '</div><div class="n">' + text + '</div><div class="l">' + label + '</div></section>';
+  const tile = (label, value, unit, sub) => '<div class="tile"><span>' + label + '</span><b>' + value + (unit && value !== '--' ? '<small>' + unit + '</small>' : '') + '</b>' + (sub ? '<span>' + sub + '</span>' : '') + '</div>';
+  const card = (title, body) => '<section class="card">' + (title ? '<h2>' + title + '</h2>' : '') + body + '</section>';
+  const charts = [];
+  // type 'line' or 'bar'; pts: [{ v, label, tip, color }]; one series each
+  function chart(o) {
+    const id = charts.push(o) - 1;
+    const W = 340, H = 130, L = 30, B = 18, n = o.pts.length, vals = o.pts.map((p) => p.v).filter((v) => v != null);
+    if (!vals.length) return '<div class="sub">' + (o.empty || 'No data for this period.') + '</div>';
+    const lo = o.lo != null ? o.lo : Math.floor((Math.min.apply(null, vals) - 3) / 5) * 5, hi = o.hi != null ? o.hi : Math.ceil((Math.max.apply(null, vals) + 3) / 5) * 5;
+    const x = (i) => L + ((W - L) * (i + 0.5)) / n, y = (v) => (H - B) * (1 - (v - lo) / (hi - lo)) + 4;
+    let g = '';
+    [lo, (lo + hi) / 2, hi].forEach((v) => { g += '<line x1="' + L + '" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="#232a35"/><text x="' + (L - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + Math.round(v) + '</text>'; });
+    if (o.type === 'bar') {
+      const w = Math.min(24, ((W - L) / n) - 2);
+      o.pts.forEach((p, i) => {
+        if (p.v == null) return;
+        const h = Math.max(2, y(lo) - y(p.v)), r = Math.min(4, w / 2, h), l = x(i) - w / 2, b = y(lo);
+        g += '<path d="M' + l + ' ' + b + 'v' + (r - h) + 'q0 ' + -r + ' ' + r + ' ' + -r + 'h' + (w - 2 * r) + 'q' + r + ' 0 ' + r + ' ' + r + 'v' + (h - r) + 'z" fill="' + (p.color || o.color) + '"/>';
+      });
+    } else {
+      let d = '', on = false;
+      o.pts.forEach((p, i) => {
+        if (p.v == null) { on = false; return; }
+        d += (on ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(p.v).toFixed(1); on = true;
+        const alone = (!i || o.pts[i - 1].v == null) && (i === n - 1 || o.pts[i + 1].v == null);
+        if (alone || n <= 31) g += '<circle cx="' + x(i) + '" cy="' + y(p.v) + '" r="' + (n <= 31 ? 3.5 : 2) + '" fill="' + o.color + '"/>';
+      });
+      g += '<path d="' + d + '" fill="none" stroke="' + o.color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+    }
+    (o.ticks || []).forEach((t) => { g += '<text x="' + x(t[0]) + '" y="' + (H + 2) + '" text-anchor="' + (t[0] < n * 0.1 ? 'start' : t[0] > n * 0.9 ? 'end' : 'middle') + '">' + esc(t[1]) + '</text>'; });
+    return '<div class="chart" data-c="' + id + '" role="img" aria-label="' + esc(o.name) + '"><svg viewBox="0 0 ' + W + ' ' + (H + 6) + '">' + g + '<line class="x" y1="4" y2="' + (H - B + 4) + '" stroke="#e9eef5" stroke-width="1" visibility="hidden"/></svg><div class="tip" hidden></div></div>';
+  }
+  document.addEventListener('pointermove', touch); document.addEventListener('pointerdown', touch);
+  function touch(e) {
+    const el = e.target.closest && e.target.closest('.chart');
+    document.querySelectorAll('.chart').forEach((c) => { if (c !== el) { c.querySelector('.tip').hidden = true; c.querySelector('.x').setAttribute('visibility', 'hidden'); } });
+    if (!el) return;
+    const o = charts[el.dataset.c], b = el.getBoundingClientRect(), n = o.pts.length, L = 30, W = 340;
+    const px = ((e.clientX - b.left) / b.width) * W, i = Math.max(0, Math.min(n - 1, Math.round(((px - L) / (W - L)) * n - 0.5)));
+    const p = o.pts[i], tip = el.querySelector('.tip'), x = L + ((W - L) * (i + 0.5)) / n, line = el.querySelector('.x');
+    tip.textContent = p.label + ': ' + (p.v == null ? 'no data' : p.tip || n0(p.v)); tip.hidden = false;
+    tip.style.left = Math.max(18, Math.min(82, (x / W) * 100)) + '%';
+    line.setAttribute('x1', x); line.setAttribute('x2', x); line.setAttribute('visibility', 'visible');
+  }
+  const dayCurve = (d) => chart({ name: 'Heart rate through the day', type: 'line', color: COL.strain, empty: 'No heart rate recorded on this day.',
+    pts: Array.from({ length: 288 }, (_, i) => ({ v: d.curve ? d.curve[i] : null, label: clock(S.dayStart(d.day) + i * 5 * MIN), tip: (d.curve && d.curve[i]) + ' bpm' })),
+    ticks: [0, 6, 12, 18].map((h) => [h * 12, clock(S.dayStart(d.day) + h * 60 * MIN)]) });
+  const dayNav = () => '<div class="daynav"><button data-go="-1" aria-label="Previous day"' + (view <= S.addDays(today, -HISTORY) ? ' disabled' : '') + '>‹</button><b>' + dayName(view) + '</b><button data-go="1" aria-label="Next day"' + (view >= today ? ' disabled' : '') + '>›</button></div>';
+  const needProfile = () => (!sample && !profile.age ? card('Set up your scores', '<div class="sub" style="margin:0 0 10px">Strain and calories need your age. This stays on this phone.</div><button class="primary" data-tab="you">Add my details</button>') : '');
+
+  // ---------- why a number is missing ----------
+  function whyRecovery(d) {
+    const s = d.sleep;
+    if (d.recovery != null) return d.calibrating ? 'Still learning you: ' + d.nights + ' of 14 nights' : 'Compared with your last ' + d.nights + ' nights';
+    if (!s) return 'Needs a night of heart rate from the band';
+    if (s.lnrmssd == null || s.rhr == null) return 'Not enough clean heartbeats that night';
+    return 'Learning your normal: ' + d.nights + ' of 4 earlier nights recorded';
+  }
+  function whySleep(d) {
+    const s = d.sleep;
+    if (!s) return 'No night recorded';
+    if (s.asleep == null) return 'The recording has gaps, so time asleep is unknown';
+    return hm(s.asleep) + ' of ' + hm(d.need.total) + ' needed';
+  }
+  function whyStrain(d) {
+    if (d.strain != null) return d.partial ? 'Part of the day: ' + hm(d.hrMin) + ' recorded' : hm(d.hrMin) + ' of heart rate recorded';
+    return d.hrMin && !profileNow().age ? 'Needs your age' : 'No heart rate recorded';
+  }
+
+  // ---------- screens ----------
+  const screens = {
+    today() {
+      const d = dayOf(view), v = d.vitals || {}, s = d.sleep || {};
+      const dial = (to, frac, color, text, label) => '<button class="dial" data-tab="' + to + '">' + arc(frac, color) + '<div class="n">' + text + '</div><div class="l">' + label + '</div></button>';
+      const live = !sample && $('liveBox') && !$('liveBox').classList.contains('hidden');
+      const any = days.some((x) => x.hrMin > 0);
+      let h = dayNav();
+      if (!sample && view === today) h += live
+        ? '<section class="card"><div class="line" style="padding:0"><div><span>Live heart rate</span><b><span id="liveHr">' + esc($('hr').textContent) + '</span> bpm</b></div></div></section>'
+        : '<section class="card"><button class="primary" id="goConnect">Connect band</button>' + (any ? '' : '<div class="row"><button class="ghost" id="goSample">See it with sample data</button></div>') + '</section>';
+      h += card('', '<div class="dials">' +
+        dial('recovery', d.recovery == null ? null : d.recovery / 100, COL[d.band], d.recovery == null ? '--' : d.recovery + '%', 'Recovery' + (d.band ? ' · ' + WORD[d.band] : '')) +
+        dial('strain', d.strain == null ? null : d.strain / 21, COL.strain, n1(d.strain), 'Strain' + (d.partial ? ' (part)' : '')) +
+        dial('sleep', d.sleepPct == null ? null : d.sleepPct / 100, COL.sleep, d.sleepPct == null ? '--' : d.sleepPct + '%', 'Sleep') + '</div>' +
+        '<p class="note">' + (loading ? 'Working out your days…' : whyRecovery(d) + '.') + '</p>') + needProfile();
+      h += '<div class="tiles">' + tile('HRV (asleep)', n0(s.hrv), 'ms', range(v.hrv, n0)) + tile('Resting heart rate', n0(s.rhr), 'bpm', range(v.rhr, n0)) +
+        tile('Breathing rate', n1(s.resp), '/min', range(v.resp, n1)) + (s.temp != null ? tile('Skin temperature', n1(s.temp), '°C', range(v.temp, n1)) : tile('Time asleep', hm(s.asleep), '', '')) +
+        tile('Active calories', n0(d.kcal), 'kcal', d.kcal == null ? 'Needs age and weight' : 'Rough estimate') + (d.steps != null ? tile('Steps', d.steps.toLocaleString(), '', 'From the band') : tile('Fitness (VO₂ max)', n0(d.vo2), '', d.vo2 ? 'Rough estimate' : 'After 4 nights')) + '</div>';
+      const out = Object.keys(v).filter((k) => v[k].ok === false);
+      if (out.length) h += card('Worth a look', '<div class="sub" style="margin:0">' + out.map((k) => ({ hrv: 'HRV', rhr: 'Resting heart rate', resp: 'Breathing rate', temp: 'Skin temperature' }[k])).join(', ') + (out.length > 1 ? ' are' : ' is') + ' outside your usual range. This is not a medical reading.</div>');
+      h += card('Heart rate', dayCurve(d));
+      if (!sample) h += '<div class="row"><button class="ghost" data-tab="you">Your details</button><button class="ghost" data-tab="band">Band and backup</button></div>';
+      return h + '<p class="note">All scores are estimates from published methods, not WHOOP\'s own scores, and not medical advice.</p>';
+    },
+    recovery() {
+      const d = dayOf(view), s = d.sleep || {};
+      let h = dayNav() + big(d.recovery == null ? null : d.recovery / 100, COL[d.band], d.recovery == null ? '--' : d.recovery + '<small>%</small>', (d.band ? '<b>' + WORD[d.band] + '</b>. ' : '') + whyRecovery(d));
+      if (d.z) {
+        const row = (name, z, val, usual) => '<div class="line"><div><span>' + name + ' <em>' + val + '</em></span><span>' + (z > 0.3 ? '▲ helping' : z < -0.3 ? '▼ holding back' : 'about usual') + '</span></div>' + '<em>' + usual + '</em>' + '</div>';
+        h += card('What drove it', row('HRV', d.z.hrv, n0(s.hrv) + ' ms', 'Your usual: ' + n0(Math.exp(d.base.hrv.mean)) + ' ms') + row('Resting heart rate', d.z.rhr, n0(s.rhr) + ' bpm', 'Your usual: ' + n0(d.base.rhr.mean) + ' bpm') +
+          (d.z.sleep != null ? row('Sleep', d.z.sleep, hm(s.asleep), hm(d.need.total) + ' needed') : ''));
+      }
+      h += card('Last 14 days', trend('recovery', 14));
+      return h + card('How it works', '<div class="sub" style="margin:0">HRV counts for 55%, resting heart rate for 25% and sleep for 20%. HRV and resting heart rate are compared with your own last 30 days, so 50% is a normal day for you. Good is 67 and up, low is under 34.</div>');
+    },
+    sleep() {
+      const d = dayOf(view), s = d.sleep;
+      let h = dayNav() + big(d.sleepPct == null ? null : d.sleepPct / 100, COL.sleep, d.sleepPct == null ? '--' : d.sleepPct + '<small>%</small>', whySleep(d));
+      const t = (x) => { const e = new Date(x); return pad(e.getHours()) + ':' + pad(e.getMinutes()); };
+      if (s) {
+        h += '<div class="tiles">' + tile('In bed', hm((s.wake - s.bed) / MIN), '', clock(s.bed) + ' to ' + clock(s.wake)) + tile('Asleep', hm(s.asleep), '', Math.round(s.coverage * 100) + '% of the night recorded') +
+          tile('Lowest heart rate', n0(s.rhr), 'bpm') + tile('Bedtime variation', d.regular == null ? '--' : '±' + d.regular, 'min', d.regular == null ? 'After 4 nights' : 'Last week') + '</div>';
+        h += card('Heart rate while asleep', chart({ name: 'Heart rate while asleep', type: 'line', color: COL.sleep, pts: s.curve.map((v, i) => ({ v, label: clock(s.bed + i * 5 * MIN), tip: v + ' bpm' })), ticks: [[0, clock(s.bed)], [s.curve.length - 1, clock(s.wake)]] }));
+      }
+      if (!sample) {
+        const how = s ? { hr: 'Worked out from heart rate alone, so please check the times.', band: 'Taken from the band\'s own sleep tracking.', you: 'Using the times you set.' }[s.how] : fixOf(view) ? 'You said you didn\'t sleep in this period.' : 'If you slept, you can add the times.';
+        h += card('Bed and wake times', '<div class="sub" style="margin:0 0 10px">' + how + '</div><div class="fields"><label>Fell asleep<input type="time" id="bedAt" value="' + (s ? t(s.bed) : '') + '"></label><label>Woke up<input type="time" id="wakeAt" value="' + (s ? t(s.wake) : '') + '"></label></div><div class="row"><button class="ghost" id="saveSleep">Save times</button>' + (fixOf(view) ? '<button class="ghost" id="autoSleep">Use automatic</button>' : s ? '<button class="ghost" id="noSleep">Not a sleep</button>' : '') + '</div>');
+      }
+      const need = (l, m) => '<div class="line"><div><span>' + l + '</span><span>' + hm(m) + '</span></div></div>';
+      h += card('Sleep you needed', need('Your usual need', d.need.base) + need('Sleep debt from the last week', d.need.debt) + need('Yesterday\'s strain', d.need.extra) + need('<b>Total</b>', d.need.total));
+      h += card('Last 14 days', trend('asleep', 14));
+      return h + '<p class="note">Light, deep and REM sleep aren\'t shown. This data can\'t separate them reliably.</p>';
+    },
+    strain() {
+      const d = dayOf(view), z = d.zones, names = ['50 to 60%', '60 to 70%', '70 to 80%', '80 to 90%', '90 to 100%'];
+      let h = dayNav() + big(d.strain == null ? null : d.strain / 21, COL.strain, n1(d.strain) + (d.strain == null ? '' : '<small> / 21</small>'), whyStrain(d)) + needProfile();
+      h += '<div class="tiles">' + tile('Active calories', n0(d.kcal), 'kcal') + tile('Active time', d.active == null ? '--' : hm(d.active)) + tile('Highest heart rate', n0(d.max), 'bpm') + tile('Your max', n0(d.hrMax), 'bpm', profileNow().hrMax ? 'You set this' : d.hrMax ? 'From your age or your peak' : '') + '</div>';
+      h += card('Heart rate', dayCurve(d));
+      if (d.workouts && d.workouts.length) h += card('Activities found', d.workouts.map((w) => '<div class="line"><div><span>' + clock(w.start) + ' to ' + clock(w.end) + '</span><span>' + Math.round((w.end - w.start) / MIN) + ' min</span></div><em>Average ' + w.avg + ', highest ' + w.max + ' bpm</em></div>').join(''));
+      if (z) { const top = Math.max.apply(null, z.concat(1)); h += card('Time in heart rate zones', z.map((m, i) => '<div class="line"><div><span>Zone ' + (i + 1) + ' <em>' + names[i] + '</em></span><span>' + n0(m) + ' min</span></div><div class="bar"><i style="width:' + (100 * m / top) + '%;background:' + COL.strain + '"></i></div></div>').join('') + '<p class="note">Percent of the range between your resting and maximum heart rate.</p>'); }
+      h += card('Last 14 days', trend('strain', 14));
+      return h + card('How it works', '<div class="sub" style="margin:0">Strain adds up time with a raised heart rate, and harder minutes count for much more. It runs from 0 to 21 and gets harder to raise as it climbs. A 30 minute easy walk is about 2, and 45 hard minutes about 12. Days run from midnight to midnight.</div>');
+    },
+    trends() {
+      let h = '<div class="seg" style="margin-bottom:12px">' + [7, 14, 30, 60].map((n) => '<button data-span="' + n + '" aria-pressed="' + (n === span) + '">' + n + ' days</button>').join('') + '</div>';
+      const hasTemp = days.some((d) => d.sleep && d.sleep.temp != null);
+      [['recovery', 'Recovery (%)'], ['strain', 'Strain'], ['asleep', 'Time asleep (hours)'], ['hrv', 'HRV (ms)'], ['rhr', 'Resting heart rate (bpm)'], ['resp', 'Breathing rate (per minute)']].concat(hasTemp ? [['temp', 'Skin temperature (°C)']] : []).forEach(([k, name]) => {
+        const v = last(span).map((d) => pick(d, k)).filter((x) => x != null);
+        h += card(name, trend(k, span) + (v.length ? '<p class="note">Average ' + METRIC[k].fmt(S.mean(v)) + ' over ' + v.length + (v.length === 1 ? ' day' : ' days') + '</p>' : ''));
+      });
+      return h + '<section class="card"><details><summary>Show as a table</summary><div class="scroll"><table><tr><th>Day</th><th>Rec</th><th>Strain</th><th>Sleep</th><th>HRV</th><th>RHR</th><th>Breath</th></tr>' +
+        last(span).reverse().map((d) => '<tr><td>' + dateOf(d.day, { day: 'numeric', month: 'short' }) + '</td><td>' + n0(d.recovery) + '</td><td>' + n1(d.strain) + '</td><td>' + n1(pick(d, 'asleep')) + '</td><td>' + n0(pick(d, 'hrv')) + '</td><td>' + n0(pick(d, 'rhr')) + '</td><td>' + n1(pick(d, 'resp')) + '</td></tr>').join('') + '</table></div></details></section>';
+    },
+    journal() {
+      const all = sample ? sample.journal : journal, a = (all[view] && all[view].answers) || {};
+      let h = dayNav() + card('What happened this day?', items().map((q) => '<div class="q"><span>' + esc(q[1]) + '</span><div class="seg">' + [[1, 'Yes'], [0, 'No']].map((o) => '<button data-q="' + esc(q[0]) + '" data-a="' + o[0] + '" aria-pressed="' + (a[q[0]] != null && !!a[q[0]] === !!o[0]) + '"' + (sample ? ' disabled' : '') + '>' + o[1] + '</button>').join('') + '</div></div>').join('') +
+        (sample ? '' : '<div class="row"><input id="addQ" maxlength="40" placeholder="Add your own" aria-label="Add your own question"><button class="ghost" id="addQGo" style="flex:0 0 80px">Add</button></div>'));
+      const rows = items().map((q) => [q[1], S.impact(days, all, q[0])]), ready = rows.filter((r) => r[1].diff != null).sort((x, y) => Math.abs(y[1].diff) - Math.abs(x[1].diff));
+      h += card('Next-morning recovery', ready.length ? ready.map((r) => '<div class="line"><div><span>' + esc(r[0]) + '</span><b>' + (r[1].diff > 0 ? '▲ +' : r[1].diff < 0 ? '▼ ' : '') + r[1].diff + ' points</b></div><em>' + r[1].yes + ' days with, ' + r[1].no + ' without</em></div>').join('') + '<p class="note">Differences between days, which may have other causes.</p>'
+        : '<div class="sub" style="margin:0">Shows up once an item has 5 "yes" and 5 "no" days, each followed by a recovery score.</div>');
+      return h;
+    },
+    you() {
+      const p = profile, f = (id, l, v, x) => '<label>' + l + '<input id="' + id + '" type="number" inputmode="decimal" ' + x + ' value="' + (v || '') + '"></label>';
+      return card('Your details', '<div class="fields">' + f('pAge', 'Age', p.age, 'min="13" max="100"') + '<label>Sex (for the formulas)<select id="pSex"><option value="x">Prefer not to say</option><option value="m"' + (p.sex === 'm' ? ' selected' : '') + '>Male</option><option value="f"' + (p.sex === 'f' ? ' selected' : '') + '>Female</option></select></label>' +
+        f('pWeight', 'Weight (kg)', p.weight, 'min="30" max="250"') + f('pMax', 'Max heart rate, if known', p.hrMax, 'min="120" max="220"') + f('pNeed', 'Usual sleep need (hours)', p.sleepNeed || 7.6, 'min="5" max="11" step="0.1"') + '</div><div class="row"><button class="primary" id="saveYou">Save</button></div><p class="note" id="youMsg">Saved only on this phone. Weight is used for calories.</p>');
+    },
+  };
+  const range = (v, f) => (v && v.lo != null ? 'Usual ' + f(v.lo) + ' to ' + f(v.hi) : '');
+  const METRIC = { recovery: { type: 'bar', lo: 0, hi: 100, fmt: (v) => n0(v) + '%' }, strain: { type: 'bar', lo: 0, hi: 21, color: COL.strain, fmt: n1 }, asleep: { type: 'bar', lo: 0, hi: 10, color: COL.sleep, fmt: (v) => hm(v * 60) },
+    hrv: { type: 'line', color: COL.strain, fmt: (v) => n0(v) + ' ms' }, rhr: { type: 'line', color: COL.strain, fmt: (v) => n0(v) + ' bpm' }, resp: { type: 'line', color: COL.strain, lo: 8, hi: 24, fmt: n1 }, temp: { type: 'line', color: COL.strain, lo: 30, hi: 38, fmt: (v) => n1(v) + ' °C' } };
+  const pick = (d, k) => (k === 'recovery' || k === 'strain' ? d[k] : !d.sleep || d.sleep[k] == null ? null : k === 'asleep' ? d.sleep.asleep / 60 : d.sleep[k]);
+  const last = (n) => Array.from({ length: n }, (_, i) => dayOf(S.addDays(today, i - n + 1)));
+  function trend(k, n) {
+    const m = METRIC[k], ds = last(n);
+    return chart(Object.assign({ name: k + ' over ' + n + ' days', empty: 'Nothing here yet.' }, m, {
+      pts: ds.map((d) => ({ v: pick(d, k), label: dateOf(d.day, { day: 'numeric', month: 'short' }), tip: pick(d, k) == null ? '' : m.fmt(pick(d, k)) + (k === 'recovery' ? ' · ' + WORD[d.band] : ''), color: k === 'recovery' ? COL[d.band] : null })),
+      ticks: [0, Math.floor((n - 1) / 2), n - 1].map((i) => [i, dateOf(ds[i].day, { day: 'numeric', month: 'short' })]) }));
+  }
+  const DEFAULTS = [['alcohol', 'Alcohol'], ['caffeine', 'Caffeine after 2 pm'], ['lateMeal', 'Late meal'], ['screen', 'Screen in bed'], ['stress', 'Stressful day'], ['sick', 'Feeling ill'], ['stretch', 'Stretching or breathing exercises'], ['travel', 'Travel']];
+  const items = () => DEFAULTS.concat(sample ? [] : read(ITEMS, []));
+
+  // ---------- journal saving ----------
+  function answer(key, id, value) {
+    const j = journal[key] || { answers: {} };
+    if (value === undefined) delete j.answers[id]; else j.answers[id] = value;
+    j.updated = Date.now(); j.synced = false; journal[key] = j;
+    if (!write(JOURNAL, journal)) alertBar('Phone storage is full, so this wasn\'t saved.');
+    clearTimeout(answer.t); answer.t = setTimeout(syncJournal, 3000);
+  }
+  function alertBar(t) { const m = $('msg'); m.className = 'msg show warn'; m.textContent = t; }
+  async function syncJournal() {
+    let key = ''; try { key = localStorage.getItem('strap.cloud.key') || ''; } catch (e) {}
+    if (!key || sample || location.protocol !== 'https:') return;
+    for (const day of Object.keys(journal)) {
+      const j = journal[day]; if (j.synced) continue;
+      const sent = j.updated;
+      try {
+        const r = await fetch('/api/sync', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key }, body: JSON.stringify({ journal: { day, answers: j.answers, updated: sent } }) });
+        if (!r.ok) return; // tried again later
+        if (j.updated === sent) { j.synced = true; write(JOURNAL, journal); }
+      } catch (e) { return; }
+    }
+  }
+
+  // A new or wiped phone gets the journal back from the cloud copy.
+  async function loadJournal() {
+    let key = ''; try { key = localStorage.getItem('strap.cloud.key') || ''; } catch (e) {}
+    if (!key || location.protocol !== 'https:') return;
+    try {
+      const r = await fetch('/api/journal', { headers: { authorization: 'Bearer ' + key } });
+      if (!r.ok) return;
+      const redo = [];
+      ((await r.json()).journal || []).forEach((x) => {
+        if (!/^\d{4}-\d\d-\d\d$/.test(x.day) || !x.answers || (journal[x.day] && journal[x.day].updated >= x.updated)) return;
+        journal[x.day] = { answers: x.answers, updated: x.updated, synced: true }; redo.push(x.day);
+      });
+      if (redo.length) { write(JOURNAL, journal); refresh(redo); }
+    } catch (e) { /* offline: the phone's copy is used */ }
+  }
+
+  // ---------- navigation ----------
+  function show(name) {
+    tab = name;
+    $('tab-band').classList.toggle('hidden', name !== 'band');
+    $('screen').classList.toggle('hidden', name === 'band');
+    document.querySelectorAll('#nav button').forEach((b) => (b.dataset.tab === name ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
+    render(); window.scrollTo(0, 0);
+  }
+  function render() {
+    if (tab === 'band') return;
+    const f = document.activeElement;
+    if (f && $('screen').contains(f) && /^(INPUT|SELECT)$/.test(f.tagName)) return; // don't wipe what is being typed
+    charts.length = 0;
+    const open = !!document.querySelector('#screen details[open]');
+    $('screen').innerHTML = (sample ? '<div class="banner"><b>Sample data.</b> These numbers are invented to show the app.<button class="ghost" id="endSample">Back to my data</button></div>' : '') + screens[tab]();
+    if (open) { const d = document.querySelector('#screen details'); if (d) d.open = true; }
+  }
+  function setSample(on) { sample = on ? Object.assign(window.StrapSample.month(S.dayKey(Date.now()), 30), { cache: {} }) : null; loading = true; days = []; view = S.dayKey(Date.now()); show('today'); setTimeout(() => refresh(), 30); }
+  const at = (key, hhmm) => { const p = hhmm.split(':').map(Number), d = new Date(S.dayStart(key)); d.setHours(p[0], p[1]); return d.getTime(); };
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'status') return show('band');
+    if (b.dataset.tab) return show(b.dataset.tab);
+    if (!$('screen').contains(b)) return;
+    if (b.dataset.go) { view = S.addDays(view, Number(b.dataset.go)); render(); }
+    else if (b.dataset.span) { span = Number(b.dataset.span); render(); }
+    else if (b.dataset.q) {
+      const j = journal[view], v = b.dataset.a === '1', old = j && j.answers[b.dataset.q];
+      answer(view, b.dataset.q, old === v ? undefined : v); render();
+    } else if (b.id === 'goConnect') $('connect').click(); // same tap, so the band picker may open
+    else if (b.id === 'goSample') setSample(true);
+    else if (b.id === 'endSample') setSample(false);
+    else if (b.id === 'saveSleep') {
+      if (!$('bedAt').value || !$('wakeAt').value) return;
+      const wake = at(view, $('wakeAt').value); let bed = at(view, $('bedAt').value);
+      if (bed >= wake) bed = at(S.addDays(view, -1), $('bedAt').value);
+      if (bed < S.dayWindow(view).from) return alertBar('Sleep has to start after 6 pm the evening before.');
+      answer(view, '_sleep', { bed, wake }); redoFrom(view);
+    } else if (b.id === 'noSleep') { answer(view, '_sleep', { none: true }); redoFrom(view); }
+    else if (b.id === 'autoSleep') { answer(view, '_sleep', undefined); redoFrom(view); }
+    else if (b.id === 'addQGo') {
+      const text = $('addQ').value.trim(); if (!text) return;
+      const list = read(ITEMS, []); list.push(['own' + Date.now(), text]); write(ITEMS, list); render();
+    } else if (b.id === 'saveYou') {
+      const num = (id, lo, hi) => { const v = parseFloat($(id).value); return v >= lo && v <= hi ? v : undefined; };
+      profile = { age: num('pAge', 13, 100), sex: $('pSex').value, weight: num('pWeight', 30, 250), hrMax: num('pMax', 120, 220), sleepNeed: num('pNeed', 5, 11) };
+      if (!profile.age) { $('youMsg').textContent = 'Please enter an age between 13 and 100.'; return; }
+      write(PROFILE, profile); show('today'); refresh();
+    }
+  });
+
+  // ---------- staying up to date ----------
+  window.addEventListener('strap:data', (e) => {
+    if (sample) return;
+    const d = e.detail || {}, now = S.dayKey(Date.now()), keys = [];
+    let k = S.dayKey(d.from || Date.now() - 86400000);
+    const end = S.addDays(S.dayKey(d.to || Date.now()), 1); // an evening belongs to the next day's sleep
+    if (k < S.addDays(now, -HISTORY)) k = S.addDays(now, -HISTORY);
+    for (; k <= end && k <= now; k = S.addDays(k, 1)) keys.push(k);
+    refresh(keys);
+  });
+  let lastHr = '';
+  new MutationObserver(() => { const el = $('liveHr'), v = $('hr').textContent; if (el && v !== lastHr) el.textContent = lastHr = v; }).observe($('hr'), { childList: true, characterData: true, subtree: true });
+  new MutationObserver(() => { if (tab === 'today') render(); }).observe($('liveBox'), { attributes: true, attributeFilter: ['class'] });
+  setInterval(() => {
+    const now = S.dayKey(Date.now());
+    if (now !== today) { if (view === today) view = now; refresh(); }
+  }, 60000);
+  setInterval(syncJournal, 300000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !sample) refresh(); });
+
+  document.body.classList.add('app');
+  show(location.hash === '#band' ? 'band' : 'today');
+  if (location.hash === '#sample') setSample(true); else setTimeout(() => refresh(), 0);
+  loadJournal().then(syncJournal);
 })();
 </script>
 </body>

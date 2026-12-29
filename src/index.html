@@ -48,6 +48,7 @@
   details { font-size:12px; color:var(--dim); }
   pre { white-space:pre-wrap; word-break:break-all; max-height:260px; overflow:auto; background:#0e1116; padding:8px; border-radius:8px; }
   a { color:var(--acc); }
+/*APPCSS*/
   .hidden { display:none !important; }
 </style>
 </head>
@@ -55,10 +56,13 @@
 <main>
   <header>
     <h1>Strap</h1>
-    <span id="status" class="pill">Not connected</span>
+    <button id="status" class="pill" title="Band and backup">Not connected</button>
   </header>
 
-  <div id="msg" class="msg"></div>
+  <div id="msg" class="msg" role="status"></div>
+  <div id="screen"></div>
+
+  <div id="tab-band" class="hidden">
 
   <section class="card hero">
     <div class="bpm"><span class="heart" id="heart">♥</span> <span id="hr">--</span><small>bpm</small></div>
@@ -124,7 +128,9 @@
     <div class="row"><button class="ghost" id="copyLog">Copy log</button><button class="ghost" id="shareLog">Share log</button></div>
   </details>
   <p class="sub" style="font-size:12px">Sessions are kept on this phone and, once you add your cloud key, backed up to your own Cloudflare database. Not affiliated with WHOOP. Protocol knowledge from the open-source OpenStrap project.</p>
+  </div>
 </main>
+<nav id="nav" aria-label="Screens"><div><button data-tab="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6h-6v6H4z"/></svg>Today</button><button data-tab="recovery"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 3v4h-4"/></svg>Recovery</button><button data-tab="sleep"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14A8.5 8.5 0 0 1 10 4a8.5 8.5 0 1 0 10 10z"/></svg>Sleep</button><button data-tab="strain"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg>Strain</button><button data-tab="trends"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>Trends</button><button data-tab="journal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6zM9 8h6M9 12h6M9 16h3"/></svg>Journal</button></div></nav>
 
 <script>/*CORE*/</script>
 <script>/*STORE*/</script>
@@ -713,5 +719,8 @@
   log('Ready. Bluetooth API: ' + (navigator.bluetooth ? 'yes' : 'no'));
 })();
 </script>
+<script>/*SCORES*/</script>
+<script>/*SAMPLE*/</script>
+<script>/*APP*/</script>
 </body>
 </html>

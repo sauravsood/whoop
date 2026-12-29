@@ -9,7 +9,7 @@ const assert = require('assert');
     const errors = []; page.on('pageerror', (e) => errors.push(e.message));
     await page.addInitScript((o) => { window.simOpts = o; }, simOpts);
     await page.addInitScript(require('./fake-bluetooth.js'));
-    await page.goto('file://' + __dirname + '/../index.html');
+    await page.goto('file://' + __dirname + '/../index.html#band');
     await page.click('#connect');
     const txt = (id) => page.textContent('#' + id);
     try { await fn(page, txt); assert.deepStrictEqual(errors, []); console.log('ok   ' + name); }

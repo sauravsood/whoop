@@ -1,0 +1,52 @@
+// The score screens in a phone-sized page: empty, sample, and real saved data.
+const { chromium } = require('/opt/node-tools/node_modules/playwright');
+const assert = require('assert'), M = require('../src/sample.js'), S = require('../src/scores.js');
+const OUT = process.env.SHOTS || '/tmp';
+(async () => {
+  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const errors = [], url = 'file://' + __dirname + '/../index.html';
+  const open = async (hash, init, arg) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true }), page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    if (init) await page.addInitScript(init, arg);
+    await page.goto(url + hash); await page.waitForTimeout(800); return page;
+  };
+  const tabs = ['today', 'recovery', 'sleep', 'strain', 'trends', 'journal'];
+  const go = (p, t) => p.click('#nav button[data-tab="' + t + '"]');
+  const fits = async (p, t) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), t + ' scrolls sideways');
+
+  let p = await open('');
+  for (const t of tabs) { await go(p, t); await fits(p, t); assert.ok(!/NaN|undefined|null|Infinity/.test(await p.textContent('#screen')), t); }
+  await go(p, 'today'); assert.deepStrictEqual(await p.$$eval('.dial .n', (a) => a.map((x) => x.textContent)), ['--', '--', '--']);
+  await p.screenshot({ path: OUT + '/empty.png', fullPage: true });
+  console.log('ok   empty: no numbers, no sideways scroll');
+
+  await p.click('#goSample'); await p.waitForFunction(() => /%/.test(document.querySelector('.dial .n').textContent), null, { timeout: 20000 });
+  for (const t of tabs) {
+    await go(p, t); await fits(p, t); const x = await p.textContent('#screen');
+    assert.match(x, /Sample data/); assert.ok(!/NaN|undefined|null|Infinity/.test(x), t); await p.screenshot({ path: OUT + '/' + t + '.png', fullPage: true });
+  }
+  await go(p, 'trends'); const c = p.locator('.chart').first(); await c.hover({ position: { x: 300, y: 50 } }); assert.match(await c.locator('.tip').textContent(), /: \d+%/);
+  await go(p, 'today'); await p.click('#endSample'); await p.waitForTimeout(500);
+  assert.deepStrictEqual(await p.$$eval('.dial .n', (a) => a.map((x) => x.textContent)), ['--', '--', '--']);
+  assert.ok(!/recovery|hist/.test(await p.evaluate(() => JSON.stringify(localStorage))), 'sample data was saved');
+  console.log('ok   sample: labelled on every screen, never saved');
+
+  // eight days in the store, as the sync code will provide them
+  const today = S.dayKey(Date.now()), all = { hr: [], rr: [] };
+  for (let i = 8; i >= 1; i--) { const d = M.day(S.addDays(today, -i), { bed: -1, wake: 6.5, sleepHr: 52 + i % 3, rmssd: 55 + i, resp: 14.4, workout: i % 2 ? [18, 45, 148] : null }, i); const from = i === 8 ? 0 : S.dayStart(S.addDays(today, -i)) - 6 * 3600000; all.hr = all.hr.filter((x) => x[0] < from).concat(d.hr); all.rr = all.rr.concat(d.rr); }
+  p = await open('', (a) => { window.calls = 0; window.StrapData = { range: async (f, t) => { window.calls++; const k = (l) => l.filter((x) => x[0] >= f && x[0] < t); return { hr: k(a.hr), rr: k(a.rr) }; }, extent: async () => ({ from: a.hr[0][0], to: a.hr[a.hr.length - 1][0] }) }; const stub = window.StrapData; Object.defineProperty(window, 'StrapData', { get: () => stub, set() {} }); localStorage.setItem('strap.profile.v1', JSON.stringify(window.prof || { age: 40, sex: 'm', weight: 75 })); }, all);
+  await p.waitForTimeout(1500); await p.click('[data-go="-1"]');
+  const n = await p.$$eval('.dial .n', (a) => a.map((x) => x.textContent)); n.forEach((x) => assert.match(x, /^\d+(\.\d)?%?$/)); console.log('ok   stored data: yesterday reads ' + n.join(', '));
+  const calls = await p.evaluate(() => window.calls);
+  await p.evaluate(() => window.dispatchEvent(new CustomEvent('strap:data', { detail: { from: Date.now() - 1000, to: Date.now() } }))); await p.waitForTimeout(500);
+  assert.ok(await p.evaluate(() => window.calls) - calls <= 2, 'recomputed too much'); console.log('ok   new data redoes only its own days');
+  await go(p, 'sleep'); await p.fill('#bedAt', '23:30'); await p.fill('#wakeAt', '06:00'); await p.click('#saveSleep'); await p.waitForTimeout(800);
+  assert.match(await p.textContent('#screen'), /6h 30m/); assert.match(await p.textContent('#screen'), /times you set/); console.log('ok   corrected sleep times are used');
+  await go(p, 'journal'); await p.click('[data-q="alcohol"][data-a="1"]'); await p.fill('#addQ', '<img src=x onerror=alert(1)>'); await p.click('#addQGo'); await p.reload(); await p.waitForTimeout(800); await go(p, 'journal'); await p.click('[data-go="-1"]');
+  assert.strictEqual(await p.getAttribute('[data-q="alcohol"][data-a="1"]', 'aria-pressed'), 'true'); assert.strictEqual(await p.locator('#screen img').count(), 0); console.log('ok   journal survives a reload, own questions are escaped');
+
+  p = await open('', require('./fake-bluetooth.js')); await p.click('#goConnect'); await p.waitForTimeout(5000);
+  assert.match(await p.textContent('#liveHr'), /^\d+$/); console.log('ok   connecting from Today shows live heart rate');
+  assert.deepStrictEqual(errors, []); await browser.close();
+})().catch((e) => { console.error('FAIL', e); process.exit(1); });

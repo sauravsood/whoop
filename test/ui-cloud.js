@@ -29,6 +29,7 @@ const fs = require('fs');
   await page.goto('https://whoop.test/#key=secret-key');
   await page.waitForTimeout(500);
   console.log('hash cleared:', (await page.evaluate(() => location.hash)) === '', '| cloud:', await page.textContent('#cloud'));
+  await page.click('#status'); // the Band page
   await page.click('#demo');
   await page.waitForTimeout(3000);
   await page.click('#disconnect');
@@ -64,6 +65,7 @@ const fs = require('fs');
   if (total !== 9000 || back !== 9000) process.exitCode = 1;
   // wrong key path
   await page.evaluate(() => localStorage.setItem('strap.cloud.key', 'bad'));
+  await page.click('#status');
   await page.click('#syncNow'); await page.waitForTimeout(500);
   console.log('bad key msg:', await page.textContent('#cloud'));
   configured = false; await page.reload(); await page.waitForTimeout(500);
