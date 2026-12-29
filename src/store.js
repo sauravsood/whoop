@@ -174,6 +174,12 @@
     async unsent(limit) { return all('blocks', 'up', IDBKeyRange.only(0), limit); },
     async markSent(blocks) { await tx('blocks', 'readwrite', (s) => blocks.forEach((b) => s.put(Object.assign(b, { up: 1 })))); },
     async count() { return tx('blocks', 'readonly', (s, ret) => { const q = s.count(); q.onsuccess = () => ret(q.result); }); },
+    async each(fn) { // every stored packet, one block in memory at a time
+      return tx('blocks', 'readonly', (s, ret) => {
+        const q = s.openCursor();
+        q.onsuccess = () => { if (!q.result) return ret(true); split(q.result.value).forEach(fn); q.result.continue(); };
+      });
+    },
     async newest() { // unix seconds of the latest stored record
       return tx('blocks', 'readonly', (s, ret) => { const q = s.index('t1').openCursor(null, 'prev'); q.onsuccess = () => ret(q.result ? q.result.value.t1 : 0); });
     },

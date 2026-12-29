@@ -205,6 +205,15 @@ async function t(name, fn) {
     assert.strictEqual(h.result, 'complete'); assert.ok([...s.got.values()].some((r) => r[0] === 0x30)); nothingLost(flash, s);
     tr.disconnect();
   }));
+  run(() => t('survey: says what the stored packets hold and masks serial-like words', () => {
+    const u = C.surveyor(), un = (h) => Uint8Array.from(h.split(' ').map((x) => parseInt(x, 16)));
+    u.add(un('32 0b 02 00 67 af b2 6a 70 3d 34 00 01 73 74 61 74 65 20 6f 6e 0a 20 32 33 2c 20 31 35 37 36 35 36 30 31 37 30 3a 20 42 4c 45 3a 20 52 65 73 74 61 72 74 20 61 64 76 65 72 74 69 73 69 6e 67 00'));
+    u.add(Uint8Array.from([0x32, 1, 2, 0, 0x67, 0xaf, 0xb2, 0x6a, 0, 0, 9, 0, 1, ...Buffer.from('flash id 5AB1234567 ok')]));
+    u.add(un('30 13 03 00 67 af b2 6a 70 3d 14 00 02 33 03 00'));
+    const text = u.report();
+    for (const x of ['Stored packets: 3', '1 x event 3 battery, 2026-09-22T', 'BLE: Restart advertising', 'flash id # ok']) assert.ok(text.includes(x), x + '\n' + text);
+    assert.ok(!text.includes('5AB1234567'));
+  }));
   run(() => t('history: live heart rate keeps flowing during the sync', async () => {
     const { tr, band, ev } = await connectSim({ historyLocked: false, historyRecords: 300, mtu: 185 });
     const n = ev.live.length;

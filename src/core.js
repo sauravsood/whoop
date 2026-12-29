@@ -219,6 +219,44 @@
 
   // ---- stored records ------------------------------------------------------
   // Packets the band counts towards a history batch (everything but metadata).
+  // Says what a pile of stored packets really holds: how many of each kind, which
+  // events and from when to when, and which log lines the band's firmware wrote.
+  // Used to find out why health records are missing. Serial-like words are masked.
+  const EVENTS = { 3: 'battery', 7: 'charging', 8: 'off charger', 9: 'on wrist', 10: 'off wrist', 13: 'clock lost', 15: 'start-up',
+    16: 'clock set', 28: 'memory ready', 29: 'condition report', 31: 'paired', 63: 'battery detail', 111: 'temperature' };
+  function surveyor() {
+    const kinds = {}, lines = new Map(); let n = 0;
+    const day = (t) => (t ? new Date(t * 1000).toISOString().slice(0, 16) : '?');
+    const note = (name, t) => {
+      const k = kinds[name] = kinds[name] || { n: 0, a: 0, b: 0 }; k.n++;
+      if (t > 1577836800 && t < 4102444800) { k.a = k.a ? Math.min(k.a, t) : t; k.b = Math.max(k.b, t); }
+    };
+    return {
+      add(r) {
+        n++;
+        if (r[0] === PT.history && r.length >= 13) return note('health record v' + r[1], u32(r, 7));
+        if (r.length < 12) return note('0x' + r[0].toString(16) + ' short', 0);
+        const id = r[2] | (r[3] << 8), t = u32(r, 4);
+        if (r[0] === 0x30) return note('event ' + id + (EVENTS[id] ? ' ' + EVENTS[id] : ''), t);
+        note('0x' + r[0].toString(16), t);
+        if (r[0] !== 0x32) return;
+        const text = Array.from(r.subarray(13), (c) => (c > 31 && c < 127 ? String.fromCharCode(c) : ' ')).join('');
+        text.split(/ \d+, \d+: /).forEach((x) => {
+          const key = x.replace(/\b(?=\w*\d)[A-Za-z0-9]{8,}\b/g, '#').replace(/\d+/g, '#').replace(/\s+/g, ' ').trim();
+          if (key.length > 5 && (lines.has(key) || lines.size < 3000)) lines.set(key, (lines.get(key) || 0) + 1);
+        });
+      },
+      report() {
+        const out = ['Stored packets: ' + n];
+        Object.keys(kinds).sort((a, b) => kinds[b].n - kinds[a].n).forEach((k) => out.push(kinds[k].n + ' x ' + k + ', ' + day(kinds[k].a) + ' to ' + day(kinds[k].b)));
+        const all = Array.from(lines), telling = /rec|flash|store|sens|ppg|optic|wrist|worn|sleep|clock|rtc|cert|member|token|disab|enab|fail|err/i;
+        const top = (a, m) => a.sort((x, y) => y[1] - x[1]).slice(0, m).forEach(([k, c]) => out.push('  ' + c + ' x ' + k.slice(0, 110)));
+        out.push('Log lines that may matter:'); top(all.filter((x) => telling.test(x[0])), 60);
+        out.push('Most common other lines:'); top(all.filter((x) => !telling.test(x[0])), 25);
+        return out.join('\n');
+      },
+    };
+  }
   const COUNTED = new Set([0x2f, 0x30, 0x32, 0x35, 0x36, 0x37]);
   // Not part of a batch: command replies and the live stream. All else is stored.
   const NOT_STORED = new Set([0x24, 0x26, 0x28]);
@@ -617,7 +655,7 @@
 
   const api = { GEN5, GEN4, HRS, PT, OP, META, EV, crc8, crc16modbus, crc32, u16, u32, hex,
     buildFrame, buildCommand, Reassembler, parseResponse, parseHello5, parseRealtime,
-    parseEvent, parseMeta, parseDataRange, parseHrsMeasurement, parseRecord, recordKey, rmssd, Band, errText, sleep };
+    parseEvent, parseMeta, parseDataRange, parseHrsMeasurement, parseRecord, recordKey, surveyor, rmssd, Band, errText, sleep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.WhoopCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

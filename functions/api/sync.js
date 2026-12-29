@@ -62,6 +62,8 @@ export async function onRequestPost({ request, env }) {
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS diagnostics (t_ms INTEGER PRIMARY KEY, version TEXT, text TEXT NOT NULL)').run();
     await env.DB.prepare('INSERT OR REPLACE INTO diagnostics (t_ms, version, text) VALUES (?1, ?2, ?3)')
       .bind(d.t, str(d.version, 20), d.text.slice(0, 60000)).run();
+    // Logs are only for fault finding: keep the newest 300, so they never fill the database.
+    await env.DB.prepare('DELETE FROM diagnostics WHERE t_ms <= (SELECT t_ms FROM diagnostics ORDER BY t_ms DESC LIMIT 1 OFFSET 300)').run();
     return json({ ok: true });
   }
 

@@ -429,6 +429,44 @@
 
   // ---- stored records ------------------------------------------------------
   // Packets the band counts towards a history batch (everything but metadata).
+  // Says what a pile of stored packets really holds: how many of each kind, which
+  // events and from when to when, and which log lines the band's firmware wrote.
+  // Used to find out why health records are missing. Serial-like words are masked.
+  const EVENTS = { 3: 'battery', 7: 'charging', 8: 'off charger', 9: 'on wrist', 10: 'off wrist', 13: 'clock lost', 15: 'start-up',
+    16: 'clock set', 28: 'memory ready', 29: 'condition report', 31: 'paired', 63: 'battery detail', 111: 'temperature' };
+  function surveyor() {
+    const kinds = {}, lines = new Map(); let n = 0;
+    const day = (t) => (t ? new Date(t * 1000).toISOString().slice(0, 16) : '?');
+    const note = (name, t) => {
+      const k = kinds[name] = kinds[name] || { n: 0, a: 0, b: 0 }; k.n++;
+      if (t > 1577836800 && t < 4102444800) { k.a = k.a ? Math.min(k.a, t) : t; k.b = Math.max(k.b, t); }
+    };
+    return {
+      add(r) {
+        n++;
+        if (r[0] === PT.history && r.length >= 13) return note('health record v' + r[1], u32(r, 7));
+        if (r.length < 12) return note('0x' + r[0].toString(16) + ' short', 0);
+        const id = r[2] | (r[3] << 8), t = u32(r, 4);
+        if (r[0] === 0x30) return note('event ' + id + (EVENTS[id] ? ' ' + EVENTS[id] : ''), t);
+        note('0x' + r[0].toString(16), t);
+        if (r[0] !== 0x32) return;
+        const text = Array.from(r.subarray(13), (c) => (c > 31 && c < 127 ? String.fromCharCode(c) : ' ')).join('');
+        text.split(/ \d+, \d+: /).forEach((x) => {
+          const key = x.replace(/\b(?=\w*\d)[A-Za-z0-9]{8,}\b/g, '#').replace(/\d+/g, '#').replace(/\s+/g, ' ').trim();
+          if (key.length > 5 && (lines.has(key) || lines.size < 3000)) lines.set(key, (lines.get(key) || 0) + 1);
+        });
+      },
+      report() {
+        const out = ['Stored packets: ' + n];
+        Object.keys(kinds).sort((a, b) => kinds[b].n - kinds[a].n).forEach((k) => out.push(kinds[k].n + ' x ' + k + ', ' + day(kinds[k].a) + ' to ' + day(kinds[k].b)));
+        const all = Array.from(lines), telling = /rec|flash|store|sens|ppg|optic|wrist|worn|sleep|clock|rtc|cert|member|token|disab|enab|fail|err/i;
+        const top = (a, m) => a.sort((x, y) => y[1] - x[1]).slice(0, m).forEach(([k, c]) => out.push('  ' + c + ' x ' + k.slice(0, 110)));
+        out.push('Log lines that may matter:'); top(all.filter((x) => telling.test(x[0])), 60);
+        out.push('Most common other lines:'); top(all.filter((x) => !telling.test(x[0])), 25);
+        return out.join('\n');
+      },
+    };
+  }
   const COUNTED = new Set([0x2f, 0x30, 0x32, 0x35, 0x36, 0x37]);
   // Not part of a batch: command replies and the live stream. All else is stored.
   const NOT_STORED = new Set([0x24, 0x26, 0x28]);
@@ -827,7 +865,7 @@
 
   const api = { GEN5, GEN4, HRS, PT, OP, META, EV, crc8, crc16modbus, crc32, u16, u32, hex,
     buildFrame, buildCommand, Reassembler, parseResponse, parseHello5, parseRealtime,
-    parseEvent, parseMeta, parseDataRange, parseHrsMeasurement, parseRecord, recordKey, rmssd, Band, errText, sleep };
+    parseEvent, parseMeta, parseDataRange, parseHrsMeasurement, parseRecord, recordKey, surveyor, rmssd, Band, errText, sleep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.WhoopCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -1008,6 +1046,12 @@
     async unsent(limit) { return all('blocks', 'up', IDBKeyRange.only(0), limit); },
     async markSent(blocks) { await tx('blocks', 'readwrite', (s) => blocks.forEach((b) => s.put(Object.assign(b, { up: 1 })))); },
     async count() { return tx('blocks', 'readonly', (s, ret) => { const q = s.count(); q.onsuccess = () => ret(q.result); }); },
+    async each(fn) { // every stored packet, one block in memory at a time
+      return tx('blocks', 'readonly', (s, ret) => {
+        const q = s.openCursor();
+        q.onsuccess = () => { if (!q.result) return ret(true); split(q.result.value).forEach(fn); q.result.continue(); };
+      });
+    },
     async newest() { // unix seconds of the latest stored record
       return tx('blocks', 'readonly', (s, ret) => { const q = s.index('t1').openCursor(null, 'prev'); q.onsuccess = () => ret(q.result ? q.result.value.t1 : 0); });
     },
@@ -1615,7 +1659,7 @@
       } else if (h.records > 60) {
         msg('good', 'Caught up ' + h.records.toLocaleString() + ' stored records from the band' + (h.result === 'complete' ? '.' : '. The rest follows on the next sync.'));
       }
-      uploadLog(); syncNow();
+      uploadLog(); syncNow(); uploadSurvey();
     } catch (e) { log('History error: ' + C.errText(e)); showHistory(); }
     histBusy = false; $('history').disabled = false;
     // The band can call it done, or pause, with more still waiting: go again until little comes.
@@ -1745,6 +1789,17 @@
     if (demo || !getKey() || location.protocol !== 'https:') return;
     cloudPost({ diagnostic: { t: Date.now(), version: VERSION, text: logLines.join('\n') } }).catch(() => {});
   }
+  // What the band's stored packets hold, once per change, next to the connection log.
+  async function uploadSurvey() {
+    if (demo || !getKey() || location.protocol !== 'https:') return;
+    try {
+      const n = await DB.count(), seen = localStorage.getItem('strap.survey');
+      if (!n || seen === VERSION + '.' + n) return;
+      const s = C.surveyor(); await DB.each(s.add);
+      const r = await cloudPost({ diagnostic: { t: Date.now(), version: VERSION + ' survey', text: s.report() } });
+      if (r.ok) localStorage.setItem('strap.survey', VERSION + '.' + n);
+    } catch (e) { log('Survey: ' + C.errText(e)); }
+  }
   // Resolves only when the database says it holds exactly this block.
   async function uploadBlock(b) {
     if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || location.protocol === 'file:') return; // tests without a server
@@ -1813,7 +1868,7 @@
   $('keySave').onclick = async () => { setKey($('keyIn').value.trim()); $('keyIn').value = ''; await cloudStatus(); syncNow(); };
   $('syncNow').onclick = async () => { await cloudStatus(); await syncNow(); };
   setInterval(syncNow, 60000);
-  cloudStatus().then(async (s) => { if (s && s.authorized) { uploadLog(); await restore(); syncNow(); } });
+  cloudStatus().then(async (s) => { if (s && s.authorized) { uploadLog(); await restore(); syncNow(); uploadSurvey(); } });
 
   // ---------- buttons ----------
   $('connect').onclick = async () => {

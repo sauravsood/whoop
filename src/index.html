@@ -517,7 +517,7 @@
       } else if (h.records > 60) {
         msg('good', 'Caught up ' + h.records.toLocaleString() + ' stored records from the band' + (h.result === 'complete' ? '.' : '. The rest follows on the next sync.'));
       }
-      uploadLog(); syncNow();
+      uploadLog(); syncNow(); uploadSurvey();
     } catch (e) { log('History error: ' + C.errText(e)); showHistory(); }
     histBusy = false; $('history').disabled = false;
     // The band can call it done, or pause, with more still waiting: go again until little comes.
@@ -647,6 +647,17 @@
     if (demo || !getKey() || location.protocol !== 'https:') return;
     cloudPost({ diagnostic: { t: Date.now(), version: VERSION, text: logLines.join('\n') } }).catch(() => {});
   }
+  // What the band's stored packets hold, once per change, next to the connection log.
+  async function uploadSurvey() {
+    if (demo || !getKey() || location.protocol !== 'https:') return;
+    try {
+      const n = await DB.count(), seen = localStorage.getItem('strap.survey');
+      if (!n || seen === VERSION + '.' + n) return;
+      const s = C.surveyor(); await DB.each(s.add);
+      const r = await cloudPost({ diagnostic: { t: Date.now(), version: VERSION + ' survey', text: s.report() } });
+      if (r.ok) localStorage.setItem('strap.survey', VERSION + '.' + n);
+    } catch (e) { log('Survey: ' + C.errText(e)); }
+  }
   // Resolves only when the database says it holds exactly this block.
   async function uploadBlock(b) {
     if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || location.protocol === 'file:') return; // tests without a server
@@ -715,7 +726,7 @@
   $('keySave').onclick = async () => { setKey($('keyIn').value.trim()); $('keyIn').value = ''; await cloudStatus(); syncNow(); };
   $('syncNow').onclick = async () => { await cloudStatus(); await syncNow(); };
   setInterval(syncNow, 60000);
-  cloudStatus().then(async (s) => { if (s && s.authorized) { uploadLog(); await restore(); syncNow(); } });
+  cloudStatus().then(async (s) => { if (s && s.authorized) { uploadLog(); await restore(); syncNow(); uploadSurvey(); } });
 
   // ---------- buttons ----------
   $('connect').onclick = async () => {
