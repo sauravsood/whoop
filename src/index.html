@@ -482,7 +482,7 @@
     try {
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
       $('hist').textContent = 'asking the band…';
-      if (!probe) msg('good', 'Syncing the band\'s stored history. Keep this page on screen until it says it is caught up.');
+      if (!probe) msg('good', 'Syncing the band\'s stored history. The first time can take about 20 minutes. Keep this page on screen until it says it is caught up. If it stops, open it again and it carries on.');
       log('History ' + (probe ? 'read-only check' : 'sync') + ' started.');
       const t0 = Date.now(); let shown = 0;
       h = await b.syncHistory({
