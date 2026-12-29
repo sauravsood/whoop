@@ -6,13 +6,13 @@ What it does:
 - Live heart rate and beat-to-beat (R-R) intervals, with HRV (RMSSD) over the last 2 minutes.
 - Reads firmware, battery and serial from the band itself.
 - Records a session while connected and keeps it on the phone (localStorage). Export as CSV.
-- "Check stored history" asks the band for its stored data, counts what arrives, then cancels **without acknowledging**, so nothing is deleted from the band.
+- "Sync stored history" fetches what the band recorded by itself. See "Stored history" below for how nothing gets lost.
 - "Try demo" runs against a simulated band.
 
 ## How it connects
 1. It subscribes to the standard Bluetooth heart rate service (`180D`/`2A37`), which the band streams without pairing. Nothing protected is touched, because an unwanted pairing request makes the band drop the link.
 2. If the link drops, it reconnects by itself.
-3. Battery, firmware and stored history need the private WHOOP channel, which needs pairing. That only happens when you tap "Unlock battery and history" with the band in pairing mode (tap it until the lights flash blue), or when heart rate stays silent. A failed attempt falls back to heart rate.
+3. Battery, firmware and stored history need the private WHOOP channel, which needs pairing. That only happens when you tap "Unlock stored history" with the band in pairing mode (tap it until the lights flash blue), or when heart rate stays silent. A failed attempt falls back to heart rate.
 
 Every step is written to the log at the bottom of the page (Share log).
 

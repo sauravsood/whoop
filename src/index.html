@@ -468,6 +468,8 @@
       uploadLog(); syncNow();
     } catch (e) { log('History error: ' + C.errText(e)); showHistory(); }
     histBusy = false; $('history').disabled = false;
+    // The band can call it done, or pause, with more still waiting: go again until little comes.
+    if (h && h.records > 300 && (h.result === 'complete' || h.result === 'stalled')) setTimeout(syncHistory, 1000);
     return h;
   }
   // Keep catching up while the page is open.
