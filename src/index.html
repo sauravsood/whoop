@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b0d10">
+<meta name="theme-color" content="#283339">
 <meta name="robots" content="noindex">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Strap</title>
@@ -54,10 +54,12 @@
 </head>
 <body>
 <main>
-  <header>
-    <h1>Strap</h1>
-    <button id="status" class="pill" title="Band and backup">Not connected</button>
+  <header id="home">
+    <div class="left"><button id="me" data-tab="you" aria-label="Your details"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/></svg></button><span id="streak"></span></div>
+    <div class="day" id="day"></div>
+    <div class="right"><span id="batTop"></span><button id="status" class="pill" title="Band and backup">Not connected</button></div>
   </header>
+  <div id="top"></div>
 
   <div id="msg" class="msg" role="status"></div>
   <div id="screen"></div>
@@ -131,7 +133,7 @@
   <p class="sub" style="font-size:12px">Sessions are kept on this phone and, once you add your cloud key, backed up to your own Cloudflare database. Not affiliated with WHOOP. Protocol knowledge from the open-source OpenStrap project.</p>
   </div>
 </main>
-<nav id="nav" aria-label="Screens"><div><button data-tab="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6h-6v6H4z"/></svg>Home</button><button data-tab="health"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20S4 15 4 9a4 4 0 0 1 8-1.5A4 4 0 0 1 20 9c0 6-8 11-8 11z"/></svg>Health</button><button data-tab="plus"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add</button><button data-tab="trends"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>Trends</button><button data-tab="more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>More</button></div></nav>
+<nav id="nav" aria-label="Screens"><div><button data-tab="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11.5 12 4l8.5 7.5M6 10v10h12V10"/><path d="M9.5 20v-5h5v5"/></svg>Home</button><button data-tab="health"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20S3.5 15 3.5 9A4.5 4.5 0 0 1 12 6.8 4.5 4.5 0 0 1 20.5 9c0 6-8.500 11-8.500 11z"/><path d="M7 11.500h2.500l1.500-3 2 5.500 1.500-2.500H17"/></svg>Health</button><button data-tab="trends"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16"/><path d="m7.500 15 3.500-4 3 2.500L19 7.500"/></svg>Trends</button><button data-tab="more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>More</button><button data-tab="plus" aria-label="Add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add</button></div></nav>
 
 <script>/*CORE*/</script>
 <script>/*STORE*/</script>

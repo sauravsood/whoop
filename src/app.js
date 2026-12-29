@@ -3,18 +3,18 @@
 (function () {
   'use strict';
   const S = window.StrapScores, $ = (id) => document.getElementById(id);
-  const MIN = 60000, HISTORY = 60;
-  const COL = { good: '#0aac23', mid: '#fbb315', low: '#dc3c3d', strain: '#338ced', sleep: '#e24d8b', plain: '#8b96a6' };
-  const WORD = { good: 'Good', mid: 'Fair', low: 'Low' };
+  const MIN = 60000, HISTORY = 180;
+  const COL = { good: '#16ec06', mid: '#ffde00', low: '#ff0026', strain: '#0093e7', sleep: '#7ba1bb', plain: '#8d969b', teal: '#00f19f', warn: '#ffa82b', track: '#343b40' };
+  const STAGE = { w: ['Awake', '#c9ced2'], l: ['Light', '#7ba1bb'], d: ['Deep', '#c06be0'], r: ['REM', '#6a7cf0'] };
   const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
-  const PROFILE = 'strap.profile.v1', JOURNAL = 'strap.journal.v1', CACHE = 'strap.days.v1', ITEMS = 'strap.journal.items.v1', RUN = 'strap.activity.now.v1';
-  const SPORTS = ['Walk', 'Run', 'Cycling', 'Strength', 'Yoga', 'Swimming', 'Football', 'Cricket', 'Badminton', 'Tennis', 'Hiking', 'Dance', 'Other'];
+  const PROFILE = 'strap.profile.v1', JOURNAL = 'strap.journal.v1', CACHE = 'strap.days.v1', ITEMS = 'strap.journal.items.v1', PICKED = 'strap.journal.picked.v1', RUN = 'strap.activity.now.v1', DASH = 'strap.dashboard.v1';
+  const SPORTS = ['Walk', 'Run', 'Cycling', 'Strength', 'Yoga', 'Swimming', 'Football', 'Cricket', 'Badminton', 'Tennis', 'Hiking', 'Dance', 'Rowing', 'HIIT', 'Other'];
 
   // ---------- data ----------
   let profile = read(PROFILE, {}), journal = read(JOURNAL, {}), sample = null;
-  let tab = 'today', view = S.dayKey(Date.now()), today = view, days = [], loading = true, span = 14;
+  let tab = 'today', view = S.dayKey(Date.now()), today = view, days = [], loading = true, span = 'W';
   // The band-sync code owns storage; without it there is simply no data.
   const store = () => window.StrapData || { range: async () => ({ hr: [], rr: [] }), extent: async () => null };
   const fixOf = (key) => { const j = (sample ? sample.journal : journal)[key]; return j && j.answers && j.answers._sleep; };
@@ -50,250 +50,398 @@
     return running;
   }
   const at = (key, hhmm) => { const p = hhmm.split(':').map(Number), d = new Date(S.dayStart(key)); d.setHours(p[0], p[1]); return d.getTime(); };
-  const profileNow = () => (sample ? { age: 40, sex: 'm', weight: 75 } : profile);
-  const dayOf = (key) => days.find((d) => d.day === key) || { day: key, hrMin: 0, vitals: {}, need: { total: 456, base: 456, debt: 0, extra: 0 } };
+  const profileNow = () => (sample ? { age: 40, sex: 'm', weight: 75, wakeGoal: '06:45' } : profile);
+  const dayOf = (key) => days.find((d) => d.day === key) || { day: key, hrMin: 0, vitals: {}, need: { total: 456, base: 456, debt: 0, extra: 0, nap: 0 } };
   function redoFrom(key) { const k = [key]; if (key < today) k.push(S.addDays(key, 1)); return refresh(k); }
 
   // ---------- formatting ----------
   const n0 = (v) => (v == null || isNaN(v) ? '--' : String(Math.round(v)));
   const n1 = (v) => (v == null || isNaN(v) ? '--' : v.toFixed(1));
-  const hm = (m) => (m == null ? '--' : Math.floor(Math.round(m) / 60) + 'h ' + pad(Math.round(m) % 60) + 'm');
   const pad = (n) => String(n).padStart(2, '0');
-  const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const hm = (m) => (m == null || isNaN(m) ? '--' : Math.floor(Math.round(m) / 60) + ':' + pad(Math.round(m) % 60)); // 6:18
+  const words = (m) => { const q = Math.round(m); return (q >= 60 ? Math.floor(q / 60) + ' h ' : '') + (q % 60 || q < 60 ? (q % 60) + ' min' : ''); };
+  const clock = (t) => { const d = new Date(t), h = d.getHours(); return (h % 12 || 12) + ':' + pad(d.getMinutes()) + (h < 12 ? 'am' : 'pm'); };
+  const big3 = (v) => (v == null ? '--' : Math.round(v).toLocaleString('en-US'));
   const dateOf = (key, o) => new Date(S.dayStart(key) + 12 * 60 * MIN).toLocaleDateString(undefined, o || { weekday: 'short', day: 'numeric', month: 'short' });
   const dayName = (key) => (key === today ? 'Today' : key === S.addDays(today, -1) ? 'Yesterday' : dateOf(key));
 
+  // ---------- icons: our own line drawings on a 24 grid ----------
+  const ICON = {
+    back: 'M15 4l-8 8 8 8', next: 'M9 5l7 7-7 7', info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v5.500M12 7.800v.100', check: 'M4.500 12.500l5 5 10-11', cross: 'M6 6l12 12M18 6L6 18', pencil: 'M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19z', expand: 'M14 4h6v6M20 4l-6.500 6.500M10 20H4v-6M4 20l6.500-6.500',
+    moon: 'M19.500 14.500A8 8 0 1 1 9.500 4.500a6.500 6.500 0 0 0 10 10z', nights: 'M16 14.800A6 6 0 1 1 9.200 6.600a5 5 0 0 0 6.800 8.200M14 4.200a8.500 8.500 0 1 1-6 16M18 5.600a8.500 8.500 0 0 1 .500 12.500', bars: 'M4 20h16M6 17v-4M9.300 17V8M12.600 17v-6M16 17V5M19 17v-7', sleepHeart: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M7 12.500h2.500l1.500-4 2.500 7 1.500-3H17',
+    hrv: 'M3 13h3l2-6 3.500 12L15 6l2 7h4', heart: 'M12 20S4 15 4 9.200A4.300 4.300 0 0 1 12 7a4.300 4.300 0 0 1 8 2.200C20 15 12 20 12 20z', zlow: 'M12 20S4 15 4 9.200A4.300 4.300 0 0 1 12 7a4.300 4.300 0 0 1 8 2.200C20 15 12 20 12 20zM6.500 14h11M5 11h14', zhigh: 'M12 20S4 15 4 9.200A4.300 4.300 0 0 1 12 7a4.300 4.300 0 0 1 8 2.200C20 15 12 20 12 20zM4.500 11l4-1 3.500 3 3-4 4.500 1',
+    lungs: 'M12 4v8M12 10c-2 0-2.500-4-4.500-4C5 6 3.500 11.500 3.500 16c0 3 1.500 3.500 3.500 3 2.500-.600 3.500-1 3.500-3.500V11M12 10c2 0 2.500-4 4.500-4C19 6 20.500 11.500 20.500 16c0 3-1.500 3.500-3.500 3-2.500-.600-3.500-1-3.500-3.500V11', temp: 'M10 13.500V5.500a2 2 0 0 1 4 0v8a4 4 0 1 1-4 0M12 10v6', drop: 'M12 3.500s6 6.500 6 10.500a6 6 0 0 1-12 0c0-4 6-10.500 6-10.500z',
+    weight: 'M7 6v12M17 6v12M4 9v6M20 9v6M7 12h10', shoe: 'M4 6c1 2 3 2 4.500 1l3 5 6 2.500c2 .800 2.500 2 2.500 4H4zM4 15.500h9', flame: 'M12 3c1 4 5.500 5.500 5.500 11a5.500 5.500 0 0 1-11 0c0-2.500 1.500-3.500 2-5.500 1.500 1 2 2 2 3C12 9.500 12.500 6 12 3z', bolt: 'M13 3L5 14h6l-1 7 8-11h-6z', sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 3v1.500M12 19.500V21M3 12h1.500M19.500 12H21M5.600 5.600l1.100 1.100M17.300 17.300l1.100 1.100M5.600 18.400l1.100-1.100M17.300 6.700l1.100-1.100',
+    wave: 'M3 12c2 0 2-5 4.500-5S10 17 12.500 17 15 7 17 7s2 5 4 5', book: 'M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2zM9 9h6M9 13h6', person: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 21c1-5 4-7 8-7s7 2 8 7', band: 'M8 7h8v10H8zM9 7l.500-4h5l.500 4M9 17l.500 4h5l.500-4', chat: 'M12 3l2.200 6.200L20.500 12l-6.300 2.300L12 21l-2.200-6.700L3.500 12l6.300-2.800z', clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3.500 2', run: 'M14.500 4.500a1.500 1.500 0 1 0 .100 0M9 9l4-1.500 2 4 3 1M13 7.500l-2 6 3.500 2.500.500 5M11 13.500l-1.500 4-4 1.500', target: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8',
+  };
+  const ic = (n) => '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="' + (n === 'moonFull' ? ICON.moon + '" fill="currentColor' : ICON[n]) + '"/></svg>';
+
   // ---------- pieces ----------
-  function arc(frac, color) { // half dial
-    const len = Math.PI * 42, f = frac == null ? 0 : Math.max(0.015, Math.min(1, frac));
-    const p = 'M8 52 A42 42 0 0 1 92 52';
-    return '<svg viewBox="0 0 100 58" aria-hidden="true"><path d="' + p + '" fill="none" stroke="#262d38" stroke-width="8" stroke-linecap="round"/>' +
-      (frac == null ? '' : '<path d="' + p + '" fill="none" stroke="' + color + '" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + (len * f) + ' 400"/>') + '</svg>';
+  // A piece of a ring from a to b (shares of a turn, clockwise from the top)
+  // with slightly rounded corners. The box is 100 wide.
+  function sector(a, b, w) {
+    const k = 0.9, ro = 50 - k, ri = 50 - w + k, p = (r, t) => (50 + r * Math.sin(2 * Math.PI * t)).toFixed(3) + ' ' + (50 - r * Math.cos(2 * Math.PI * t)).toFixed(3);
+    const i = k / (2 * Math.PI * ro); a += i; b = Math.max(a + 0.002, b - i);
+    if (b - a > 0.995) b = a + 0.995;
+    const l = b - a > 0.5 ? 1 : 0;
+    return 'M' + p(ro, a) + 'A' + ro + ' ' + ro + ' 0 ' + l + ' 1 ' + p(ro, b) + 'L' + p(ri, b) + 'A' + ri + ' ' + ri + ' 0 ' + l + ' 0 ' + p(ri, a) + 'Z';
   }
-  const big = (frac, color, text, label) => '<section class="card big"><div>' + arc(frac, color) + '</div><div class="n">' + text + '</div><div class="l">' + label + '</div></section>';
-  const tile = (label, value, unit, sub) => '<div class="tile"><span>' + label + '</span><b>' + value + (unit && value !== '--' ? '<small>' + unit + '</small>' : '') + '</b>' + (sub ? '<span>' + sub + '</span>' : '') + '</div>';
-  const card = (title, body) => '<section class="card">' + (title ? '<h2>' + title + '</h2>' : '') + body + '</section>';
+  function ring(o) { // o: { frac, color, w, band: [a, b], tick, inner }
+    const w = o.w, piece = (a, b, c, extra) => '<path d="' + sector(a, b, w) + '" fill="' + c + '" stroke="' + c + '" stroke-width="1.8" stroke-linejoin="round"' + (extra || '') + '/>';
+    const r = 50 - w / 2, t = o.tick, q = (rr) => (50 + rr * Math.sin(2 * Math.PI * t)).toFixed(2) + ' ' + (50 - rr * Math.cos(2 * Math.PI * t)).toFixed(2);
+    return '<div class="ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="' + r + '" fill="none" stroke="' + COL.track + '" stroke-width="' + w + '"/>' +
+      (o.band ? piece(o.band[0], Math.min(1, o.band[1]), '#596064') : '') +
+      (o.frac == null ? '' : o.frac >= 0.999 ? '<circle cx="50" cy="50" r="' + r + '" fill="none" stroke="' + o.color + '" stroke-width="' + w + '"/>' : piece(0, Math.max(0.012, o.frac), o.color, ' class="fill" data-f="' + Math.max(0.012, o.frac) + '" data-w="' + w + '"')) +
+      (t == null ? '' : '<path d="M' + q(50) + 'L' + q(50 - w) + '" stroke="#fff" stroke-width="1.3"/>') + '</svg><div class="in">' + o.inner + '</div></div>';
+  }
+  // Rings fill up when a screen opens, not on every refresh.
+  function sweep() {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const els = [...document.querySelectorAll('.ring .fill')], t0 = performance.now();
+    const step = (now) => {
+      const x = Math.min(1, (now - t0) / 800), e = 1 - Math.pow(1 - x, 3);
+      els.forEach((p) => p.setAttribute('d', sector(0, Math.max(0.012, p.dataset.f * e), Number(p.dataset.w))));
+      if (x < 1 && els.some((p) => p.isConnected)) requestAnimationFrame(step);
+    };
+    if (els.length) requestAnimationFrame(step);
+  }
+  const NAME = 'STRAP';
+  const hero = (o) => '<section class="big">' + ring({ frac: o.frac, color: o.color, w: 6, band: o.band, tick: o.tick, inner: '<div class="word">' + NAME + '</div><div class="n">' + o.text + '</div><div class="l">' + o.label + '</div>' + (o.level == null ? '' : levels(o.level)) }) + (o.sub ? '<div class="s">' + o.sub + '</div>' : '') + '</section>';
+  const levels = (n) => '<span class="lv">' + ['l0', 'l1', 'l2'].map((c, i) => '<i' + (i === n ? ' class="' + c + '"' : '') + '></i>').join('') + '</span>';
+  const card = (title, body, cls) => '<section class="card' + (cls ? ' ' + cls : '') + '">' + (title ? '<h2>' + title + '</h2>' : '') + body + '</section>';
+  const arrow = (x) => (!x || x.dir == null ? '<i class="ar no"></i>' : x.dir === 0 ? '<i class="ar dot" title="typical"></i>' : '<i class="ar ' + (x.dir > 0 ? 'up' : 'dn') + (x.good > 0 ? ' g' : x.good < 0 ? ' b' : '') + '" title="' + (x.dir > 0 ? 'above' : 'below') + ' your last 30 days"></i>');
+  // o: { icon, name, sub, value, was, arrow, extra, tab, metric, act }
+  const row = (o) => { const to = o.metric ? ' data-metric="' + o.metric + '"' : o.tab ? ' data-tab="' + o.tab + '"' : ''; return '<' + (to ? 'button' : 'div') + ' class="m"' + to + '>' + (o.icon ? '<span class="ic">' + ic(o.icon) + '</span>' : '') + '<span class="lab">' + esc(o.name) + (o.sub ? '<em>' + esc(o.sub) + '</em>' : '') + '</span>' + (o.extra || '') + (o.value == null ? '' : '<span class="v">' + o.value + (o.was ? '<small>' + o.was + '</small>' : '') + '</span>') + (o.arrow === undefined ? '' : '<span class="ar-w">' + arrow(o.arrow) + '</span>') + '</' + (to ? 'button' : 'div') + '>'; };
+  const VS = '<div class="legend"><i class="ar up g"></i><i class="ar dn b"></i><span><b>Today</b> vs. prior 30 days</span></div>';
+  const LV = '<div class="legend"><i class="k" style="background:' + COL.warn + '"></i>Poor<i class="k" style="background:#8d9498"></i>Sufficient<i class="k" style="background:' + COL.teal + '"></i>Optimal</div>';
+  const gbox = (text, link, tab) => '<button class="gbox" data-tab="' + tab + '">' + text + '<span>' + link + ' &nbsp;→</span></button>';
+  
+
   const charts = [];
-  // type 'line' or 'bar'; pts: [{ v, label, tip, color }]; one series each
+  // type 'line' or 'bar'; pts: [{ v, label, tip, color }]; one series each.
+  // o.values prints the number above each point, as the weekly charts do.
   function chart(o) {
     const id = charts.push(o) - 1;
-    const W = 340, H = 130, L = 30, B = 18, n = o.pts.length, vals = o.pts.map((p) => p.v).filter((v) => v != null);
-    if (!vals.length) return '<div class="sub">' + (o.empty || 'No data for this period.') + '</div>';
+    const W = 340, H = o.h || 140, L = 26, B = 18, T = o.values ? 18 : 6, n = o.pts.length, vals = o.pts.map((p) => p.v).filter((v) => v != null);
+    if (!vals.length) return '<p class="sub">' + (o.empty || 'No data for this period.') + '</p>';
     const lo = o.lo != null ? o.lo : Math.floor((Math.min.apply(null, vals) - 3) / 5) * 5, hi = o.hi != null ? o.hi : Math.ceil((Math.max.apply(null, vals) + 3) / 5) * 5;
-    const x = (i) => L + ((W - L) * (i + 0.5)) / n, y = (v) => (H - B) * (1 - (v - lo) / (hi - lo)) + 4;
+    const x = (i) => L + ((W - L) * (i + 0.5)) / n, y = (v) => (H - B - T) * (1 - (v - lo) / (hi - lo)) + T;
     let g = '';
-    [lo, (lo + hi) / 2, hi].forEach((v) => { g += '<line x1="' + L + '" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="#232a35"/><text x="' + (L - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + (hi - lo < 6 ? Math.round(v * 10) / 10 : Math.round(v)) + '</text>'; });
+    (o.grid || [lo, (lo + hi) / 2, hi]).forEach((v) => { g += '<line x1="' + L + '" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="#fff" stroke-opacity=".09"/><text x="' + (L - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + (hi - lo < 6 ? Math.round(v * 10) / 10 : Math.round(v)) + '</text>'; });
+    if (o.usual) g += '<rect x="' + L + '" width="' + (W - L) + '" y="' + y(Math.min(hi, o.usual[1])) + '" height="' + (y(Math.max(lo, o.usual[0])) - y(Math.min(hi, o.usual[1]))) + '" fill="#fff" fill-opacity=".06"/>';
+    const label = (p, i, top) => { if (o.values && p.v != null) g += '<text class="vl" x="' + x(i) + '" y="' + top + '" text-anchor="middle">' + o.values(p.v) + '</text>'; };
     if (o.type === 'bar') {
-      const w = Math.min(24, ((W - L) / n) - 2);
+      const w = Math.min(26, ((W - L) / n) * 0.72);
       o.pts.forEach((p, i) => {
         if (p.v == null) return;
         const h = Math.max(2, y(lo) - y(p.v)), r = Math.min(4, w / 2, h), l = x(i) - w / 2, b = y(lo);
-        g += '<path d="M' + l + ' ' + b + 'v' + (r - h) + 'q0 ' + -r + ' ' + r + ' ' + -r + 'h' + (w - 2 * r) + 'q' + r + ' 0 ' + r + ' ' + r + 'v' + (h - r) + 'z" fill="' + (p.color || o.color) + '"/>';
+        g += '<path d="M' + l + ' ' + b + 'v' + (r - h) + 'q0 ' + -r + ' ' + r + ' ' + -r + 'h' + (w - 2 * r) + 'q' + r + ' 0 ' + r + ' ' + r + 'v' + (h - r) + 'z" fill="' + (p.color || o.color) + '"/>'; label(p, i, b - h - 5);
       });
     } else {
-      let d = '', on = false;
+      let d = '', on = false, dots = '';
       o.pts.forEach((p, i) => {
         if (p.v == null) { on = false; return; }
         d += (on ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(p.v).toFixed(1); on = true;
         const alone = (!i || o.pts[i - 1].v == null) && (i === n - 1 || o.pts[i + 1].v == null);
-        if (alone || n <= 31) g += '<circle cx="' + x(i) + '" cy="' + y(p.v) + '" r="' + (n <= 31 ? 3.5 : 2) + '" fill="' + o.color + '"/>';
+        if (alone || n <= 31) dots += '<circle cx="' + x(i) + '" cy="' + y(p.v) + '" r="' + (n <= 7 ? 3.5 : n <= 31 ? 2.4 : 1) + '" fill="#121619" stroke="' + (p.color || o.color) + '" stroke-width="' + (n <= 7 ? 2 : 1.6) + '"/>';
+        label(p, i, y(p.v) - 9);
       });
-      g += '<path d="' + d + '" fill="none" stroke="' + o.color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+      const gid = 'g' + id;
+      if (o.levels) g += '<defs><linearGradient id="' + gid + '" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="' + y(lo) + '" y2="' + y(hi) + '">' + o.levels.map((q) => '<stop offset="' + q[0] + '" stop-color="' + q[1] + '"/>').join('') + '</linearGradient></defs>';
+      g += '<path d="' + d + '" fill="none" stroke="' + (o.levels ? 'url(#' + gid + ')' : o.color) + '" stroke-width="' + (n > 100 ? 1.6 : 2) + '" stroke-linejoin="round" stroke-linecap="round"/>' + dots;
     }
-    (o.ticks || []).forEach((t) => { g += '<text x="' + x(t[0]) + '" y="' + (H + 2) + '" text-anchor="' + (t[0] < n * 0.1 ? 'start' : t[0] > n * 0.9 ? 'end' : 'middle') + '">' + esc(t[1]) + '</text>'; });
-    return '<div class="chart" data-c="' + id + '" role="img" aria-label="' + esc(o.name) + '"><svg viewBox="0 0 ' + W + ' ' + (H + 6) + '">' + g + '<line class="x" y1="4" y2="' + (H - B + 4) + '" stroke="#e9eef5" stroke-width="1" visibility="hidden"/></svg><div class="tip" hidden></div></div>';
+    (o.ticks || []).forEach((t) => { g += '<text x="' + x(t[0]) + '" y="' + (H + 2) + '" text-anchor="' + (n < 10 ? 'middle' : t[0] < n * 0.1 ? 'start' : t[0] > n * 0.9 ? 'end' : 'middle') + '">' + esc(t[1]) + '</text>'; });
+    return '<div class="chart" data-c="' + id + '" role="img" aria-label="' + esc(o.name) + '"><svg viewBox="0 0 ' + W + ' ' + (H + 6) + '">' + g + '<line class="x" y1="' + T + '" y2="' + (H - B) + '" stroke="#fff" stroke-width="1" visibility="hidden"/></svg><div class="tip" hidden></div></div>';
   }
   document.addEventListener('pointermove', touch); document.addEventListener('pointerdown', touch);
   function touch(e) {
-    const el = e.target.closest && e.target.closest('.chart');
-    document.querySelectorAll('.chart').forEach((c) => { if (c !== el) { c.querySelector('.tip').hidden = true; c.querySelector('.x').setAttribute('visibility', 'hidden'); } });
+    const el = e.target.closest && e.target.closest('.chart[data-c]');
+    document.querySelectorAll('.chart[data-c]').forEach((c) => { if (c !== el) { c.querySelector('.tip').hidden = true; c.querySelector('.x').setAttribute('visibility', 'hidden'); } });
     if (!el) return;
-    const o = charts[el.dataset.c], b = el.getBoundingClientRect(), n = o.pts.length, L = 30, W = 340;
+    const o = charts[el.dataset.c], b = el.getBoundingClientRect(), n = o.pts.length, L = 26, W = 340;
     const px = ((e.clientX - b.left) / b.width) * W, i = Math.max(0, Math.min(n - 1, Math.round(((px - L) / (W - L)) * n - 0.5)));
-    const p = o.pts[i], tip = el.querySelector('.tip'), x = L + ((W - L) * (i + 0.5)) / n, line = el.querySelector('.x');
-    tip.textContent = p.label + ': ' + (p.v == null ? 'no data' : p.tip || n0(p.v)); tip.hidden = false;
-    tip.style.left = Math.max(18, Math.min(82, (x / W) * 100)) + '%';
+    const p = o.pts[i], tp = el.querySelector('.tip'), x = L + ((W - L) * (i + 0.5)) / n, line = el.querySelector('.x');
+    tp.textContent = p.label + ': ' + (p.v == null ? 'no data' : p.tip || n0(p.v)); tp.hidden = false;
+    tp.style.left = Math.max(18, Math.min(82, (x / W) * 100)) + '%';
     line.setAttribute('x1', x); line.setAttribute('x2', x); line.setAttribute('visibility', 'visible');
   }
+  const hours = (d) => [0, 6, 12, 18].map((h) => [h * 12, ['12am', '6am', '12pm', '6pm'][h / 6]]);
   const dayCurve = (d) => chart({ name: 'Heart rate through the day', type: 'line', color: COL.strain, empty: 'No heart rate recorded on this day.',
-    pts: Array.from({ length: 288 }, (_, i) => ({ v: d.curve ? d.curve[i] : null, label: clock(S.dayStart(d.day) + i * 5 * MIN), tip: (d.curve && d.curve[i]) + ' bpm' })),
-    ticks: [0, 6, 12, 18].map((h) => [h * 12, clock(S.dayStart(d.day) + h * 60 * MIN)]) });
-  const dayNav = () => '<div class="daynav"><button data-go="-1" aria-label="Previous day"' + (view <= S.addDays(today, -HISTORY) ? ' disabled' : '') + '>‹</button><b>' + dayName(view) + '</b><button data-go="1" aria-label="Next day"' + (view >= today ? ' disabled' : '') + '>›</button></div>';
-  const needProfile = () => (!sample && !profile.age ? card('Set up your scores', '<div class="sub" style="margin:0 0 10px">Strain and calories need your age. This stays on this phone.</div><button class="primary" data-tab="you">Add my details</button>') : '');
+    pts: Array.from({ length: 288 }, (_, i) => ({ v: d.curve ? d.curve[i] : null, label: clock(S.dayStart(d.day) + i * 5 * MIN), tip: (d.curve && d.curve[i]) + ' bpm' })), ticks: hours(d) });
+  const dayPill = () => '<button data-go="-1" aria-label="Previous day"' + (view <= S.addDays(today, -HISTORY) ? ' disabled' : '') + '>' + ic('back') + '</button><span>' + dayName(view) + '</span><button data-go="1" aria-label="Next day"' + (view >= today ? ' disabled' : '') + '>' + ic('next') + '</button>';
+  const dayNav = () => '<div class="day" style="margin:-6px 0 12px">' + dayPill() + '</div>';
+  const needProfile = () => (!sample && !profile.age ? card('Set up your scores', '<p class="sub" style="margin:0 0 12px">Strain and calories need your age. It stays on this phone.</p><button class="primary" data-tab="you">Add my details</button>') : '');
+
+  // Two lines for a week: strain on its own scale, recovery on its own. Every
+  // point carries its number, so neither line needs an axis.
+  function strainRecovery() {
+    const ds = last(7), W = 340, H = 150, x = (i) => 24 + i * ((W - 48) / 6), ys = (v) => 116 - (v / 21) * 90, yr = (v) => 116 - v * 0.9;
+    if (!ds.some((d) => d.strain != null || d.recovery != null)) return '<p class="sub">Fills in after a day of data.</p>';
+    let g = '', a = '', b = '', dots = '', oa = false, ob = false;
+    ds.forEach((d, i) => {
+      g += '<line x1="' + x(i) + '" x2="' + x(i) + '" y1="16" y2="134" stroke="#fff" stroke-opacity=".07"/><text x="' + x(i) + '" y="150" text-anchor="middle">' + dateOf(d.day, { weekday: 'short' }) + '</text>';
+      const s = d.strain, r = d.recovery, up = s != null && (r == null || ys(s) <= yr(r));
+      if (s != null) { a += (oa ? 'L' : 'M') + x(i) + ' ' + ys(s); oa = true; dots += '<circle cx="' + x(i) + '" cy="' + ys(s) + '" r="3.5" fill="#121619" stroke="' + COL.strain + '" stroke-width="2"/><text class="vl" x="' + x(i) + '" y="' + (ys(s) + (up ? -8 : 17)) + '" text-anchor="middle" style="fill:#5cbcf5">' + n1(s) + '</text>'; } else oa = false;
+      if (r != null) { b += (ob ? 'L' : 'M') + x(i) + ' ' + yr(r); ob = true; dots += '<circle cx="' + x(i) + '" cy="' + yr(r) + '" r="4" fill="' + COL[d.band] + '"/><text class="vl" x="' + x(i) + '" y="' + (yr(r) + (up ? 17 : -8)) + '" text-anchor="middle">' + r + '%</text>'; } else ob = false;
+    });
+    return '<div class="chart" role="img" aria-label="Strain and recovery this week"><svg viewBox="0 0 ' + W + ' ' + (H + 4) + '">' + g + '<path d="' + a + '" fill="none" stroke="' + COL.strain + '" stroke-width="2"/><path d="' + b + '" fill="none" stroke="#8d969b" stroke-width="1.5"/>' + dots + '</svg></div>' + '<div class="legend"><i class="k" style="background:' + COL.strain + '"></i>Strain<i class="k" style="background:' + COL.good + '"></i>Recovery</div>';
+  }
+
+  // Sleep stages as steps through the night.
+  function hypnogram(s) {
+    if (!s.stages) return '<p class="sub">Needs at least 80% of the night recorded.</p>';
+    const W = 340, y = { w: 12, r: 40, l: 68, d: 96 }, n = s.stages.length, x = (i) => (W * i) / n, runs = [];
+    for (let i = 0; i < n; i++) { const c = s.stages[i], q = runs[runs.length - 1]; if (q && q[0] === c) q[2] = i + 1; else runs.push([c, i, i + 1]); }
+    return '<div class="chart" role="img" aria-label="Sleep stages through the night"><svg viewBox="0 0 ' + W + ' 128">' + runs.map((r, k) => (k ? '<line x1="' + x(r[1]) + '" x2="' + x(r[1]) + '" y1="' + (y[runs[k - 1][0]] + 7) + '" y2="' + (y[r[0]] + 7) + '" stroke="#fff" stroke-opacity=".16"/>' : '') + '<rect x="' + x(r[1]) + '" y="' + y[r[0]] + '" width="' + Math.max(1.2, x(r[2]) - x(r[1])) + '" height="14" rx="2" fill="' + STAGE[r[0]][1] + '"/>').join('') +
+      '<text x="0" y="126">' + clock(s.bed) + '</text><text x="' + W + '" y="126" text-anchor="end">' + clock(s.wake) + '</text></svg></div>';
+  }
+  const barRow = (name, color, min, share, sub) => '<div class="st5"><div><u style="background:' + color + '"></u>' + name.toUpperCase() + '<em>' + sub + '</em><span class="num">' + hm(min) + '</span></div><div class="bar"><i style="width:' + Math.max(0, Math.min(100, share)) + '%;background:' + color + '"></i></div></div>';
 
   // ---------- why a number is missing ----------
   function whyRecovery(d) {
     const s = d.sleep;
-    if (d.recovery != null) return d.calibrating ? 'Still learning you: ' + d.nights + ' of 14 nights' : 'Compared with your last ' + d.nights + ' nights';
+    if (d.recovery != null) return d.calibrating ? 'Still learning you: ' + d.nights + ' of 14 nights' : '';
     if (!s) return 'Needs a night of heart rate from the band';
     if (s.lnrmssd == null || s.rhr == null) return 'Not enough clean heartbeats that night';
     return 'Learning your normal: ' + d.nights + ' of 4 earlier nights recorded';
   }
-  function whySleep(d) {
-    const s = d.sleep;
-    if (!s) return 'No night recorded';
-    if (s.asleep == null) return 'The recording has gaps, so time asleep is unknown';
-    return hm(s.asleep) + ' of ' + hm(d.need.total) + ' needed';
+  function whySleep(d) { const s = d.sleep; return !s ? 'No night recorded' : s.asleep == null ? 'The recording has gaps, so time asleep is unknown' : ''; }
+  function whyStrain(d) { return d.strain != null ? (d.partial ? 'Part of the day: ' + words(d.hrMin) + ' recorded' : '') : d.hrMin && !profileNow().age ? 'Needs your age' : 'No heart rate recorded'; }
+
+  // ---------- numbers that can be followed over time ----------
+  const zsum = (d, a, b) => (d.zones && !d.partial ? d.zones.slice(a, b).reduce((x, y) => x + y, 0) : null);
+  const sl = (f) => (d) => (d.sleep && d.sleep[f] != null ? d.sleep[f] : null);
+  // better: 1 more is better, -1 less is, 0 neither. min: smallest spread that counts as a change.
+  const MET = {
+    recovery: { name: 'Recovery', icon: 'heart', get: (d) => d.recovery, fmt: (v) => n0(v) + '%', short: n0, type: 'bar', lo: 0, hi: 100, better: 1, min: 8, about: 'How ready your body is, from HRV, resting heart rate, sleep and breathing rate against your last 30 days.' },
+    strain: { name: 'Day strain', icon: 'bolt', get: (d) => (d.strain == null ? null : d.strain), fmt: n1, type: 'line', lo: 0, hi: 21, color: COL.strain, better: 0, min: 1.5, about: 'Heart and lung load for the day, from 0 to 21. Each point is harder to earn than the last.' },
+    sleepPct: { name: 'Sleep performance', icon: 'moon', get: (d) => d.sleepPct, fmt: (v) => n0(v) + '%', short: n0, type: 'bar', lo: 0, hi: 100, color: COL.sleep, better: 1, min: 5, about: 'Hours against need, consistency, efficiency and stress while asleep, in one number.' },
+    hrv: { name: 'Heart rate variability', icon: 'hrv', get: sl('hrv'), fmt: n0, unit: 'ms', type: 'line', color: COL.teal, better: 1, min: 3, about: 'The variation between heartbeats while you sleep (RMSSD). Later and deeper sleep counts more.' },
+    rhr: { name: 'Resting heart rate', icon: 'heart', get: sl('rhr'), fmt: n0, unit: 'bpm', type: 'line', color: COL.teal, better: -1, min: 1, about: 'Your calmest five minutes of the night.' },
+    resp: { name: 'Respiratory rate', icon: 'lungs', get: sl('resp'), fmt: n1, unit: 'rpm', type: 'line', color: COL.teal, pad: 2, better: 0, min: 0.3, about: 'Breaths a minute while asleep. It usually barely moves, so a jump can be an early sign of illness.' },
+    temp: { name: 'Skin temperature', icon: 'temp', get: sl('temp'), fmt: n1, unit: '°C', type: 'line', color: COL.teal, pad: 1, better: 0, min: 0.15, about: 'The middle value of the night, measured at the wrist.' },
+    asleep: { name: 'Hours of sleep', icon: 'moon', get: sl('asleep'), fmt: hm, type: 'bar', lo: 0, hi: 600, grid: [0, 180, 360, 540], color: COL.sleep, better: 1, min: 15, about: 'Time asleep, without the time spent awake in bed.' },
+    hoursPct: { name: 'Hours vs. needed', icon: 'moon', get: (d) => d.hoursPct, fmt: (v) => n0(v) + '%', short: n0, type: 'bar', lo: 0, hi: 100, color: COL.sleep, better: 1, min: 4, about: 'Time asleep as a share of what you needed that night.' },
+    consistency: { name: 'Sleep consistency', icon: 'nights', get: (d) => d.consistency, fmt: (v) => n0(v) + '%', short: n0, type: 'bar', lo: 0, hi: 100, color: COL.sleep, better: 1, min: 4, about: 'How alike your sleep and wake times were over four days.' },
+    efficiency: { name: 'Sleep efficiency', icon: 'bars', get: (d) => d.efficiency, fmt: (v) => n0(v) + '%', short: n0, type: 'bar', lo: 0, hi: 100, color: COL.sleep, better: 1, min: 2, about: 'Time asleep out of the time in bed after you fell asleep.' },
+    sleepStress: { name: 'High sleep stress', icon: 'sleepHeart', get: (d) => (d.sleepStress ? d.sleepStress.pct : null), fmt: (v) => n0(v) + '%', short: n0, type: 'bar', lo: 0, hi: 20, color: COL.warn, better: -1, min: 1, about: 'Share of the night spent at a stress level of 2 or more.' },
+    restore: { name: 'Restorative sleep', icon: 'moon', get: (d) => (d.sleep && d.sleep.min ? d.sleep.min.d + d.sleep.min.r : null), fmt: hm, type: 'bar', lo: 0, hi: 300, grid: [0, 120, 240], color: STAGE.d[1], better: 1, min: 12, about: 'Deep and REM sleep together. Stages are an estimate from heart rate.' },
+    debt: { name: 'Sleep debt', icon: 'clock', get: (d) => (d.sleep && d.tonight ? d.tonight.debt : null), fmt: hm, type: 'bar', lo: 0, hi: 90, grid: [0, 30, 60, 90], color: COL.warn, better: -1, min: 6, about: 'Recent shortfall added to tonight\'s need.' },
+    zlow: { name: 'Heart rate zones 1-3', icon: 'zlow', get: (d) => zsum(d, 0, 3), fmt: hm, type: 'bar', color: COL.strain, lo: 0, hi: 120, grid: [0, 60, 120], better: 1, min: 5, about: 'Time between 40 and 80% of your heart rate reserve.' },
+    zhigh: { name: 'Heart rate zones 4-5', icon: 'zhigh', get: (d) => zsum(d, 3, 5), fmt: hm, type: 'bar', color: COL.strain, lo: 0, hi: 60, grid: [0, 30, 60], better: 1, min: 3, about: 'Time above 80% of your heart rate reserve.' },
+    strength: { name: 'Strength activity time', icon: 'weight', get: (d) => (d.hrMin ? S.strengthOf([d]) : null), fmt: hm, type: 'bar', color: COL.strain, lo: 0, hi: 90, grid: [0, 45, 90], better: 1, min: 5, about: 'Time in activities you log as Strength.' },
+    steps: { name: 'Steps', icon: 'shoe', get: (d) => (d.steps == null ? null : d.steps), fmt: big3, type: 'bar', color: COL.strain, lo: 0, hi: 15000, better: 1, min: 500, about: 'Counted by the band and read from its stored history.' },
+    kcal: { name: 'Active calories', icon: 'flame', get: (d) => (d.kcal == null ? null : d.kcal), fmt: big3, type: 'bar', color: COL.strain, lo: 0, hi: 1000, better: 0, min: 50, about: 'From heart rate, age, weight and sex. A rough estimate.' },
+    stress: { name: 'Day stress', icon: 'wave', get: (d) => (d.stress ? d.stress.day : null), fmt: n1, type: 'line', lo: 0, hi: 3, grid: [0, 1, 2, 3], color: COL.sleep, better: -1, min: 0.1, about: 'Average stress level over the whole day, asleep and awake.' },
+    vo2: { name: 'VO₂ max', icon: 'lungs', get: (d) => d.vo2, fmt: n0, type: 'line', color: COL.teal, better: 1, min: 1, about: 'A rough estimate from your maximum and resting heart rate. It often reads high.' },
+  };
+  const vs = (k, key) => S.versus(days, key || view, MET[k].get, MET[k].better, MET[k].min);
+  const val = (k, d) => { const v = MET[k].get(d); return v == null ? '--' : MET[k].fmt(v); };
+  const mrow = (k, d, o) => { const x = vs(k); return row(Object.assign({ icon: MET[k].icon, name: MET[k].name, value: val(k, d), arrow: x, metric: k }, o)); };
+  const dash = () => { const l = read(DASH, null); return (l && !sample ? l : ['hrv', 'rhr', 'sleepPct', 'asleep', 'steps', 'kcal', 'resp', 'vo2']).filter((k) => MET[k]); };
+
+  // ---------- sentences: fixed rules on the real numbers, no AI ----------
+  const listOf = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + (a.length > 2 ? ',' : '') + ' and ' + a[a.length - 1]);
+  function recoveryText(d) {
+    if (d.recovery == null) return whyRecovery(d) + '.';
+    const up = [], down = [], same = [];
+    [['hrv', 'HRV'], ['rhr', 'resting heart rate'], ['resp', 'respiratory rate'], ['sleepPct', 'sleep performance']].forEach(([k, n]) => { const x = vs(k); if (x.dir == null) return; (x.dir === 0 ? same : x.good > 0 ? up : x.good < 0 || k === 'resp' ? down : same).push(n); });
+    const end = { good: 'Your body is ready for a hard day.', mid: 'Your body is holding steady.', low: 'Your body is asking for an easier day.' }[d.band];
+    return (up.length ? 'Your ' + listOf(up) + (up.length > 1 ? ' are' : ' is') + ' better than usual' + (down.length ? ', while ' : '. ') : '') + (down.length ? (up.length ? 'your ' : 'Your ') + listOf(down) + (down.length > 1 ? ' are' : ' is') + ' off your normal. ' : '') + (!up.length && !down.length ? 'Everything is close to your usual. ' : '') + end;
   }
-  function whyStrain(d) {
-    if (d.strain != null) return d.partial ? 'Part of the day: ' + hm(d.hrMin) + ' recorded' : hm(d.hrMin) + ' of heart rate recorded';
-    return d.hrMin && !profileNow().age ? 'Needs your age' : 'No heart rate recorded';
+  const SLP = [['hoursPct', 'hours', 'hours against need'], ['consistency', 'consistency', 'sleep consistency'], ['efficiency', 'efficiency', 'sleep efficiency'], ['sleepStress', 'stress', 'stress while asleep']];
+  function sleepText(d) {
+    if (d.sleepPct == null) return whySleep(d) + '.';
+    const l = S.levelOf('perf', d.sleepPct), worst = SLP.map(([k, id, n]) => [S.levelOf(id, MET[k].get(d)), n]).filter((x) => x[0] != null).sort((a, b) => a[0] - b[0])[0];
+    return ['Your sleep fell short of what you needed. ', 'You slept enough to get by, with room to do better. ', 'You slept very well. '][l] + (worst && worst[0] < 2 ? 'Work on your ' + worst[1] + ' first.' : 'Every part was in the best range.');
   }
+  function strainText(d) {
+    if (d.strain == null) return whyStrain(d) + '.';
+    const t = d.target, left = t && t.lo - d.strain;
+    return 'A strain of ' + n1(d.strain) + ' is ' + S.strainWord(d.strain) + '. ' + (!t ? '' : left > 0 ? 'About ' + n1(left) + ' more reaches the range that suits today\'s recovery.' : d.strain <= t.hi ? 'You are in the range that suits today\'s recovery.' : 'That is above the range that suits today\'s recovery, so plan for extra sleep.');
+  }
+  function insights(d) {
+    const out = [];
+    if (d.strain != null && d.target) out.push([d.strain < d.target.lo ? 'Room to build' : d.strain <= d.target.hi ? 'Building fitness' : 'Past your target', strainText(d)]);
+    if (d.recovery != null) out.push([{ good: 'Ready for more', mid: 'Steady today', low: 'Take it easier' }[d.band], recoveryText(d)]);
+    if (d.sleepPct != null) out.push(['Last night\'s sleep', sleepText(d)]);
+    return out.filter((_, i) => !seen.has(d.day + i + out.length));
+  }
+  const seen = new Set();
 
   // ---------- screens ----------
   const screens = {
     today() {
-      const d = dayOf(view), v = d.vitals || {}, s = d.sleep || {}, now = view === today;
-      const dial = (to, frac, color, text, label) => '<button class="dial" data-tab="' + to + '">' + arc(frac, color) + '<div class="n">' + text + '</div><div class="l">' + label + '</div></button>';
-      const live = !sample && !$('liveBox').classList.contains('hidden'), any = days.some((x) => x.hrMin > 0), n = S.streak(days, today);
-      let h = dayNav() + (now && n > 1 ? '<p class="streak">' + n + ' days in a row recorded</p>' : '');
-      h += card('', '<div class="dials">' +
-        dial('sleep', d.sleepPct == null ? null : d.sleepPct / 100, COL.sleep, d.sleepPct == null ? '--' : d.sleepPct + '%', 'Sleep') +
-        dial('recovery', d.recovery == null ? null : d.recovery / 100, COL[d.band], d.recovery == null ? '--' : d.recovery + '%', 'Recovery' + (d.band ? ' · ' + WORD[d.band] : '')) +
-        dial('strain', d.strain == null ? null : d.strain / 21, COL.strain, n1(d.strain), 'Strain' + (d.partial ? ' (part)' : '')) + '</div>' +
-        '<p class="note">' + (loading ? 'Working out your days…' : whyRecovery(d) + '.') + '</p>');
-      if (now && !sample) h += running1() || (live
-        ? card('', '<div class="split"><span>Live heart rate</span><b><span class="liveHr">' + esc($('hr').textContent) + '</span> bpm</b></div>')
-        : card('', '<button class="primary" id="goConnect">Connect band</button>' + (any ? '' : '<div class="row"><button class="ghost" id="goSample">See it with sample data</button></div>')));
+      const d = dayOf(view), now = view === today, s = d.sleep || {}, any = days.some((x) => x.hrMin > 0), live = !sample && !$('liveBox').classList.contains('hidden');
+      const dial = (to, o, label) => '<button class="dial" data-tab="' + to + '">' + ring(Object.assign({ w: 7 }, o, { inner: '<div class="n">' + o.text + '</div>' })) + '<div class="l">' + label + '</div></button>';
+      const pct = (v) => (v == null ? '--<small>%</small>' : v + '<small>%</small>');
+      let h = '<div class="word">' + NAME + '</div><div class="rings">' + dial('sleep', { frac: d.sleepPct == null ? null : d.sleepPct / 100, color: COL.sleep, text: pct(d.sleepPct) }, 'SLEEP') + dial('recovery', { frac: d.recovery == null ? null : d.recovery / 100, color: COL[d.band], text: pct(d.recovery) }, 'RECOVERY') +
+        dial('strain', { frac: d.strain == null ? null : d.strain / 21, color: COL.strain, text: n1(d.strain), band: d.target && [d.target.lo / 21, d.target.hi / 21], tick: d.target && d.target.mid / 21 }, 'STRAIN') + '</div>';
+      if (now && !sample) h += running1() || (live ? '<section class="card two" style="align-items:center"><span class="lab">Live heart rate</span><span class="num"><span class="liveHr">' + esc($('hr').textContent) + '</span></span></section>' : card('', '<button class="primary" id="goConnect">Connect band</button>' + (any ? '' : '<div class="row"><button class="ghost" id="goSample">See it with sample data</button></div>')));
       h += needProfile();
-      // the day in order: sleep, naps, activities
+      const ins = insights(d);
+      if (ins.length) h += '<section class="card ins' + (ins.length > 1 ? ' more' : '') + '"><div style="flex:1"><b>' + ins[0][0] + '</b><p>' + ins[0][1] + '</p></div><button data-seen="1" aria-label="Got it, next">' + ic('check') + ins.length + '</button></section>';
+      else if (!loading && any) h += card('', '<p class="sub">' + (d.recovery == null ? whyRecovery(d) : 'You are all caught up') + '.</p>');
+      if (loading) h += '<p class="note" style="text-align:center;margin:0 0 12px">Working out your days…</p>';
+      const v = vitalsOf(d), ok = v.filter((x) => x.ok).length, ready = v.filter((x) => x.ok != null).length, st = d.stress;
+      h += '<div class="half"><button class="card" data-tab="monitor"><span class="lab">Health monitor ' + ic('next') + '</span><span class="st"><span class="bdg ' + (!ready ? 'n' : ok === ready ? '' : 'w') + '">' + (!ready ? '–' : ok === ready ? ic('check') : '!') + '</span><span><b style="color:' + (!ready ? '#c5cbcf' : ok === ready ? COL.teal : COL.warn) + '">' + (!ready ? 'LEARNING' : ok === ready ? 'WITHIN RANGE' : 'OUT OF RANGE') + '</b>' + (ready ? ok + '/' + ready + ' metrics' : 'After 4 nights') + '</span></span></button>' +
+        '<button class="card" data-tab="stress"><span class="lab">Stress monitor ' + ic('next') + '</span><span class="st"><span class="bdg sc ' + (!st ? 'n' : st.last >= 2 ? 'w' : 'n') + '">' + (st ? n1(st.last) : '--') + '</span><span><b>' + (st ? stressWord(st.last).toUpperCase() : 'NO READING') + '</b>' + (st ? 'Latest reading' : 'Needs 3 h of data') + '</span></span></button></div>';
+      h += '<h3>My Day</h3><div class="look"><span class="co">' + ic('chat') + '</span><button class="ol" data-tab="outlook">' + ic('sun') + (now ? 'Your Daily Outlook' : 'The day in short') + ic('next') + '</button></div>';
       const list = [];
-      if (d.sleep) list.push({ t: d.sleep.bed, name: 'Sleep', sub: clock(d.sleep.bed) + ' to ' + clock(d.sleep.wake), val: hm(s.asleep), tab: 'sleep' });
-      (d.naps || []).forEach((x) => list.push({ t: x.start, name: 'Nap', sub: clock(x.start) + ' to ' + clock(x.end), val: hm((x.end - x.start) / MIN), tab: 'sleep' }));
-      (d.workouts || []).forEach((a) => list.push(actRow(a)));
-      h += card('Your day', (list.length ? list.sort((a, b) => a.t - b.t).map(item).join('') : '<div class="sub" style="margin:0">Sleep and activities show up here.</div>') + (sample ? '' : '<div class="row"><button class="ghost" id="' + (now ? 'plus2' : 'logAct') + '">' + (now ? 'Start or log an activity' : 'Log an activity') + '</button></div>'));
-      if (now) h += card('Your plan', item({ name: 'Strain target', sub: d.target ? 'Fits a recovery of ' + d.recovery + '%' : 'Needs a recovery score', val: d.target ? n1(d.target.lo) + ' to ' + n1(d.target.hi) : '--', tab: 'strain' }) +
-        item({ name: 'Tonight\'s sleep', sub: bedtime(d) ? 'In bed by ' + bedtime(d) : 'Set your wake time to get a bedtime', val: d.tonight ? hm(d.tonight.total) : '--', tab: 'planner' }));
-      h += '<h2 class="out">Your numbers</h2><div class="tiles">' + tile('HRV (asleep)', n0(s.hrv), 'ms', range(v.hrv, n0)) + tile('Resting heart rate', n0(s.rhr), 'bpm', range(v.rhr, n0)) +
-        tile('Breathing rate', n1(s.resp), '/min', range(v.resp, n1)) + tile('Time asleep', hm(s.asleep), '', '') +
-        tile('Active calories', n0(d.kcal), 'kcal', d.kcal == null ? 'Needs age and weight' : 'Rough estimate') + tile('Steps', d.steps != null ? d.steps.toLocaleString() : '--', '', d.steps != null ? 'From the band' : 'Needs the band\'s history') + '</div>';
-      h += card('Stress today', stressBody(d) + '<div class="row"><button class="ghost" data-tab="stress">Open stress monitor</button></div>') + card('Heart rate', dayCurve(d));
-      return h + '<p class="note">All scores are estimates from published methods, not WHOOP\'s own scores, and not medical advice.</p>';
+      if (d.sleep) list.push({ t: d.sleep.bed, to: 'data-tab="sleep"', c: COL.sleep, i: 'moonFull', v: hm(s.asleep), n: 'Sleep', a: d.sleep.bed, b: d.sleep.wake });
+      (d.naps || []).forEach((x) => list.push({ t: x.start, to: 'data-tab="sleep"', c: COL.sleep, i: 'moon', v: hm((x.end - x.start) / MIN), n: 'Nap', a: x.start, b: x.end }));
+      (d.workouts || []).forEach((a) => list.push({ t: a.start, to: 'data-act="' + a.start + '"', c: COL.strain, i: a.type === 'Strength' ? 'weight' : 'run', v: n1(a.strain), n: a.type || 'Activity found', a: a.start, b: a.end }));
+      h += '<section class="card"><div class="ch"><h2>' + (now ? 'Today\'s activities' : 'Activities') + '</h2><button data-tab="strainMore" aria-label="All activity details">' + ic('expand') + '</button></div>' + (list.sort((a, b) => a.t - b.t).map((x) => '<button class="act" ' + x.to + '><span class="bl" style="background:' + x.c + '">' + ic(x.i) + x.v + '</span><span class="nm">' + esc(x.n) + '</span><span class="tm">' + clock(x.a) + '<br>' + clock(x.b) + '</span></button>').join('') || '<p class="sub">Sleep and activities show up here.</p>') +
+        (sample ? '' : '<div class="row"><button class="ghost" id="logAct">+ Add activity</button>' + (now ? '<button class="ghost" data-tab="plus">Start activity</button>' : '') + '</div>') + '</section>';
+      if (now) {
+        const bt = bedtime(d);
+        h += '<button class="card" data-tab="planner" style="display:block;color:#fff;text-align:left;font-weight:500"><div class="ch"><h2>Tonight\'s sleep</h2><span class="dimt" style="width:14px">' + ic('next') + '</span></div><div class="two"><div><div class="lab">Recommended bedtime</div><div class="num">' + (bt || '--') + '</div></div><div style="text-align:right"><div class="lab">Sleep needed</div><div class="num">' + (d.tonight ? hm(d.tonight.total) : '--') + '</div></div></div></button>';
+        const w = last(7), cnt = (f) => w.filter(f).length, goal = (n, v2, g, u) => '<div class="pg"><div><span>' + n + '</span><span><span class="num">' + v2 + '</span> <span class="dimt">/ ' + g + (u || '') + '</span></span></div><div class="bar"><i style="width:' + Math.min(100, (100 * v2) / g) + '%"></i></div></div>', J = sample ? sample.journal : journal;
+        h += '<h3>My Plan</h3>' + card('Last 7 days', goal('Nights at 85% sleep performance', cnt((x) => x.sleepPct >= 85), 4) + goal('Minutes in heart rate zones 1-3', Math.round(w.reduce((a, x) => a + (zsum(x, 0, 3) || 0), 0)), 150) + goal('Strength activities', w.reduce((a, x) => a + (x.workouts || []).filter((q) => q.type === 'Strength').length, 0), 2) + goal('Journal days', cnt((x) => J[x.day] && Object.keys(J[x.day].answers).some((k) => k[0] !== '_')), 5));
+      }
+      h += '<div class="ch" style="margin:28px 0 12px"><h3 style="margin:0">My Dashboard</h3><button data-tab="editDash" aria-label="Choose what shows here">' + ic('pencil') + '</button></div><section class="card rows" style="margin-top:0">' + dash().map((k) => { const x = vs(k); return mrow(k, d, { was: x.mean == null ? '' : MET[k].fmt(x.mean) }); }).join('') + VS + '</section>';
+      h += card('Stress monitor', stressBody(d)) + card('Strain & recovery', strainRecovery()) + card('Heart rate', dayCurve(d));
+      return h + '<p class="note" style="text-align:center">Scores are estimates from published methods, not WHOOP\'s own, and not medical advice.</p>';
+    },
+    outlook() {
+      const d = dayOf(view), bt = view === today && bedtime(d), p = (t, x, to) => '<section class="card"><h2>' + t + '</h2><p class="sub" style="color:#dfe3e6;font-size:15px;line-height:22px">' + x + '</p></section>';
+      return p('Recovery', recoveryText(d)) + p('Sleep', sleepText(d)) + p('Strain', d.target ? 'Aim for a day strain between ' + n1(d.target.lo) + ' and ' + n1(d.target.hi) + '. ' + (d.strain != null ? 'You are at ' + n1(d.strain) + '.' : '') : strainText(d)) + (d.stress ? p('Stress', 'Your average so far is ' + n1(d.stress.day) + ' out of 3, with ' + words(d.stress.levels[2]) + ' in the high range.') : '') + (bt ? p('Tonight', 'Be in bed by ' + bt + ' to get the ' + hm(d.tonight.total) + ' you need.') : '') + '<p class="note">Written by fixed rules from your own numbers.</p>';
+    },
+    editDash() {
+      const on = dash();
+      return card('Show on my dashboard', Object.keys(MET).map((k) => '<div class="q"><span>' + MET[k].name + '</span><div class="yn"><button data-dash="' + k + '" aria-pressed="' + on.includes(k) + '" aria-label="' + MET[k].name + '"' + (sample ? ' disabled' : '') + '>' + ic('check') + '</button></div></div>').join(''));
+    },
+    // the three score pages
+    sleep() {
+      const d = dayOf(view);
+      return hero({ frac: d.sleepPct == null ? null : d.sleepPct / 100, color: COL.sleep, text: (d.sleepPct == null ? '--' : d.sleepPct) + '<small>%</small>', label: 'Sleep performance', level: d.sleepPct == null ? null : S.levelOf('perf', d.sleepPct), sub: whySleep(d) }) +
+        '<section class="card rows notch">' + SLP.map(([k, id]) => row({ icon: MET[k].icon, name: MET[k].name, extra: levels(S.levelOf(id, MET[k].get(d))), value: val(k, d), metric: k })).join('') + LV + '</section>' + gbox(sleepText(d), 'Dive into my sleep', 'sleepMore');
+    },
+    recovery() {
+      const d = dayOf(view);
+      return hero({ frac: d.recovery == null ? null : d.recovery / 100, color: COL[d.band], text: (d.recovery == null ? '--' : d.recovery) + '<small>%</small>', label: 'Recovery', sub: whyRecovery(d) }) +
+        '<section class="card rows notch">' + ['hrv', 'rhr', 'resp', 'sleepPct'].map((k) => mrow(k, d)).join('') + VS + '</section>' + gbox(recoveryText(d), 'Break down my recovery', 'recoveryMore');
+    },
+    strain() {
+      const d = dayOf(view), t = d.target;
+      return hero({ frac: d.strain == null ? null : d.strain / 21, color: COL.strain, text: n1(d.strain), label: 'Day strain', band: t && [t.lo / 21, t.hi / 21], tick: t && t.mid / 21, sub: whyStrain(d) }) +
+        '<section class="card rows notch">' + ['zlow', 'zhigh', 'strength', 'steps'].map((k) => mrow(k, d)).join('') + VS + '</section>' + gbox(strainText(d), 'Explore my strain', 'strainMore');
+    },
+    sleepMore() {
+      const d = dayOf(view), s = d.sleep, t = (x) => { const e = new Date(x); return pad(e.getHours()) + ':' + pad(e.getMinutes()); };
+      let h = '<section class="card two"><div><div class="lab">Hours of sleep</div><div class="num">' + hm(s && s.asleep) + '</div></div><div style="text-align:right"><div class="lab">Sleep needed</div><div class="num">' + hm(d.need.total) + '</div></div></section>';
+      if (s) {
+        h += card('Sleep stages', hypnogram(s) + (s.min ? ['w', 'l', 'd', 'r'].map((c) => barRow(STAGE[c][0], STAGE[c][1], s.min[c], (100 * s.min[c]) / (s.stages.length / 2), Math.round((100 * s.min[c]) / (s.stages.length / 2)) + '%')).join('') + '<p class="note">Estimated from heart rate alone. Against sleep-lab recordings the method gets 68% of moments right.</p>' : ''));
+        h += '<section class="card rows" style="margin-top:0"><h2 style="padding-top:12px">The night</h2>' + row({ icon: 'moon', name: 'Time in bed', sub: clock(s.bed) + ' to ' + clock(s.wake), value: hm((s.wake - s.bed) / MIN) }) + mrow('restore', d) + row({ icon: 'clock', name: 'Time to fall asleep', value: s.latency == null ? '--' : words(s.latency) }) + row({ icon: 'sun', name: 'Wake events', value: s.wakes == null ? '--' : s.wakes }) + mrow('resp', d) + mrow('debt', d) + '</section>';
+        h += card('Heart rate asleep', chart({ name: 'Heart rate while asleep', type: 'line', color: COL.sleep, pts: s.curve.map((v, i) => ({ v, label: clock(s.bed + i * 5 * MIN), tip: v + ' bpm' })), ticks: [[0, clock(s.bed)], [s.curve.length - 1, clock(s.wake)]] }));
+        if (d.sleepStress) h += card('Stress asleep', stressChart(d.sleepStress.curve, (i) => s.bed + i * 5 * MIN, [[0, clock(s.bed)], [s.curve.length - 1, clock(s.wake)]]));
+      }
+      h += needCard('Sleep you needed', d.need);
+      if (!sample) {
+        const how = s ? { hr: 'Found from heart rate alone, so check the times.', band: 'Taken from the band\'s own sleep tracking.', you: 'Using the times you set.' }[s.how] : fixOf(view) ? 'You said you didn\'t sleep in this period.' : 'If you slept, you can add the times.';
+        h += card('Edit sleep', '<p class="sub" style="margin:0 0 12px">' + how + '</p><div class="fields"><label>Fell asleep<input type="time" id="bedAt" value="' + (s ? t(s.bed) : '') + '"></label><label>Woke up<input type="time" id="wakeAt" value="' + (s ? t(s.wake) : '') + '"></label></div><div class="row"><button class="ghost" id="saveSleep">Save times</button>' + (fixOf(view) ? '<button class="ghost" id="autoSleep">Use automatic</button>' : s ? '<button class="ghost" id="noSleep">Not a sleep</button>' : '') + '</div>');
+      }
+      return h + trustNote(d);
+    },
+    recoveryMore() {
+      const d = dayOf(view), one = (k) => { const x = vs(k), b = d.vitals && d.vitals[k]; return '<section class="card"><div class="ch"><h2>' + MET[k].name + '</h2><span class="num" style="font-size:22px">' + val(k, d) + ' ' + arrow(x) + '</span></div>' + trend(k, 30, view, b && b.lo != null ? [b.lo, b.hi] : null) + '<p class="note">' + (x.mean == null || x.dir == null ? 'Compares with your own normal after 4 nights.' : 'Your last 30 days average ' + MET[k].fmt(x.mean) + (MET[k].unit ? ' ' + MET[k].unit : '') + '.') + '</p></section>'; };
+      let h = '';
+      if (d.z) {
+        const g = (n, z) => (z == null ? '' : '<div class="card imp"><div><span>' + n + '</span><span style="color:' + (z > 0.3 ? COL.teal : z < -0.3 ? COL.warn : '#c5cbcf') + '">' + (z > 0.3 ? 'HELPED' : z < -0.3 ? 'HELD BACK' : 'TYPICAL') + '</span></div>' + impBar(z / 2.5, z > 0.3 ? COL.teal : z < -0.3 ? COL.warn : '#8d969b') + '</div>'), off = (z) => (z == null ? null : Math.min(0, 1.5 - Math.abs(z)));
+        h += '<h2>What shaped your recovery</h2>' + g('Heart rate variability', d.z.hrv) + g('Resting heart rate', d.z.rhr) + g('Sleep performance', d.z.sleep) + g('Respiratory rate', off(d.z.resp)) + g('Skin temperature', off(d.z.temp));
+      }
+      return h + '<div style="height:10px"></div>' + one('recovery') + one('hrv') + one('rhr') + one('resp') + (d.sleep && d.sleep.temp != null ? one('temp') : '') + one('sleepPct') + trustNote(d);
+    },
+    strainMore() {
+      const d = dayOf(view), a = (d.workouts || []).filter((x) => x.strain != null);
+      return card('Heart rate', dayCurve(d) + '<div class="two" style="margin-top:12px"><div><div class="lab">Average</div><div class="num">' + n0(d.curve && S.mean(d.curve.filter((x) => x != null))) + '</div></div><div><div class="lab">Max</div><div class="num">' + n0(d.max) + '</div></div><div><div class="lab">Active calories</div><div class="num">' + big3(d.kcal) + '</div></div></div>') +
+        (d.zones ? zoneCard(d.zones) : '') + card('What added strain', a.length ? a.map((x) => '<button class="act" data-act="' + x.start + '"><span class="bl" style="background:' + COL.strain + '">' + ic(x.type === 'Strength' ? 'weight' : 'run') + n1(x.strain) + '</span><span class="nm">' + esc(x.type || 'Activity found') + '</span><span class="tm">' + clock(x.start) + '<br>' + clock(x.end) + '</span></button>').join('') + '<p class="note">Strains don\'t add up: each point is harder to earn than the last.</p>' : '<p class="sub">No activities, so this came from the rest of your day.</p>') +
+        card('Day strain, last 30 days', trend('strain', 30, view)) + card('Strain & recovery', strainRecovery());
+    },
+    metric() {
+      const m = MET[metric], n = { W: 7, M: 30, '6M': 180 }[span], now = last(n, view).map(m.get).filter((v) => v != null), was = last(n, S.addDays(view, -n)).map(m.get).filter((v) => v != null), a = now.length ? S.mean(now) : null, b = was.length ? S.mean(was) : null, df = a != null && b != null ? a - b : null;
+      return '<div class="seg">' + [['W', 'Week'], ['M', 'Month'], ['6M', '6 months']].map((x) => '<button data-span="' + x[0] + '" aria-pressed="' + (x[0] === span) + '">' + x[1].toUpperCase() + '</button>').join('') + '</div><div class="avg"><span class="num" style="color:#fff">' + (a == null ? '--' : m.fmt(a)) + '</span><span>' + (m.unit ? m.unit + ' ' : '') + 'average' + (df == null ? '' : m.fmt(Math.abs(df)) === m.fmt(0) ? ', same as before' : ', ' + (df > 0 ? 'up ' : 'down ') + m.fmt(Math.abs(df))) + '</span></div>' + card('', trend(metric, n, view)) +
+        card('About', '<p class="sub">' + m.about + '</p>') + '<details class="card"><summary>Show as a table</summary><table><tr><th>Day</th><th>' + m.name + '</th></tr>' + last(Math.min(n, 60), view).reverse().map((d) => '<tr><td>' + dateOf(d.day) + '</td><td>' + val(metric, d) + '</td></tr>').join('') + '</table></details>';
     },
     health() {
-      const d = dayOf(view), v = d.vitals || {};
-      const row = (name, k, f, unit) => {
-        const x = v[k];
-        if (!x) return '<div class="line"><div><span>' + name + '</span><span>--</span></div><em>No reading for this night</em></div>';
-        const lo = x.lo, hi = x.hi, pos = lo == null ? null : Math.max(2, Math.min(98, 50 + ((x.value - (lo + hi) / 2) / (hi - lo)) * 50));
-        return '<div class="line"><div><span>' + name + '</span><span><b>' + f(x.value) + '</b> ' + unit + '</span></div>' + (pos == null ? '<em>Usual range shows after 4 nights</em>'
-          : '<div class="rng"><i></i><u style="left:' + pos + '%"></u></div><div><em>' + (x.ok ? '✓ In your usual range' : x.value > hi ? '▲ Above usual' : '▼ Below usual') + '</em><em>' + f(lo) + ' to ' + f(hi) + '</em></div>') + '</div>';
-      };
-      let h = dayNav() + card('Health monitor', row('HRV', 'hrv', n0, 'ms') + row('Resting heart rate', 'rhr', n0, 'bpm') + row('Breathing rate', 'resp', n1, '/min') + row('Skin temperature', 'temp', n1, '°C') +
-        '<div class="line"><div><span>Blood oxygen</span><span>--</span></div><em>The band\'s raw reading can\'t be turned into a trustworthy percentage</em></div>');
-      h += card('Stress monitor', stressBody(d) + '<div class="row"><button class="ghost" data-tab="stress">Open stress monitor</button></div>');
-      const w = S.week(days, view), z = w.now.zones, easy = z[0] + z[1] + z[2], hard = z[3] + z[4], l = (n, val, sub) => '<div class="line"><div><span>' + n + '</span><b>' + val + '</b></div><em>' + sub + '</em></div>';
-      h += card('Long-term health', l('Sleep per night', w.now.asleep ? hm(w.now.asleep.v) : '--', 'Adults are advised to get 7 hours or more') + l('Bedtime variation', d.regular == null ? '--' : '±' + d.regular + ' min', 'Smaller is steadier') +
-        l('Moderate activity this week', hm(easy), 'Heart rate zones 1 to 3. Health bodies advise 150 to 300 minutes') + l('Hard activity this week', hm(hard), 'Zones 4 and 5. 75 to 150 minutes can replace the moderate time') +
-        l('Steps per day', w.now.steps ? Math.round(w.now.steps.v).toLocaleString() : '--', w.now.steps ? 'From the band' : 'Needs the band\'s history') + l('Resting heart rate', n0(d.restKnown ? d.rest : null), 'Your 14-day middle value') +
-        l('Fitness (VO₂ max)', n0(d.vo2), 'Rough: this method was made for trained men and often reads high') + '<p class="note">There is no "body age" here. No published formula turns these numbers into an honest one.</p>');
-      return h;
+      const d = dayOf(view), v = vitalsOf(d), h = S.bodyAge(days, view, profileNow().age), st = d.stress;
+      return dayNav() + '<button class="card" data-tab="healthspan" style="display:flex;align-items:center;gap:16px;color:#fff;text-align:left"><canvas class="orbC" width="180" height="180" style="width:90px;height:90px;flex:none"></canvas><span style="flex:1"><span class="lab">Healthspan</span><span class="num" style="display:block;font-size:32px;line-height:38px">' + (h.age == null ? '--' : n1(h.age)) + '</span><span class="sub">' + (h.age == null ? h.nights + ' of 21 nights in the last 30 days' : n1(Math.abs(h.years)) + ' years ' + (h.years < 0 ? 'younger' : 'older')) + '</span></span><span class="dimt" style="width:14px">' + ic('next') + '</span></button>' +
+        '<section class="card rows" style="margin-top:0"><h2 style="padding-top:12px">Health monitor</h2>' + v.map((x) => row({ icon: MET[x.k].icon, name: MET[x.k].name, value: x.value == null ? '--' : MET[x.k].fmt(x.value), tab: 'monitor', extra: '<span class="bdg ' + (x.ok == null ? 'n' : x.ok ? '' : 'w') + '" style="width:20px;height:20px;padding:4px;font-size:12px;line-height:12px">' + (x.ok == null ? '–' : x.ok ? ic('check') : '!') + '</span>' })).join('') + '</section>' +
+        '<button class="card" data-tab="stress" style="display:block;color:#fff;text-align:left;font-weight:500"><div class="ch"><h2>Stress monitor</h2><span class="num" style="font-size:24px">' + (st ? n1(st.last) : '--') + '</span></div>' + stressBody(d) + '</button><section class="card rows" style="margin-top:0">' + mrow('vo2', d) + mrow('steps', d) + '</section>';
+    },
+    monitor() {
+      const d = dayOf(view), v = vitalsOf(d);
+      return dayNav() + v.map((x) => {
+        const m = MET[x.k], pos = x.lo == null ? null : Math.max(2, Math.min(98, 50 + ((x.value - (x.lo + x.hi) / 2) / (x.hi - x.lo)) * 50));
+        return '<section class="card hm"><div class="ch"><h2 style="margin:0">' + m.name + '</h2><span class="lab" style="color:' + (x.ok == null ? COL.plain : x.ok ? COL.teal : COL.warn) + ';font-size:10.5px">' + (x.value == null ? 'NO READING' : x.ok == null ? 'LEARNING' : x.ok ? 'WITHIN RANGE' : x.value > x.hi ? 'ABOVE RANGE' : 'BELOW RANGE') + '</span></div><div class="num" style="margin-top:8px">' + (x.value == null ? '--' : m.fmt(x.value)) + '<small>' + (m.unit || '') + '</small></div>' + (pos == null ? '' : '<div class="rng"><i></i><u style="left:' + pos + '%"></u></div><div class="lo"><span>' + m.fmt(x.lo) + '</span><span>Your usual range</span><span>' + m.fmt(x.hi) + '</span></div>') + '</section>';
+      }).join('') + card('Blood oxygen', '<p class="sub">Not shown. The band sends a raw value whose meaning isn\'t public, so any percentage would be a guess.</p>');
+    },
+    healthspan() {
+      const h = S.bodyAge(days, view, profileNow().age), N = { hours: ['Hours of sleep', 'moon', (v) => hm(v * 60)], consistency: ['Sleep consistency', 'nights', (v) => n0(v) + '%'], steps: ['Steps a day', 'shoe', big3], easy: ['Zones 1-3 a week', 'zlow', hm], hard: ['Zones 4-5 a week', 'zhigh', hm], strength: ['Strength a week', 'weight', hm], rhr: ['Resting heart rate', 'heart', n0] };
+      if (h.age == null) return '<div class="orb"><canvas class="orbC" width="680" height="680"></canvas><div class="in"><div class="num">--</div><div class="lab">Body age</div></div></div>' + card('', '<p class="sub">' + (profileNow().age ? 'Needs 21 nights of sleep in the last 30 days. You have ' + h.nights + '.' : 'Needs your age, and 21 nights of sleep.') + '</p>' + (profileNow().age ? '' : '<div class="row"><button class="primary" data-tab="you">Add my details</button></div>'));
+      return '<div class="orb"><canvas class="orbC" width="680" height="680"></canvas><div class="in"><div class="num">' + n1(h.age) + '</div><div class="lab" style="margin-top:4px">Body age</div><div style="font-size:13px;font-weight:600;color:' + (h.years <= 0 ? COL.teal : COL.warn) + ';margin-top:8px">' + n1(Math.abs(h.years)) + ' years ' + (h.years <= 0 ? 'younger' : 'older') + '</div></div></div>' +
+        '<h2 style="margin:6px 0 0">Pace of aging</h2>' + (h.pace == null ? '<p class="sub" style="margin:6px 0 16px">Shows after 21 more nights from the months before, to compare with.</p>' : '<div class="hist note" style="margin:2px 0 0;align-items:flex-end"><span>Slow</span><span class="num" style="font-size:25px;line-height:26px;color:#fff;position:relative;left:' + (((h.pace + 1) / 4) * 100 - 50) * 0.9 + '%">' + n1(h.pace) + 'x</span><span>Fast</span></div><div class="pace"><u style="left:' + ((h.pace + 1) / 4) * 100 + '%"></u></div><div class="hist note" style="margin:0 0 16px"><span>-1.0x</span><span>1.0x</span><span>3.0x</span></div>') +
+        '<section class="card notchy">' + paceText(h) + '</section><section class="card rows" style="margin-top:0"><h2 style="padding-top:12px">What moves it</h2>' + h.rows.slice().sort((a, b) => a.years - b.years).map((r) => row({ icon: N[r.id][1], name: N[r.id][0], sub: N[r.id][2](r.value), value: '<span style="color:' + (r.years < -0.05 ? COL.teal : r.years > 0.05 ? COL.warn : '#c5cbcf') + '">' + (r.years > 0.05 ? '+' : r.years < -0.05 ? '−' : '') + n1(Math.abs(r.years)) + '</span>' })).join('') + '</section><p class="note" id="paceNote">Years, from the last 30 days. Built from published studies of large groups, so it is a rough guide and not a diagnosis. Fitness and lean body mass are left out: the first is derived from resting heart rate, the second isn\'t measured.</p>';
     },
     stress() {
-      const d = dayOf(view), x = d.stress;
-      return dayNav() + big(x ? x.avg / 3 : null, COL.strain, x ? n1(x.avg) + '<small> / 3</small>' : '--', x ? stressWord(x.avg) + ' on average. Latest: ' + n1(x.last) : stressWhy(d)) +
-        (x ? '<div class="tiles">' + tile('Time in high stress', hm(x.high), '', '2.0 and above') + tile('Readings with HRV', Math.round(x.hrvShare * 100) + '%', '', 'The rest use heart rate only') + '</div>' : '') +
-        card('Through the day', stressBody(d)) + card('Calm down', '<div class="sub" style="margin:0 0 10px">Three minutes of slow breathing, about 5.5 breaths a minute.</div><button class="ghost" data-tab="breathe">Start breathing</button>') +
-        card('How it works', '<div class="sub" style="margin:0">Your heart rate and HRV are compared with your own ordinary waking hours from the last 14 days. 1.5 is a usual moment for you. Sleep, walking and exercise are left out. Coffee, heat or illness can raise it too.</div>');
+      const d = dayOf(view), x = d.stress, wk = last(8, view).slice(0, 7).map((q) => q.stress && q.stress.day).filter((v) => v != null), sum = x ? x.levels.reduce((a, b) => a + b, 0) : 0;
+      return dayNav() + hero({ frac: x ? x.last / 3 : null, color: x ? stressCol(x.last) : COL.sleep, text: x ? n1(x.last) : '--', label: x ? stressWord(x.last) + ' stress' : 'Stress', sub: x ? (view === today ? 'Latest reading' : 'Last reading of the day') : stressWhy(d) }) + '<div style="height:18px"></div>' +
+        (x ? card('Through the day', stressBody(d)) + card('Time at each level', [['High', 2], ['Medium', 1], ['Low', 0]].map(([n, i]) => barRow(n, stressCol(i + 0.5), x.levels[i], (100 * x.levels[i]) / sum, Math.round((100 * x.levels[i]) / sum) + '%')).join('') + (wk.length ? '<p class="note">Day average ' + n1(x.day) + '. Your last ' + wk.length + ' days averaged ' + n1(S.mean(wk)) + '.</p>' : '')) : '') +
+        '<h3>Sessions</h3><div class="half"><button class="card" data-breathe="calm"><span class="lab">Relaxation</span><span class="st">3 min of slow breathing</span></button><button class="card" data-breathe="alert"><span class="lab">Alertness</span><span class="st">2 min with a longer in-breath</span></button></div>';
     },
     breathe() {
-      return card('Slow breathing', '<div class="breath"><i></i></div><div class="big"><div class="l" id="bPhase">Breathe in</div><div class="l" id="bLeft">3:00 left</div></div><div class="split" style="margin:14px 0"><span>Heart rate</span><b><span class="liveHr">' + (sample ? '--' : esc($('hr').textContent)) + '</span> bpm</b></div><button class="ghost" data-tab="stress">Finish</button>');
+      return card('', '<div class="breath"><i' + (breathe.kind === 'alert' ? ' class="up"' : '') + '></i></div><div class="big"><div class="l" id="bPhase">Breathe in</div><div class="s" id="bLeft"></div></div><div class="two" style="align-items:center;margin:18px 0"><span class="lab">Heart rate</span><span class="num"><span class="liveHr">' + (sample ? '--' : esc($('hr').textContent)) + '</span></span></div><button class="ghost" data-back="1">Finish</button>') + '<p class="note">Stop if you feel light-headed. Not while driving or in water.</p>';
     },
     planner() {
-      const d = dayOf(today), t = d.tonight, bt = bedtime(d), l = (n, m) => '<div class="line"><div><span>' + n + '</span><span>' + m + '</span></div></div>';
-      return '<section class="card big"><div class="n" style="margin:6px 0 0;max-width:none">' + (bt || '--') + '</div><div class="l">' + (bt ? 'Be in bed by this time tonight' : 'Pick a wake time below') + '</div></section>' +
-        card('Wake up at', '<div class="fields"><label>Time<input type="time" id="wakeGoal" value="' + esc(wakeGoal() || '') + '"' + (sample ? ' disabled' : '') + '></label><label>Aim for<select id="aim"' + (sample ? ' disabled' : '') + '>' + [[100, 'All I need'], [85, 'Enough (85%)'], [70, 'Get by (70%)']].map((o) => '<option value="' + o[0] + '"' + ((profile.aim || 100) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label></div>') +
-        card('Sleep needed tonight', l('Your usual need', hm(t.base)) + l('Sleep debt', '+' + hm(t.debt)) + l('Today\'s strain', '+' + hm(t.extra)) + l('Naps today', t.nap ? '−' + hm(t.nap) : hm(0)) + l('<b>Total</b>', '<b>' + hm(t.total) + '</b>')) +
-        '<p class="note">Adds 15 minutes for falling asleep. The band\'s buzzing alarm isn\'t available here.</p>';
+      const d = dayOf(today), t = d.tonight, bt = bedtime(d);
+      return '<section class="card" style="text-align:center;padding:24px 16px"><h2 class="dimt" style="margin:0 0 6px">Recommended bedtime</h2><div class="num bed" style="font-size:52px;line-height:56px">' + (bt || '--') + '</div><p class="sub" style="margin-top:6px">' + (bt ? 'Wake up at ' + clock(at(S.addDays(today, 1), wakeGoal())) : 'Pick a wake time below') + '</p></section>' +
+        card('Plan', '<div class="fields"><label>Wake up at<input type="time" id="wakeGoal" value="' + esc(wakeGoal() || '') + '"' + (sample ? ' disabled' : '') + '></label><label>Goal<select id="aim"' + (sample ? ' disabled' : '') + '>' + [[100, 'Peak (100%)'], [85, 'Perform (85%)'], [70, 'Get by (70%)']].map((o) => '<option value="' + o[0] + '"' + ((profile.aim || 100) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label></div>') +
+        (t ? needCard('Sleep needed tonight', t) : '') + '<p class="note">Adds 15 minutes for falling asleep. The band can\'t buzz you awake from here.</p>';
     },
     plus() {
       const a = read(RUN, null);
-      return a ? running1() : card('Start an activity', '<div class="sports">' + SPORTS.map((x) => '<button class="ghost" data-start="' + x + '">' + x + '</button>').join('') + '</div><p class="note">Keep this page open and the band connected to record heart rate.</p>') +
-        card('Or', '<button class="ghost" id="logAct">Log a past activity</button><div class="row"><button class="ghost" data-tab="journal">Fill in the journal</button></div><div class="row"><button class="ghost" data-tab="breathe">Slow breathing</button></div>');
+      return (a && !sample ? running1() : card('Start an activity', '<div class="sports">' + SPORTS.map((x) => '<button class="ghost" data-start="' + x + '">' + x + '</button>').join('') + '</div><p class="note">Keep this page open and the band connected to record heart rate.</p>')) +
+        '<section class="card rows" style="margin-top:0;padding-bottom:4px">' + row({ icon: 'clock', name: 'Add a past activity', tab: 'log' }) + row({ icon: 'book', name: 'Journal', tab: 'journal' }) + row({ icon: 'wave', name: 'Breathing session', tab: 'breathe' }) + '</section>';
     },
     log() {
-      return dayNav() + card('Log a past activity', '<div class="fields"><label>Activity<select id="aType">' + SPORTS.map((x) => '<option>' + x + '</option>').join('') + '</select></label><span></span><label>Started<input type="time" id="aFrom"></label><label>Ended<input type="time" id="aTo"></label></div><div class="row"><button class="primary" id="saveAct">Save activity</button></div><p class="note" id="actMsg">Strain is worked out if heart rate was recorded then.</p>');
+      return dayNav() + card('Add a past activity', '<div class="fields"><label>Activity<select id="aType">' + SPORTS.map((x) => '<option>' + x + '</option>').join('') + '</select></label><span></span><label>Started<input type="time" id="aFrom"></label><label>Ended<input type="time" id="aTo"></label></div><div class="row"><button class="primary" id="saveAct">Save activity</button></div><p class="note" id="actMsg">Strain is worked out if heart rate was recorded then.</p>');
     },
     activity() {
-      const d = dayOf(view), a = (d.workouts || []).find((x) => String(x.start) === String(actOpen));
-      if (!a) return card('', '<div class="sub" style="margin:0">This activity isn\'t here any more.</div>');
+      const d = dayOf(view), a = actNow(d);
+      if (!a) return card('', '<p class="sub">This activity isn\'t here any more.</p>');
       const i0 = Math.max(0, Math.floor((a.start - S.dayStart(view)) / (5 * MIN)) - 1), i1 = Math.min(288, Math.ceil((a.end - S.dayStart(view)) / (5 * MIN)) + 1);
-      return '<div class="daynav"><button data-tab="today" aria-label="Back">‹</button><b>' + esc(a.type || 'Activity found') + '</b><span style="width:44px"></span></div>' +
-        big(a.strain == null ? null : a.strain / 21, COL.strain, n1(a.strain), a.strain == null ? (a.secs ? 'Strain needs your age' : 'No heart rate was recorded') : 'Activity strain') +
-        '<div class="tiles">' + tile('Time', hm((a.end - a.start) / MIN), '', clock(a.start) + ' to ' + clock(a.end)) + tile('Calories', n0(a.kcal), 'kcal') + tile('Average heart rate', n0(a.avg), 'bpm') + tile('Highest heart rate', n0(a.max), 'bpm') + '</div>' +
+      return hero({ frac: a.strain == null ? null : a.strain / 21, color: COL.strain, text: n1(a.strain), label: 'Activity strain', sub: a.strain == null ? (a.secs ? 'Strain needs your age' : 'No heart rate was recorded') : clock(a.start) + ' to ' + clock(a.end) }) +
+        '<section class="card rows notch">' + row({ icon: 'clock', name: 'Duration', value: hm((a.end - a.start) / MIN) }) + row({ icon: 'heart', name: 'Average heart rate', value: n0(a.avg) }) + row({ icon: 'zhigh', name: 'Max heart rate', value: n0(a.max) }) + row({ icon: 'flame', name: 'Calories', value: n0(a.kcal) }) + '</section>' +
         card('Heart rate', chart({ name: 'Heart rate during the activity', type: 'line', color: COL.strain, empty: 'No heart rate recorded.', pts: (d.curve || []).slice(i0, i1).map((v, i) => ({ v, label: clock(S.dayStart(view) + (i0 + i) * 5 * MIN), tip: v + ' bpm' })), ticks: [[0, clock(a.start)], [i1 - i0 - 1, clock(a.end)]] })) + (a.zones ? zoneCard(a.zones) : '') +
         (sample ? '' : a.id ? '<button class="ghost" id="delAct">Delete this activity</button>' : card('What was it?', '<div class="sports">' + SPORTS.map((x) => '<button class="ghost" data-name="' + x + '">' + x + '</button>').join('') + '</div>'));
     },
-    recovery() {
-      const d = dayOf(view), s = d.sleep || {};
-      let h = dayNav() + big(d.recovery == null ? null : d.recovery / 100, COL[d.band], d.recovery == null ? '--' : d.recovery + '<small>%</small>', (d.band ? '<b>' + WORD[d.band] + '</b>. ' : '') + whyRecovery(d)) + trustNote(d);
-      if (d.z) {
-        const row = (name, z, val, usual) => '<div class="line"><div><span>' + name + ' <em>' + val + '</em></span><span>' + (z > 0.3 ? '▲ helping' : z < -0.3 ? '▼ holding back' : 'about usual') + '</span></div>' + '<em>' + usual + '</em>' + '</div>';
-        h += card('What drove it', row('HRV', d.z.hrv, n0(s.hrv) + ' ms', 'Your usual: ' + n0(Math.exp(d.base.hrv.mean)) + ' ms') + row('Resting heart rate', d.z.rhr, n0(s.rhr) + ' bpm', 'Your usual: ' + n0(d.base.rhr.mean) + ' bpm') +
-          (d.z.sleep != null ? row('Sleep', d.z.sleep, hm(s.asleep), hm(d.need.total) + ' needed') : ''));
-      }
-      h += card('Last 14 days', trend('recovery', 14));
-      return h + card('How it works', '<div class="sub" style="margin:0">HRV counts for 55%, resting heart rate for 25% and sleep for 20%. HRV and resting heart rate are compared with your own last 30 days, so 50% is a normal day for you. Good is 67 and up, low is under 34.</div>');
-    },
-    sleep() {
-      const d = dayOf(view), s = d.sleep;
-      let h = dayNav() + big(d.sleepPct == null ? null : d.sleepPct / 100, COL.sleep, d.sleepPct == null ? '--' : d.sleepPct + '<small>%</small>', whySleep(d)) + trustNote(d);
-      const t = (x) => { const e = new Date(x); return pad(e.getHours()) + ':' + pad(e.getMinutes()); };
-      if (s) {
-        h += '<div class="tiles">' + tile('In bed', hm((s.wake - s.bed) / MIN), '', clock(s.bed) + ' to ' + clock(s.wake)) + tile('Asleep', hm(s.asleep), '', Math.round(s.coverage * 100) + '% of the night recorded') +
-          tile('Sleep efficiency', n0(d.efficiency), '%', 'Asleep out of time in bed') + tile('Bedtime variation', d.regular == null ? '--' : '±' + d.regular, 'min', d.regular == null ? 'After 4 nights' : 'Last week') + '</div>';
-        h += card('Heart rate while asleep', chart({ name: 'Heart rate while asleep', type: 'line', color: COL.sleep, pts: s.curve.map((v, i) => ({ v, label: clock(s.bed + i * 5 * MIN), tip: v + ' bpm' })), ticks: [[0, clock(s.bed)], [s.curve.length - 1, clock(s.wake)]] }));
-      }
-      if (!sample) {
-        const how = s ? { hr: 'Worked out from heart rate alone, so please check the times.', band: 'Taken from the band\'s own sleep tracking.', you: 'Using the times you set.' }[s.how] : fixOf(view) ? 'You said you didn\'t sleep in this period.' : 'If you slept, you can add the times.';
-        h += card('Bed and wake times', '<div class="sub" style="margin:0 0 10px">' + how + '</div><div class="fields"><label>Fell asleep<input type="time" id="bedAt" value="' + (s ? t(s.bed) : '') + '"></label><label>Woke up<input type="time" id="wakeAt" value="' + (s ? t(s.wake) : '') + '"></label></div><div class="row"><button class="ghost" id="saveSleep">Save times</button>' + (fixOf(view) ? '<button class="ghost" id="autoSleep">Use automatic</button>' : s ? '<button class="ghost" id="noSleep">Not a sleep</button>' : '') + '</div>');
-      }
-      const need = (l, m) => '<div class="line"><div><span>' + l + '</span><span>' + hm(m) + '</span></div></div>';
-      h += card('Sleep you needed', need('Your usual need', d.need.base) + need('Sleep debt from the last week', d.need.debt) + need('Yesterday\'s strain', d.need.extra) + (d.need.nap ? need('Nap yesterday, taken off', d.need.nap) : '') + need('<b>Total</b>', d.need.total));
-      h += card('Last 14 days', trend('asleep', 14));
-      if ((d.naps || []).length) h += card('Naps', d.naps.map((x) => item({ name: clock(x.start) + ' to ' + clock(x.end), sub: '', val: hm((x.end - x.start) / MIN) })).join(''));
-      h += '<button class="ghost" data-tab="planner">Plan tonight\'s sleep</button>';
-      return h + '<p class="note">Light, deep and REM sleep aren\'t shown. This data can\'t separate them reliably.</p>';
-    },
-    strain() {
-      const d = dayOf(view), z = d.zones;
-      let h = dayNav() + big(d.strain == null ? null : d.strain / 21, COL.strain, n1(d.strain) + (d.strain == null ? '' : '<small> / 21</small>'), whyStrain(d) + (d.target ? '<br>Target today: ' + n1(d.target.lo) + ' to ' + n1(d.target.hi) : '')) + needProfile();
-      h += '<div class="tiles">' + tile('Active calories', n0(d.kcal), 'kcal', 'Rough, often high') + tile('Active time', d.active == null ? '--' : hm(d.active)) + tile('Highest heart rate', n0(d.max), 'bpm') + tile('Your max', n0(d.hrMax), 'bpm', profileNow().hrMax ? 'You set this' : d.hrMax ? 'From your age or your peak' : '') + '</div>';
-      h += card('Heart rate', dayCurve(d));
-      if (d.workouts && d.workouts.length) h += card('Activities', d.workouts.map((a) => item(actRow(a))).join(''));
-      if (z) h += zoneCard(z);
-      h += card('Last 14 days', trend('strain', 14));
-      return h + card('How it works', '<div class="sub" style="margin:0">Strain adds up time with a raised heart rate, and harder minutes count for much more. It runs from 0 to 21 and gets harder to raise as it climbs. A 30 minute easy walk is about 2, and 45 hard minutes about 12. The target is our own guide: higher recovery, higher target. Days run from midnight to midnight.</div>');
-    },
     trends() {
-      let h = '<div class="seg" style="margin-bottom:12px">' + [7, 14, 30, 60].map((n) => '<button data-span="' + n + '" aria-pressed="' + (n === span) + '">' + n + ' days</button>').join('') + '</div>';
-      const w = S.week(days, today), cmp = (name, k, f, better) => {
+      const w = S.week(days, today), cmp = (name, icon, k, f, better) => {
         const a = w.now[k], b = w.before[k]; if (!a) return '';
-        const df = b ? a.v - b.v : null, flat = df == null || f(Math.abs(df)) === f(0);
-        return '<div class="line"><div><span>' + name + '</span><b>' + f(a.v) + '</b></div><em>' + (df == null ? 'No week before to compare' : flat ? 'Same as the week before' : (df > 0 ? '▲ ' : '▼ ') + f(Math.abs(df)) + (better ? (df > 0) === (better > 0) ? ', better' : ', worse' : '') + ' than the week before') + '</em></div>';
+        const df = b ? a.v - b.v : null, flat = df == null || f(a.v) === f(b.v);
+        return row({ icon, name, value: f(a.v), was: b ? f(b.v) : '', arrow: df == null ? null : { dir: flat ? 0 : df > 0 ? 1 : -1, good: flat ? 0 : (df > 0 ? 1 : -1) * (better || 0) } });
       };
-      const rows = cmp('Recovery', 'recovery', (v) => n0(v) + '%', 1) + cmp('Strain, full days', 'strain', n1) + cmp('Time asleep', 'asleep', hm, 1) + cmp('HRV', 'hrv', (v) => n0(v) + ' ms', 1) + cmp('Resting heart rate', 'rhr', (v) => n0(v) + ' bpm', -1) + cmp('Stress', 'stress', n1, -1);
-      if (rows) h = card('Your last 7 days', rows + '<p class="note">' + w.now.acts + (w.now.acts === 1 ? ' activity' : ' activities') + ' and ' + hm(w.now.zones.reduce((a, b) => a + b, 0)) + ' in heart rate zones.</p>') + h;
-      const hasTemp = days.some((d) => d.sleep && d.sleep.temp != null);
-      [['recovery', 'Recovery (%)'], ['strain', 'Strain'], ['stress', 'Stress (0 to 3)'], ['asleep', 'Time asleep (hours)'], ['hrv', 'HRV (ms)'], ['rhr', 'Resting heart rate (bpm)'], ['resp', 'Breathing rate (per minute)']].concat(hasTemp ? [['temp', 'Skin temperature (°C)']] : []).forEach(([k, name]) => {
-        const v = last(span).map((d) => pick(d, k)).filter((x) => x != null);
-        h += card(name, trend(k, span) + (v.length ? '<p class="note">Average ' + METRIC[k].fmt(S.mean(v)) + ' over ' + v.length + (v.length === 1 ? ' day' : ' days') + '</p>' : ''));
-      });
-      return h + '<section class="card"><details><summary>Show as a table</summary><div class="scroll"><table><tr><th>Day</th><th>Rec</th><th>Strain</th><th>Sleep</th><th>HRV</th><th>RHR</th><th>Breath</th></tr>' +
-        last(span).reverse().map((d) => '<tr><td>' + dateOf(d.day, { day: 'numeric', month: 'short' }) + '</td><td>' + n0(d.recovery) + '</td><td>' + n1(d.strain) + '</td><td>' + n1(pick(d, 'asleep')) + '</td><td>' + n0(pick(d, 'hrv')) + '</td><td>' + n0(pick(d, 'rhr')) + '</td><td>' + n1(pick(d, 'resp')) + '</td></tr>').join('') + '</table></div></details></section>';
+      const rows = cmp('Recovery', 'heart', 'recovery', (v) => n0(v) + '%', 1) + cmp('Strain, full days', 'bolt', 'strain', n1) + cmp('Hours of sleep', 'moon', 'asleep', hm, 1) + cmp('Heart rate variability', 'hrv', 'hrv', n0, 1) + cmp('Resting heart rate', 'heart', 'rhr', n0, -1) + cmp('Stress awake', 'wave', 'stress', n1, -1);
+      return card('Strain & recovery', strainRecovery()) + (rows ? '<section class="card rows" style="margin-top:0"><h2 style="padding-top:12px">Weekly report</h2>' + rows + '<div class="legend"><i class="ar up g"></i><i class="ar dn b"></i><span><b>Last 7 days</b> vs. the 7 before</span></div><p class="note">' + w.now.acts + (w.now.acts === 1 ? ' activity' : ' activities') + ' and ' + words(w.now.zones.reduce((a, b) => a + b, 0)) + ' in heart rate zones.</p></section>' : '') +
+        [['Recovery', ['recovery', 'hrv', 'rhr', 'resp', 'temp']], ['Sleep', ['sleepPct', 'asleep', 'hoursPct', 'consistency', 'efficiency', 'sleepStress', 'restore', 'debt']], ['Strain', ['strain', 'zlow', 'zhigh', 'strength', 'steps', 'kcal', 'vo2']], ['Stress', ['stress']]].map((g) => '<section class="card rows" style="margin-top:0;padding-bottom:4px"><h2 style="padding-top:12px">' + g[0] + '</h2>' + g[1].map((k) => mrow(k, dayOf(today), { arrow: vs(k, today) })).join('') + '</section>').join('');
     },
     journal() {
       const all = sample ? sample.journal : journal, a = (all[view] && all[view].answers) || {};
-      let h = dayNav() + card('What happened this day?', items().map((q) => '<div class="q"><span>' + esc(q[1]) + '</span><div class="seg">' + [[1, 'Yes'], [0, 'No']].map((o) => '<button data-q="' + esc(q[0]) + '" data-a="' + o[0] + '" aria-pressed="' + (a[q[0]] != null && !!a[q[0]] === !!o[0]) + '"' + (sample ? ' disabled' : '') + '>' + o[1] + '</button>').join('') + '</div></div>').join('') +
-        (sample ? '' : '<div class="row"><input id="addQ" maxlength="40" placeholder="Add your own" aria-label="Add your own question"><button class="ghost" id="addQGo" style="flex:0 0 80px">Add</button></div>'));
-      const rows = items().map((q) => [q[1], S.impact(days, all, q[0])]), ready = rows.filter((r) => r[1].diff != null).sort((x, y) => Math.abs(y[1].diff) - Math.abs(x[1].diff));
-      h += card('Next-morning recovery', ready.length ? ready.map((r) => '<div class="line"><div><span>' + esc(r[0]) + '</span>' + (r[1].clear ? '<b>' + (r[1].diff > 0 ? '▲ +' : '▼ ') + r[1].diff + ' points</b>' : '<span>No clear difference</span>') + '</div><em>' + r[1].yes + ' days with, ' + r[1].no + ' without</em></div>').join('') + '<p class="note">Differences between days, which may have other causes.</p>'
-        : '<div class="sub" style="margin:0">Shows up once an item has 5 "yes" and 5 "no" days, each followed by a recovery score.</div>');
-      return h;
+      return dayNav() + card('What happened this day?', items().map((q) => '<div class="q"><span>' + esc(q[1]) + '</span><div class="yn">' + [[0, 'No', 'cross'], [1, 'Yes', 'check']].map((o) => '<button data-q="' + esc(q[0]) + '" data-a="' + o[0] + '" aria-label="' + o[1] + '" aria-pressed="' + (a[q[0]] != null && !!a[q[0]] === !!o[0]) + '"' + (sample ? ' disabled' : '') + '>' + ic(o[2]) + '</button>').join('') + '</div></div>').join('')) +
+        gbox('See which habits come before better and worse recoveries.', 'Journal insights', 'insights') +
+        (sample ? '' : '<details class="card"><summary>Choose what to track</summary>' + CATALOG.map((g) => '<h2 style="margin:16px 0 4px">' + g[0] + '</h2>' + g[1].map((q) => '<div class="q"><span>' + q[1] + '</span><div class="yn"><button data-pick="' + q[0] + '" aria-label="' + q[1] + '" aria-pressed="' + picked().includes(q[0]) + '">' + ic('check') + '</button></div></div>').join('')).join('') + '<div class="row"><input id="addQ" maxlength="40" placeholder="Add your own" aria-label="Add your own question"><button class="ghost" id="addQGo" style="flex:0 0 80px">Add</button></div></details>');
+    },
+    insights() {
+      const all = sample ? sample.journal : journal, ds = days.filter((d) => d.day > S.addDays(today, -90));
+      const auto = [['81%+ sleep performance', (d) => (d.sleepPct == null ? null : d.sleepPct >= 81)], ['80%+ sleep consistency', (d) => (d.consistency == null ? null : d.consistency >= 80)], ['12+ strain the day before', (d, p) => (!p || p.strain == null ? null : p.strain >= 12)], ['Activity the day before', (d, p) => (!p || !p.hrMin ? null : (p.workouts || []).length > 0)]];
+      const rows = CATALOG.reduce((x, g) => x.concat(g[1]), []).concat(sample ? [] : read(ITEMS, [])).map((q) => [q[1], S.impact(ds, all, q[0])]).concat(auto.map((q) => [q[0], S.impactBy(ds, q[1])])).filter((r) => r[1].yes + r[1].no), ready = rows.filter((r) => r[1].diff != null).sort((x, y) => y[1].diff - x[1].diff), top = Math.max(10, ...ready.map((r) => Math.abs(r[1].diff)));
+      return '<div class="lab dimt" style="font-size:10.5px">Refreshed daily</div><h3 style="margin:8px 0 4px">Recovery Impact Analysis</h3><p class="sub">Your next-morning recovery on days with a habit against days without, over the past 90 days.</p>' +
+        (ready.length ? '<div class="imp-h"><span style="color:' + COL.warn + '"><i class="ar dn b"></i> HURTS</span><span>% IMPACT</span><span style="color:' + COL.teal + '">HELPS <i class="ar up g"></i></span></div>' + ready.map(([n, r]) => { const c = !r.clear ? '#8d969b' : r.diff > 0 ? COL.teal : COL.warn; return '<div class="card imp"><div><span>' + esc(n) + '</span><span class="num" style="color:' + c + '">' + (r.diff > 0 ? '+' : r.diff < 0 ? '−' : '') + Math.abs(r.diff) + '%</span></div>' + impBar(r.diff / top, c) + '</div>'; }).join('') + '<p class="note">Grey means the difference is within normal day-to-day noise. These are links, not proof of cause.</p>'
+          : card('', '<p class="sub">A habit shows up once it has 5 "yes" and 5 "no" days, each followed by a recovery score.</p>'));
     },
     more() {
-      const go = (t, n, sub) => item({ name: n, sub, val: '›', tab: t });
-      return card('More', go('you', 'Your details', 'Age, weight, max heart rate, sleep need') + go('band', 'Band and backup', 'Connect, sync, export, cloud') + go('journal', 'Journal', 'Habits and what follows them') + go('planner', 'Sleep planner', '') + go('breathe', 'Slow breathing', '')) + (sample ? '' : card('', '<button class="ghost" id="goSample">See the app with sample data</button>')) + '<p class="note">Not affiliated with WHOOP. Scores are estimates and not medical advice.</p>';
+      const l = (icon, name, sub, tab2) => row({ icon, name, sub, tab: tab2, extra: '<span class="dimt" style="width:13px">' + ic('next') + '</span>' });
+      return '<section class="card rows" style="margin-top:0;padding-bottom:4px">' + l('person', 'Your details', 'Age, weight, max heart rate, sleep need', 'you') + l('band', 'Band and backup', 'Connect, sync, export, cloud', 'band') + l('book', 'Journal', 'Habits', 'journal') + l('target', 'Journal insights', 'What helps and hurts recovery', 'insights') + l('moon', 'Sleep planner', '', 'planner') + l('heart', 'Healthspan', 'Body age and pace of aging', 'healthspan') + l('wave', 'Breathing session', '', 'breathe') + '</section>' + (sample ? '' : '<button class="ghost" id="goSample">See the app with sample data</button>') + '<p class="note">Not affiliated with WHOOP. Scores are estimates and not medical advice.</p>';
     },
     you() {
       const p = profile, f = (id, l, v, x) => '<label>' + l + '<input id="' + id + '" type="number" inputmode="decimal" ' + x + ' value="' + (v || '') + '"></label>';
@@ -301,24 +449,43 @@
         f('pWeight', 'Weight (kg)', p.weight, 'min="30" max="250"') + f('pMax', 'Max heart rate, if known', p.hrMax, 'min="120" max="220"') + f('pNeed', 'Usual sleep need (hours)', p.sleepNeed || 7.6, 'min="5" max="11" step="0.1"') + '</div><div class="row"><button class="primary" id="saveYou">Save</button></div><p class="note" id="youMsg">Saved only on this phone. Weight is used for calories.</p>');
     },
   };
+  const TITLE = { sleep: '@', recovery: '@', strain: '@', activity: '#', metric: '#', sleepMore: 'Sleep', recoveryMore: 'Recovery', strainMore: 'Strain', outlook: 'Daily outlook', editDash: 'My dashboard', health: 'Health', monitor: 'Health monitor', healthspan: 'Healthspan', stress: 'Stress monitor', breathe: 'Breathing', planner: 'Tonight\'s sleep', plus: 'Add', log: 'Add activity', trends: 'Trends', journal: 'Journal', insights: 'Journal insights', more: 'More', you: 'Your details', band: 'Band' };
+  const INFO = {
+    sleep: ['Sleep performance', 'Four parts: hours against need (50%), consistency over four days (20%), efficiency (15%) and high stress while asleep (15%). 85 and up is optimal, 70 to 84 sufficient.', 'The parts and their thresholds are the ones WHOOP publishes. The weights are our own estimate, because WHOOP\'s are private.'],
+    recovery: ['Recovery', 'HRV (55%) and resting heart rate (25%) are compared with your own last 30 days, and sleep performance (20%) with a good night. Breathing rate and skin temperature only lower the score, when they are far off your normal.', 'Green is 67 and up, yellow 34 to 66, red below 34. These bands match WHOOP\'s. The weights are our own estimate.'],
+    strain: ['Day strain', 'Each minute counts by how much of your heart rate reserve it uses, then the total is bent onto a 0 to 21 scale, so the top is much harder to reach.', 'Light is under 10, moderate 10 to 13, strenuous 14 to 17, all out 18 and up. The light grey arc is today\'s target from your recovery, and the white mark is its middle.'],
+    stress: ['Stress monitor', 'From 0 to 3. Your heart rate and HRV are compared with your own calm waking hours of the last 14 days. 1.5 is a usual waking moment for you.', 'Walking and exercise are left out. Coffee, heat or illness can raise it too.'],
+    healthspan: ['Body age', 'Seven habits and measures from the last 30 days are turned into years, using published studies that link each one to how long people live.', 'This is our own version of the idea. WHOOP\'s formula is private, so the numbers won\'t be the same.'],
+    insights: ['Journal insights', 'Average recovery after "yes" days minus average recovery after "no" days. It needs five of each.', 'Coloured bars are larger than the usual day-to-day noise (two standard errors).'],
+  };
+
   // ---------- shared by several screens ----------
-  const item = (o) => '<button class="item"' + (o.tab ? ' data-tab="' + o.tab + '"' : o.act ? ' data-act="' + o.act + '"' : ' disabled') + '><span><b>' + esc(o.name) + '</b>' + (o.sub ? '<em>' + esc(o.sub) + '</em>' : '') + '</span><b>' + esc(o.val) + '</b></button>';
-  const actRow = (a) => ({ t: a.start, name: a.type || 'Activity found', sub: clock(a.start) + ', ' + hm((a.end - a.start) / MIN) + (a.avg ? ', average ' + a.avg + ' bpm' : ''), val: n1(a.strain), act: a.start });
+  const actNow = (d) => (d.workouts || []).find((x) => String(x.start) === String(actOpen));
+  const impBar = (f, c) => { const w = Math.max(1.5, Math.min(1, Math.abs(f)) * 49); return '<div class="tr"><i style="background:' + c + ';' + (f >= 0 ? 'left' : 'right') + ':51%;width:' + (w - 1) + '%"></i><u></u></div>'; };
+  function paceText(h) {
+    const s = h.rows.slice().sort((a, b) => a.years - b.years), nm = { hours: 'hours of sleep', consistency: 'sleep consistency', steps: 'steps', easy: 'easy and moderate activity', hard: 'hard activity', strength: 'strength work', rhr: 'resting heart rate' }, b = s[0], w = s[s.length - 1];
+    return '<b style="font-weight:600;font-size:15px">' + (h.pace == null ? 'Your starting point' : h.pace < 0.95 ? 'Slowing down' : h.pace > 1.05 ? 'Speeding up' : 'Steady') + '</b><p class="sub" style="color:#dfe3e6;margin-top:4px">' + (b.years < -0.05 ? 'Your ' + nm[b.id] + ' helps the most. ' : '') + (w.years > 0.05 ? 'Your ' + nm[w.id] + ' costs the most, so start there.' : 'Nothing is holding you back.') + '</p>';
+  }
+  const needCard = (t, n) => '<section class="card rows" style="margin-top:0;padding-bottom:4px"><h2 style="padding-top:12px">' + t + '</h2>' + row({ icon: 'moon', name: 'Your usual need', value: hm(n.base) }) + row({ icon: 'clock', name: 'Sleep debt', value: '+' + hm(n.debt) }) + row({ icon: 'bolt', name: 'Strain', value: '+' + hm(n.extra) }) + row({ icon: 'sun', name: 'Naps', value: n.nap ? '−' + hm(n.nap) : hm(0) }) + row({ name: 'Total', value: hm(n.total) }) + '</section>';
+  // The four overnight numbers with a usual range, and whether today is inside it.
+  const vitalsOf = (d) => ['resp', 'rhr', 'hrv', 'temp'].map((k) => Object.assign({ k }, (d.vitals && d.vitals[k]) || {}));
   function zoneCard(z) {
-    const names = ['50 to 60%', '60 to 70%', '70 to 80%', '80 to 90%', '90 to 100%'], top = Math.max.apply(null, z.concat(1));
-    return card('Time in heart rate zones', z.map((m, i) => '<div class="line"><div><span>Zone ' + (i + 1) + ' <em>' + names[i] + '</em></span><span>' + n0(m) + ' min</span></div><div class="bar"><i style="width:' + (100 * m / top) + '%;background:' + COL.strain + '"></i></div></div>').join('') + '<p class="note">Percent of the range between your resting and maximum heart rate.</p>');
+    const names = ['40-60%', '60-70%', '70-80%', '80-90%', '90-100%'], cols = ['#9fb4c0', '#5cbcf5', '#00c98a', '#ffa82b', '#ff5a3c'], sum = z.reduce((a, b) => a + b, 0) || 1;
+    return card('Heart rate zones', [4, 3, 2, 1, 0].map((i) => barRow('Zone ' + (i + 1), cols[i], z[i], (100 * z[i]) / sum, names[i])).join('') + '<p class="note">Percent of the range between your resting and maximum heart rate.</p>');
   }
   function trustNote(d) {
     if (!d.trust) return '';
-    const q = d.sleep, w = { high: '✓ Strong data', medium: '◐ Fair data', low: '! Weak data' }[d.trust];
-    return '<p class="trust">' + w + '<em>' + Math.round(q.coverage * 100) + '% of the night recorded, ' + q.windows + ' clean HRV readings, times from ' + { band: 'the band', you: 'you', hr: 'heart rate only' }[q.how] + '</em></p>';
+    const q = d.sleep;
+    return '<p class="note">' + { high: 'Strong data', medium: 'Fair data', low: 'Weak data' }[d.trust] + ': ' + Math.round(q.coverage * 100) + '% of the night recorded, ' + q.windows + ' clean HRV readings, times from ' + { band: 'the band', you: 'you', hr: 'heart rate only' }[q.how] + '.</p>';
   }
   const stressWord = (v) => (v >= 2 ? 'High' : v >= 1 ? 'Medium' : 'Low');
+  const stressCol = (v) => (v >= 2 ? COL.warn : v >= 1 ? COL.teal : COL.sleep);
   const stressWhy = (d) => (!d.hrMin ? 'No heart rate recorded on this day.' : d.stressWait != null ? 'Learning your normal: about ' + n1(d.stressWait / 12) + ' of 3 waking hours recorded on earlier days.' : 'No calm waking time recorded yet.');
-  const stressBody = (d) => (d.stress ? chart({ name: 'Stress through the day', type: 'line', color: COL.strain, lo: 0, hi: 3, pts: d.stress.curve.map((v, i) => ({ v, label: clock(S.dayStart(d.day) + i * 5 * MIN), tip: n1(v) + ' ' + stressWord(v).toLowerCase() })), ticks: [0, 6, 12, 18].map((h) => [h * 12, clock(S.dayStart(d.day) + h * 60 * MIN)]) }) : '<div class="sub" style="margin:0">' + stressWhy(d) + '</div>');
+  const stressChart = (c, t, ticks) => chart({ name: 'Stress', type: 'line', color: COL.sleep, lo: 0, hi: 3, grid: [0, 1, 2, 3], levels: [[0, COL.sleep], [0.3, COL.sleep], [0.5, COL.teal], [0.62, COL.teal], [0.75, COL.warn], [1, '#ff6a2b']], pts: c.map((v, i) => ({ v, label: clock(t(i)), tip: n1(v) + ' ' + stressWord(v).toLowerCase() })), ticks });
+  const stressBody = (d) => (d.stress ? stressChart(d.stress.curve, (i) => S.dayStart(d.day) + i * 5 * MIN, hours(d)) : '<p class="sub">' + stressWhy(d) + '</p>');
   // the wake time you set, else your usual one from the last week
   function wakeGoal() {
-    if (!sample && profile.wakeGoal) return profile.wakeGoal;
+    if (profileNow().wakeGoal) return profileNow().wakeGoal;
     const w = last(7).filter((d) => d.sleep).map((d) => (d.sleep.wake - S.dayStart(d.day)) / MIN);
     if (w.length < 4) return null;
     const m = Math.round(S.median(w) / 5) * 5; return pad(Math.floor(m / 60)) + ':' + pad(m % 60);
@@ -331,23 +498,53 @@
   function running1() {
     const a = sample ? null : read(RUN, null); if (!a) return '';
     const live = !$('liveBox').classList.contains('hidden');
-    return card(esc(a.type), '<div class="big"><div class="n" style="margin:0" id="actClock">' + elapsed(a) + '</div><div class="l"><span class="liveHr">' + esc($('hr').textContent) + '</span> bpm</div></div>' + (live ? '' : '<p class="note">The band isn\'t connected, so heart rate isn\'t being recorded.</p>') + '<div class="row"><button class="primary" id="stopAct">Finish</button><button class="ghost" id="dropAct">Discard</button></div>');
+    return card(esc(a.type), '<div class="two"><div><div class="lab">Time</div><div class="num" id="actClock">' + elapsed(a) + '</div></div><div style="text-align:right"><div class="lab">Heart rate</div><div class="num liveHr">' + esc($('hr').textContent) + '</div></div></div>' + (live ? '' : '<p class="note">The band isn\'t connected, so heart rate isn\'t being recorded.</p>') + '<div class="row" style="margin-top:14px"><button class="primary" id="stopAct">Finish</button><button class="ghost" id="dropAct">Discard</button></div>');
   }
   function saveActs(key, list) { answer(key, '_acts', list.length ? list : undefined); return redoFrom(key); }
-  let actOpen = null;
-  const range = (v, f) => (v && v.lo != null ? 'Usual ' + f(v.lo) + ' to ' + f(v.hi) : '');
-  const METRIC = { recovery: { type: 'bar', lo: 0, hi: 100, fmt: (v) => n0(v) + '%' }, strain: { type: 'bar', lo: 0, hi: 21, color: COL.strain, fmt: n1 }, stress: { type: 'bar', lo: 0, hi: 3, color: COL.strain, fmt: n1 }, asleep: { type: 'bar', lo: 0, hi: 10, color: COL.sleep, fmt: (v) => hm(v * 60) },
-    hrv: { type: 'line', color: COL.strain, fmt: (v) => n0(v) + ' ms' }, rhr: { type: 'line', color: COL.strain, fmt: (v) => n0(v) + ' bpm' }, resp: { type: 'line', color: COL.strain, lo: 8, hi: 24, fmt: n1 }, temp: { type: 'line', color: COL.strain, lo: 30, hi: 38, fmt: (v) => n1(v) + ' °C' } };
-  const pick = (d, k) => (k === 'recovery' || k === 'strain' ? d[k] : k === 'stress' ? d.stress && d.stress.avg : !d.sleep || d.sleep[k] == null ? null : k === 'asleep' ? d.sleep.asleep / 60 : d.sleep[k]);
-  const last = (n) => Array.from({ length: n }, (_, i) => dayOf(S.addDays(today, i - n + 1)));
-  function trend(k, n) {
-    const m = METRIC[k], ds = last(n);
-    return chart(Object.assign({ name: k + ' over ' + n + ' days', empty: 'Nothing here yet.' }, m, {
-      pts: ds.map((d) => ({ v: pick(d, k), label: dateOf(d.day, { day: 'numeric', month: 'short' }), tip: pick(d, k) == null ? '' : m.fmt(pick(d, k)) + (k === 'recovery' ? ' · ' + WORD[d.band] : ''), color: k === 'recovery' ? COL[d.band] : null })),
-      ticks: [0, Math.floor((n - 1) / 2), n - 1].map((i) => [i, dateOf(ds[i].day, { day: 'numeric', month: 'short' })]) }));
+  let actOpen = null, metric = 'hrv';
+  const last = (n, end) => Array.from({ length: n }, (_, i) => dayOf(S.addDays(end || today, i - n + 1)));
+  function trend(k, n, end, usual) {
+    const m = MET[k], ds = last(n, end), short = (d) => dateOf(d, { day: 'numeric', month: 'short' }), color = (d) => (k === 'recovery' ? COL[d.band] : null);
+    let pts = ds.map((d) => ({ v: m.get(d), label: short(d.day), tip: val(k, d), color: color(d) })), ticks;
+    if (n > 60) { // weekly averages
+      pts = []; const wk = [];
+      for (let i = n % 7; i < n; i += 7) { const g = ds.slice(i, i + 7), v = g.map(m.get).filter((x) => x != null), a = v.length ? S.mean(v) : null; wk.push(g[0].day); pts.push({ v: a, label: 'Week of ' + short(g[0].day), tip: a == null ? '' : m.fmt(a), color: k === 'recovery' && a != null ? COL[S.band(a)] : null }); }
+      ticks = [0, Math.floor(wk.length / 2), wk.length - 1].map((i) => [i, short(wk[i])]);
+    } else ticks = n === 7 ? ds.map((d, i) => [i, dateOf(d.day, { weekday: 'short' })]) : [0, Math.floor((n - 1) / 2), n - 1].map((i) => [i, short(ds[i].day)]);
+    const top = Math.max(0, ...pts.map((p) => p.v || 0)), o = { name: m.name + ' over ' + n + ' days', empty: 'Nothing here yet.', type: m.type, color: m.color, lo: m.lo, hi: m.hi, grid: m.grid, pts, ticks, usual, h: 150 };
+    if (m.hi != null && top > m.hi) { o.hi = top * 1.1; o.grid = null; }
+    if (m.pad) { const v = pts.map((p) => p.v).filter((x) => x != null); if (v.length) { o.lo = Math.floor(Math.min(...v) - m.pad); o.hi = Math.ceil(Math.max(...v) + m.pad); } }
+    if (n === 7) o.values = m.short || m.fmt;
+    return chart(o);
   }
-  const DEFAULTS = [['alcohol', 'Alcohol'], ['caffeine', 'Caffeine after 2 pm'], ['lateMeal', 'Late meal'], ['screen', 'Screen in bed'], ['stress', 'Stressful day'], ['sick', 'Feeling ill'], ['stretch', 'Stretching or breathing exercises'], ['travel', 'Travel']];
-  const items = () => DEFAULTS.concat(sample ? [] : read(ITEMS, []));
+  const CATALOG = [
+    ['Lifestyle', [['alcohol', 'Alcohol'], ['screen', 'Screen in bed'], ['stress', 'Stressful day'], ['travel', 'Travel'], ['workLate', 'Worked late'], ['daylight', 'Morning daylight'], ['social', 'Time with friends or family'], ['nicotine', 'Nicotine']]],
+    ['Food and drink', [['caffeine', 'Caffeine after 2 pm'], ['lateMeal', 'Late meal'], ['water', 'Drank enough water'], ['protein', 'Enough protein'], ['veg', 'Fruit and vegetables'], ['sugar', 'Added sugar'], ['fasting', 'Fasting']]],
+    ['Recovery', [['stretch', 'Stretching or breathing exercises'], ['meditate', 'Meditation'], ['massage', 'Massage'], ['cold', 'Cold shower or bath'], ['sauna', 'Sauna'], ['nap', 'Nap']]],
+    ['Sleep', [['read', 'Read in bed'], ['ownBed', 'Slept in own bed'], ['shared', 'Shared bed'], ['mask', 'Eye mask'], ['earplugs', 'Ear plugs'], ['magnesium', 'Magnesium'], ['melatonin', 'Melatonin']]],
+    ['Health', [['sick', 'Feeling ill'], ['pain', 'Pain or injury'], ['medicine', 'Medicine'], ['sore', 'Sore muscles']]],
+  ];
+  const picked = () => read(PICKED, ['alcohol', 'caffeine', 'lateMeal', 'screen', 'stress', 'sick', 'stretch', 'travel']);
+  const items = () => { const all = CATALOG.reduce((a, g) => a.concat(g[1]), []), want = sample ? ['alcohol', 'caffeine', 'lateMeal', 'stress', 'water', 'read'] : picked(); return all.filter((q) => want.includes(q[0])).concat(sample ? [] : read(ITEMS, [])); };
+
+  // The green cloud on Healthspan: dots drifting between two wobbling circles.
+  function orbs() {
+    document.querySelectorAll('.orbC').forEach((c) => {
+      const g = c.getContext('2d'), R = c.width / 2, dots = []; let q = 7; const rnd = () => (q = (q * 16807) % 2147483647) / 2147483647; for (let i = 0; i < c.width * 1.1; i++) { const k = rnd(); dots.push([rnd() * 2 * Math.PI, 1 - 0.5 * k * k, 0.3 + 1.9 * Math.pow(rnd(), 3), rnd()]); }
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const edge = (a, t) => 0.88 + 0.035 * Math.sin(2 * a + t) + 0.03 * Math.sin(3 * a - t * 0.7);
+      const draw = (now) => {
+        if (!c.isConnected) return;
+        const t = now / 2600; g.clearRect(0, 0, 2 * R, 2 * R);
+        const fill = g.createRadialGradient(R, R, R * 0.45, R, R, R * 0.92); fill.addColorStop(0, 'rgba(0,241,159,0)'); fill.addColorStop(1, 'rgba(0,200,130,.42)');
+        g.beginPath(); for (let i = 0; i <= 90; i++) { const a = (i / 90) * 2 * Math.PI, r = R * edge(a, t); g[i ? 'lineTo' : 'moveTo'](R + r * Math.cos(a), R + r * Math.sin(a)); }
+        g.fillStyle = fill; g.fill(); g.strokeStyle = 'rgba(0,241,159,.75)'; g.lineWidth = R / 110; g.stroke();
+        dots.forEach((d) => { const a = d[0] + t * 0.05, r = R * edge(a, t) * d[1]; g.globalAlpha = 0.35 + 0.6 * Math.abs(Math.sin(t * 0.8 + d[3] * 6)); g.fillStyle = '#3dfab6'; g.beginPath(); g.arc(R + r * Math.cos(a), R + r * Math.sin(a), (d[2] * R) / 140, 0, 7); g.fill(); if (d[2] > 1.1) { g.globalAlpha *= 0.25; g.beginPath(); g.arc(R + r * Math.cos(a), R + r * Math.sin(a), (d[2] * R) / 60, 0, 7); g.fill(); } }); g.globalAlpha = 1;
+        if (!still) requestAnimationFrame(draw);
+      };
+      draw(performance.now());
+    });
+  }
 
   // ---------- journal saving ----------
   function answer(key, id, value) {
@@ -357,7 +554,7 @@
     if (!write(JOURNAL, journal)) alertBar('Phone storage is full, so this wasn\'t saved.');
     clearTimeout(answer.t); answer.t = setTimeout(syncJournal, 3000);
   }
-  function alertBar(t) { const m = $('msg'); m.className = 'msg show warn'; m.textContent = t; }
+  function alertBar(t) { const m = $('msg'); m.className = 'msg show warn now'; m.textContent = t; }
   async function syncJournal() {
     let key = ''; try { key = localStorage.getItem('strap.cloud.key') || ''; } catch (e) {}
     if (!key || sample || location.protocol !== 'https:') return;
@@ -389,34 +586,58 @@
   }
 
   // ---------- navigation ----------
-  const HOME = { recovery: 'today', sleep: 'today', strain: 'today', planner: 'today', activity: 'today', stress: 'health', breathe: 'health', log: 'plus', journal: 'more', you: 'more', band: 'more' };
-  let bStart = 0;
-  function show(name) {
-    if (name === 'breathe') bStart = Date.now();
-    tab = name;
-    $('tab-band').classList.toggle('hidden', name !== 'band');
-    $('screen').classList.toggle('hidden', name === 'band');
-    document.querySelectorAll('#nav button').forEach((b) => (b.dataset.tab === (HOME[name] || name) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
-    render(); window.scrollTo(0, 0);
+  const HOME = { health: 'health', monitor: 'health', healthspan: 'health', stress: 'health', breathe: 'health', trends: 'trends', plus: 'plus', log: 'plus', more: 'more', journal: 'more', insights: 'more', you: 'more', band: 'more' };
+  const ROOTS = ['today', 'health', 'trends', 'more', 'plus'], stack = [];
+  const breathe = { start: 0, kind: 'calm' };
+  function show(name, back) {
+    if (!back) { if (ROOTS.includes(name)) stack.length = 0; else if (tab !== name) stack.push([tab, metric]); }
+    if (name === 'breathe') breathe.start = Date.now();
+    tab = name; document.body.classList.toggle('dark', name === 'healthspan'); document.body.classList.toggle('quiet', !!sample || (name !== 'today' && name !== 'band')); // band messages belong on Home and Band
+    $('tab-band').classList.toggle('hidden', name !== 'band'); $('screen').classList.toggle('hidden', name === 'band'); $('home').classList.toggle('hidden', name !== 'today');
+    document.querySelectorAll('#nav button').forEach((b) => (b.dataset.tab === (HOME[name] || 'today') ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
+    document.querySelectorAll('.sheet').forEach((x) => x.remove());
+    render(); window.scrollTo(0, 0); sweep();
+    const el = $('screen'); el.className = el.className.replace(/ ?\b(in|swap)\b/g, ''); void el.offsetWidth; el.classList.add(ROOTS.includes(name) || back ? 'swap' : 'in');
+  }
+  function goBack() { const p = stack.pop() || ['today']; if (p[1]) metric = p[1]; show(p[0], true); }
+  function header() {
+    if (tab === 'today') { $('day').innerHTML = dayPill(); const n = S.streak(days, today); $('streak').innerHTML = n > 1 ? '<span class="streak" title="' + n + ' days in a row recorded">' + ic('flame') + n + '</span>' : ''; $('top').innerHTML = ''; return; }
+    $('day').innerHTML = '';
+    const t = TITLE[tab], a = tab === 'activity' && actNow(dayOf(view)), name = t === '@' ? dayName(view) : t === '#' ? (tab === 'metric' ? MET[metric].name : (a && a.type) || 'Activity') : t;
+    $('top').innerHTML = '<div class="top">' + (ROOTS.includes(tab) ? '<span style="width:22px"></span>' : '<button class="back" data-back="1" aria-label="Back">' + ic('back') + '</button>') + '<span class="lab">' + esc(name) + '</span>' + (INFO[tab] ? '<button class="info" data-info="' + tab + '" aria-label="How it works">' + ic('info') + '</button>' : '<span style="width:22px"></span>') + '</div>';
+  }
+  function sheet(k) {
+    const x = INFO[k], el = document.createElement('div'); el.className = 'sheet'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', x[0]);
+    el.innerHTML = '<div><h3 style="margin:0">' + x[0] + '</h3><p>' + x[1] + '</p><p>' + x[2] + '</p><button class="ghost">Close</button></div>';
+    el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('button')) el.remove(); }); document.body.appendChild(el);
   }
   function render() {
+    header();
     if (tab === 'band' || (tab === 'breathe' && $('bPhase'))) return;
     const f = document.activeElement;
     if (f && $('screen').contains(f) && /^(INPUT|SELECT)$/.test(f.tagName)) return; // don't wipe what is being typed
     charts.length = 0;
     const open = !!document.querySelector('#screen details[open]');
-    $('screen').innerHTML = (sample ? '<div class="banner"><b>Sample data.</b> These numbers are invented to show the app.<button class="ghost" id="endSample">Back to my data</button></div>' : '') + screens[tab]();
+    $('screen').innerHTML = (sample ? '<div class="banner"><span><b>Sample data</b>, invented numbers</span><button id="endSample">Back to my data</button></div>' : '') + screens[tab]();
     if (open) { const d = document.querySelector('#screen details'); if (d) d.open = true; }
+    orbs();
   }
-  function setSample(on) { sample = on ? Object.assign(window.StrapSample.month(S.dayKey(Date.now()), 30), { cache: {} }) : null; loading = true; days = []; view = S.dayKey(Date.now()); show('today'); setTimeout(() => refresh(), 30); }
+  function setSample(on) { sample = on ? Object.assign(window.StrapSample.month(S.dayKey(Date.now()), 60), { cache: {} }) : null; loading = true; days = []; view = S.dayKey(Date.now()); show('today'); setTimeout(() => refresh(), 30); }
   document.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'status') return show('band');
-    if (b.dataset.tab) return show(b.dataset.tab);
+    if (b.dataset.back) return goBack();
+    if (b.dataset.info) return sheet(b.dataset.info);
+    if (b.dataset.tab) { if (b.dataset.tab === 'breathe') breathe.kind = 'calm'; return show(b.dataset.tab); }
+    if (b.dataset.go) { view = S.addDays(view, Number(b.dataset.go)); render(); return sweep(); }
     if (!$('screen').contains(b)) return;
-    if (b.dataset.act) { actOpen = b.dataset.act; show('activity'); }
+    if (b.dataset.metric) { if (tab === 'metric') metric = b.dataset.metric; else { const m = metric; metric = b.dataset.metric; show('metric'); stack[stack.length - 1][1] = m; } }
+    else if (b.dataset.act) { actOpen = b.dataset.act; show('activity'); }
+    else if (b.dataset.seen) { const d = dayOf(view), n = [d.strain != null && d.target, d.recovery != null, d.sleepPct != null].filter(Boolean).length; for (let i = 0; i < n; i++) if (!seen.has(d.day + i + n)) { seen.add(d.day + i + n); break; } render(); }
+    else if (b.dataset.dash) { const l = dash(), k = b.dataset.dash; write(DASH, l.includes(k) ? l.filter((x) => x !== k) : l.concat(k)); render(); }
+    else if (b.dataset.pick) { const l = picked(), k = b.dataset.pick; write(PICKED, l.includes(k) ? l.filter((x) => x !== k) : l.concat(k)); render(); }
+    else if (b.dataset.breathe) { breathe.kind = b.dataset.breathe; show('breathe'); }
     else if (b.dataset.start) { write(RUN, { type: b.dataset.start, start: Date.now() }); show('today'); }
-    else if (b.id === 'plus2') show('plus');
     else if (b.id === 'logAct') show('log');
     else if (b.id === 'dropAct') { localStorage.removeItem(RUN); show('today'); }
     else if (b.id === 'stopAct') {
@@ -431,8 +652,7 @@
       const a = dayOf(view).workouts.find((x) => String(x.start) === String(actOpen));
       if (a) saveActs(view, actsOf(view).concat({ id: Date.now(), type: b.dataset.name, start: a.start, end: a.end }));
       show('today');
-    } else if (b.dataset.go) { view = S.addDays(view, Number(b.dataset.go)); render(); }
-    else if (b.dataset.span) { span = Number(b.dataset.span); render(); }
+    } else if (b.dataset.span) { span = b.dataset.span; render(); }
     else if (b.dataset.q) {
       const j = journal[view], v = b.dataset.a === '1', old = j && j.answers[b.dataset.q];
       answer(view, b.dataset.q, old === v ? undefined : v); render();
@@ -466,8 +686,8 @@
   setInterval(() => {
     const c = $('actClock'), a = c && read(RUN, null); if (a) c.textContent = elapsed(a);
     const p = $('bPhase'); if (!p) return;
-    const t = (Date.now() - bStart) / 1000, left = Math.max(0, 180 - Math.floor(t)); // one breath is 10.9 s
-    p.textContent = left ? (t % 10.9 < 5.45 ? 'Breathe in' : 'Breathe out') : 'Done. Nice work.'; $('bLeft').textContent = Math.floor(left / 60) + ':' + pad(left % 60) + ' left';
+    const al = breathe.kind === 'alert', len = al ? 120 : 180, cyc = al ? 6 : 10.9, up = al ? 4 : 5.45, t = (Date.now() - breathe.start) / 1000, left = Math.max(0, len - Math.floor(t));
+    p.textContent = left ? (t % cyc < up ? 'Breathe in' : 'Breathe out') : 'Done. Nice work'; $('bLeft').textContent = Math.floor(left / 60) + ':' + pad(left % 60) + ' left';
     if (!left) document.querySelector('.breath i').style.animation = 'none';
   }, 250);
 
@@ -484,6 +704,8 @@
   let lastHr = '';
   new MutationObserver(() => { const v = $('hr').textContent; if (!sample && v !== lastHr) { lastHr = v; document.querySelectorAll('.liveHr').forEach((el) => { el.textContent = v; }); } }).observe($('hr'), { childList: true, characterData: true, subtree: true });
   new MutationObserver(() => { if (tab === 'today') render(); }).observe($('liveBox'), { attributes: true, attributeFilter: ['class'] });
+  const bat = () => { const m = /^(\d+)%/.exec($('bat').textContent); $('batTop').textContent = m ? m[1] + '%' : ''; };
+  new MutationObserver(bat).observe($('bat'), { childList: true, characterData: true, subtree: true });
   setInterval(() => {
     const now = S.dayKey(Date.now());
     if (now !== today) { if (view === today) view = now; refresh(); }

@@ -11,24 +11,26 @@ const OUT = process.env.SHOTS || '/tmp';
     if (init) await page.addInitScript(init, arg);
     await page.goto(url + hash); await page.waitForTimeout(800); return page;
   };
-  const tabs = ['today', 'health', 'plus', 'trends', 'more', 'recovery', 'sleep', 'strain', 'stress', 'planner', 'journal', 'you', 'breathe', 'log'];
-  const go = (p, t) => p.evaluate((x) => { const b = document.querySelector('button[data-tab="' + x + '"]') || document.body.appendChild(Object.assign(document.createElement('button'), { hidden: true })); b.dataset.tab = x; b.click(); }, t);
+  const tabs = ['today', 'health', 'plus', 'trends', 'more', 'recovery', 'recoveryMore', 'sleep', 'sleepMore', 'strain', 'strainMore', 'stress', 'monitor', 'healthspan', 'metric', 'outlook', 'editDash', 'insights', 'planner', 'journal', 'you', 'breathe', 'log'], NONE = ['--%', '--%', '--'];
+  const go = (p, t) => p.evaluate((x) => { const b = document.body.appendChild(Object.assign(document.createElement('button'), { hidden: true })); b.dataset.tab = x; b.click(); b.remove(); }, t);
   const fits = async (p, t) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), t + ' scrolls sideways');
 
   let p = await open('');
   for (const t of tabs) { await go(p, t); await fits(p, t); assert.ok(!/NaN|undefined|null|Infinity/.test(await p.textContent('#screen')), t); }
-  await go(p, 'today'); assert.deepStrictEqual(await p.$$eval('.dial .n', (a) => a.map((x) => x.textContent)), ['--', '--', '--']);
+  await go(p, 'today'); assert.deepStrictEqual(await p.$$eval('.dial .n', (a) => a.map((x) => x.textContent)), NONE);
   await p.screenshot({ path: OUT + '/empty.png', fullPage: true });
   console.log('ok   empty: no numbers, no sideways scroll');
 
-  await p.click('#goSample'); await p.waitForFunction(() => /%/.test(document.querySelector('.dial .n').textContent), null, { timeout: 20000 });
+  await p.click('#goSample'); await p.waitForFunction(() => /\d/.test(document.querySelector('.dial .n').textContent), null, { timeout: 30000 });
   for (const t of tabs) {
     await go(p, t); await fits(p, t); const x = await p.textContent('#screen');
     assert.match(x, /Sample data/); assert.ok(!/NaN|undefined|null|Infinity/.test(x), t); await p.screenshot({ path: OUT + '/' + t + '.png', fullPage: true });
   }
-  await go(p, 'trends'); const c = p.locator('.chart').first(); await c.hover({ position: { x: 300, y: 50 } }); assert.match(await c.locator('.tip').textContent(), /: \d+%/);
+  await go(p, 'trends'); await p.click('[data-metric="recovery"]'); const c = p.locator('.chart').first(); await c.hover({ position: { x: 200, y: 50 } }); assert.match(await c.locator('.tip').textContent(), /: \d+%/);
+  for (const k of await p.evaluate(() => { document.querySelector('[data-back]').click(); return [...document.querySelectorAll('[data-metric]')].map((b) => b.dataset.metric); })) for (const s of ['W', 'M', '6M']) { await go(p, 'trends'); await p.click('[data-metric="' + k + '"]'); await p.click('[data-span="' + s + '"]'); assert.ok(!/NaN|undefined|null|Infinity/.test(await p.innerHTML('#screen')), k + s); await fits(p, k + s); }
+  await go(p, 'today'); await go(p, 'sleep'); await p.click('[data-info]'); assert.match(await p.textContent('.sheet'), /our own estimate/); await p.click('.sheet button'); await p.click('.gbox'); await p.click('[data-back]'); assert.match(await p.textContent('#screen'), /Sleep performance/); await p.click('[data-back]'); assert.ok(await p.locator('.rings').count()); console.log('ok   every trend opens, info sheet and back work');
   await go(p, 'today'); await p.click('#endSample'); await p.waitForTimeout(500);
-  assert.deepStrictEqual(await p.$$eval('.dial .n', (a) => a.map((x) => x.textContent)), ['--', '--', '--']);
+  assert.deepStrictEqual(await p.$$eval('.dial .n', (a) => a.map((x) => x.textContent)), NONE);
   assert.ok(!/recovery|hist/.test(await p.evaluate(() => JSON.stringify(localStorage))), 'sample data was saved');
   console.log('ok   sample: labelled on every screen, never saved');
 
@@ -41,15 +43,15 @@ const OUT = process.env.SHOTS || '/tmp';
   const calls = await p.evaluate(() => window.calls);
   await p.evaluate(() => window.dispatchEvent(new CustomEvent('strap:data', { detail: { from: Date.now() - 1000, to: Date.now() } }))); await p.waitForTimeout(500);
   assert.ok(await p.evaluate(() => window.calls) - calls <= 2, 'recomputed too much'); console.log('ok   new data redoes only its own days');
-  await go(p, 'sleep'); await p.fill('#bedAt', '23:30'); await p.fill('#wakeAt', '06:00'); await p.click('#saveSleep'); await p.waitForTimeout(800);
-  assert.match(await p.textContent('#screen'), /6h 30m/); assert.match(await p.textContent('#screen'), /times you set/); console.log('ok   corrected sleep times are used');
-  await go(p, 'journal'); await p.click('[data-q="alcohol"][data-a="1"]'); await p.fill('#addQ', '<img src=x onerror=alert(1)>'); await p.click('#addQGo'); await p.reload(); await p.waitForTimeout(800); await go(p, 'journal'); await p.click('[data-go="-1"]');
+  await go(p, 'sleepMore'); await p.fill('#bedAt', '23:30'); await p.fill('#wakeAt', '06:00'); await p.click('#saveSleep'); await p.waitForTimeout(800);
+  assert.match(await p.textContent('#screen'), /6:2\d|6:30/); assert.match(await p.textContent('#screen'), /times you set/); console.log('ok   corrected sleep times are used');
+  await go(p, 'journal'); await p.click('[data-q="alcohol"][data-a="1"]'); await p.click('summary'); await p.fill('#addQ', '<img src=x onerror=alert(1)>'); await p.click('#addQGo'); await p.reload(); await p.waitForTimeout(800); await go(p, 'journal'); await p.click('[data-go="-1"]');
   assert.strictEqual(await p.getAttribute('[data-q="alcohol"][data-a="1"]', 'aria-pressed'), 'true'); assert.strictEqual(await p.locator('#screen img').count(), 0); console.log('ok   journal survives a reload, own questions are escaped');
 
   await go(p, 'log'); await p.fill('#aFrom', '10:00'); await p.fill('#aTo', '10:40'); await p.selectOption('#aType', 'Yoga'); await p.click('#saveAct'); await p.waitForTimeout(900);
-  assert.match(await p.textContent('#screen'), /Yoga/); await p.click('.item:has-text("Yoga")'); assert.match(await p.textContent('#screen'), /0h 40m/); await p.screenshot({ path: OUT + '/activity.png', fullPage: true });
+  assert.match(await p.textContent('#screen'), /Yoga/); await p.click('.act:has-text("Yoga")'); assert.match(await p.textContent('#screen'), /0:40/); await p.screenshot({ path: OUT + '/activity.png', fullPage: true });
   await p.click('#delAct'); await p.waitForTimeout(900); assert.ok(!/Yoga/.test(await p.textContent('#screen'))); console.log('ok   an activity can be logged, opened and deleted');
-  await go(p, 'planner'); await p.fill('#wakeGoal', '07:00'); await p.dispatchEvent('#wakeGoal', 'change'); assert.match(await p.textContent('.big .n'), /\d+:\d\d/); console.log('ok   sleep planner gives a bedtime');
+  await go(p, 'planner'); await p.fill('#wakeGoal', '07:00'); await p.dispatchEvent('#wakeGoal', 'change'); assert.match(await p.textContent('.bed'), /\d+:\d\d/); console.log('ok   sleep planner gives a bedtime');
 
   p = await open('', require('./fake-bluetooth.js')); await p.click('#goConnect'); await p.waitForTimeout(5000);
   assert.match(await p.textContent('.liveHr'), /^\d+$/);

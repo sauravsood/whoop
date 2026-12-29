@@ -56,8 +56,8 @@ t('band sleep state wins, and motion, temperature and steps are used', () => {
   const ds = S.dayStart(K), sleep = [], temp = [], steps = [], motion = [];
   for (let x = ds - 3 * H; x < ds + 9 * H; x += 1000) { const a = x >= ds && x < ds + 7 * H; sleep.push([x, a ? 2 : 0]); temp.push([x, 34]); motion.push([x, a ? 0.01 : 0.3]); }
   for (let i = 0; i < 100; i++) steps.push([ds + 10 * H + i * 1000, (65500 + i * 2) % 65536]);
-  const d = S.analyzeDay(K, Object.assign({ sleep, temp, steps, motion }, full), P);
-  assert.strictEqual(d.sleep.how, 'band'); near(d.sleep.asleep, 420, 2); assert.strictEqual(d.sleep.temp, 34); assert.strictEqual(d.steps, 198);
+  const d = S.analyzeDay(K, Object.assign({}, full, { sleep, temp, steps, motion }), P);
+  assert.strictEqual(d.sleep.how, 'band'); near(d.sleep.asleep, 420, 6); assert.strictEqual(d.sleep.temp, 34); assert.strictEqual(d.steps, 198);
 });
 t('recovery: hidden for 4 nights, centred on 50, full spread, right direction', () => {
   assert.strictEqual(S.normCdf(0).toFixed(4), '0.5000'); near(S.normCdf(1), 0.8413, 1e-4);
@@ -89,7 +89,33 @@ t('a month of sample data scores end to end', () => {
   const days = S.finalize(Object.keys(m.days).map((k) => S.analyzeDay(k, m.days[k](), P)), P);
   assert.strictEqual(days[3].recovery, undefined); assert.ok(days[4].recovery != null);
   const rec = days.slice(5).map((d) => d.recovery); assert.ok(Math.max(...rec) - Math.min(...rec) > 40, rec.join());
-  assert.ok(S.impact(days, m.journal, 'alcohol').diff < -10); const last = days[29]; assert.ok(last.stress && last.stress.avg > 0.8 && last.stress.avg < 2.2, 'stress ' + JSON.stringify(last.stress && last.stress.avg)); const at3 = last.stress.curve[36]; assert.strictEqual(at3, null, 'asleep at 3 am'); assert.ok(S.week(days, K).now.recovery.n === 7); assert.strictEqual(S.streak(days, K), 31);
+  assert.ok(S.impact(days, m.journal, 'alcohol').diff < -10); const last = days[29]; assert.ok(last.stress && last.stress.avg > 0.8 && last.stress.avg < 2.2, 'stress ' + JSON.stringify(last.stress && last.stress.avg)); assert.ok(last.stress.curve[36] < 0.5, 'calm at 3 am'); assert.ok(last.stress.day < last.stress.avg); assert.strictEqual(last.sleepStress.pct, 0); assert.ok(S.week(days, K).now.recovery.n === 7); assert.strictEqual(S.streak(days, K), 31);
+  assert.ok(last.sleep.min.d > 20 && last.sleep.min.r > 20 && last.sleepPct > 60, JSON.stringify(last.sleep.min)); const h = S.bodyAge(days, K, 40); assert.ok(h.age > 25 && h.age < 45 && h.pace === null); assert.strictEqual(S.bodyAge(days.slice(-10), K, 40).age, null);
   console.log('    31 days in ' + (Date.now() - t0) + ' ms; recovery ' + rec.join(' '));
+});
+t('heart rate zones start at 40, 60, 70, 80 and 90% of reserve', () => {
+  const z = (x) => S.strainOf({ [50 + x]: 60 }, 50, 150, 'm').zones.findIndex((m) => m > 0);
+  assert.deepStrictEqual([39, 40, 59, 60, 69, 70, 79, 80, 89, 90, 100].map(z), [-1, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4]);
+});
+t('sleep performance: four parts, published thresholds', () => {
+  assert.strictEqual(S.sleepScore({ hours: 100, consistency: 100, efficiency: 100, stress: 0 }), 100); assert.strictEqual(S.sleepScore({ hours: null }), null); assert.strictEqual(S.sleepScore({ hours: 80 }), 80);
+  near(S.sleepScore({ hours: 74, consistency: 45, efficiency: 98, stress: 0 }), 75, 1); // the day shown in WHOOP's own screenshot
+  assert.deepStrictEqual([['hours', 69], ['hours', 70], ['hours', 85], ['consistency', 80], ['efficiency', 89], ['efficiency', 90], ['stress', 0], ['stress', 3], ['stress', 6]].map((x) => S.levelOf(...x)), [0, 1, 2, 2, 1, 2, 2, 1, 0]);
+});
+t('sleep consistency: same times 100, opposite times 0, three nights needed', () => {
+  const a = [-60, 400], b = [420, 880]; assert.strictEqual(S.consistencyOf([a, a, a, a]), 100); assert.strictEqual(S.consistencyOf([a, b, a, b]), 0); assert.strictEqual(S.consistencyOf([null, null, a, a]), null);
+  near(S.consistencyOf([[-60, 400], [0, 460], [-60, 400], [0, 460]]), 83, 1);
+});
+t('strain target passes 10 at 34%, 14 at 67% and 17 at 100%', () => { assert.deepStrictEqual([34, 67, 100].map((r) => S.targetOf(r).mid), [10, 14, 17]); });
+t('far-off breathing or skin temperature lowers recovery and never raises it', () => {
+  const b = { hrv: { mean: 4, sd: 0.15 }, rhr: { mean: 55, sd: 2 }, resp: { mean: 14, sd: 0.5 } }, go = (x) => S.recoveryOf({ lnrmssd: 4, rhr: 55, resp: x }, b, null).score;
+  assert.strictEqual(go(14), 50); assert.strictEqual(go(14.5), 50); assert.ok(go(16) < 40); assert.ok(go(12) < 40);
+});
+t('sleep stages: too short gives none, and the labels cover the whole night', () => {
+  assert.strictEqual(S.stagesOf([50, 51]), null); const s = one.sleep; assert.strictEqual(s.stages.length, Math.floor((s.wake - s.bed) / 30000)); near(s.min.w + s.min.l + s.min.d + s.min.r, s.stages.length / 2, 0.01); assert.ok(/^[wldr]+$/.test(s.stages));
+});
+t('body age: better habits read younger, each part has a cap', () => {
+  const d = (o) => ({ hrMin: 900, zones: [o.z, 0, 0, 0, 0], consistency: o.c, sleep: { asleep: o.h * 60, rhr: o.r }, workouts: [] }), y = (o) => S.healthYears(Array(30).fill(d(o))).years;
+  assert.ok(y({ z: 40, c: 88, h: 7.5, r: 52 }) < -2); assert.ok(y({ z: 0, c: 60, h: 5, r: 80 }) > 4); near(y({ z: 75 / 7, c: 81, h: 7.5, r: 65 }), 0, 0.05);
 });
 console.log(n + ' passed');

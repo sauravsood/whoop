@@ -5,7 +5,9 @@ html = html.replace('/*CORE*/', () => read('core.js')).replace('/*STORE*/', () =
 for (const [slot, file] of [['APPCSS', 'app.css'], ['SCORES', 'scores.js'], ['SAMPLE', 'sample.js'], ['APP', 'app.js']]) {
   html = html.replace('/*' + slot + '*/', () => read(file));
 }
-
+for (const [slot, file] of [['F500', 'text-500'], ['F600', 'text-600'], ['F700', 'text-700'], ['FNUM', 'num-700']]) {
+  html = html.replace('/*' + slot + '*/', () => 'data:font/woff2;base64,' + fs.readFileSync(__dirname + '/src/fonts/' + file + '.woff2').toString('base64'));
+}
 fs.writeFileSync(__dirname + '/index.html', html);
 console.log('index.html', html.length, 'bytes');
 

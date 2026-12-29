@@ -46,3 +46,7 @@ The band records one summary per second by itself, whether or not a phone is nea
 - `StrapData.range(from, to)` merges stored records with live sessions for the screens. The `strap:data` event says which span was added.
 - If the band accepts the request but sends nothing, the app says so. Firmware 50.43 is reported to do that without a WHOOP membership.
 - Tests: `node test/test.js`, `node --no-warnings test/api.test.mjs`, `node test/ui-link.js`, `node test/ui-cloud.js`, `node test/ui-version.js`, `node test/ui.js`.
+
+## Fonts and data
+
+Text is set in Metropolis (Unlicense). Numbers use a renamed subset of D-DIN (SIL Open Font License, `src/fonts/OFL.txt`). The sleep stage model was trained on sleep-accel from PhysioNet (Walch et al. 2019, Open Data Commons Attribution License).
