@@ -181,6 +181,13 @@ async function t(name, fn) {
     assert.strictEqual(h.result, 'complete'); nothingLost(flash, s); assert.strictEqual(h.refusals, 1);
     tr.disconnect();
   }));
+  run(() => t('history: no OK while anything received is still unsaved', async () => {
+    const flash = {}, s = saver();
+    const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 60, flash, mtu: 185 });
+    const h = await band.syncHistory({ ...quick, save: async (r) => { tr.sendBatteryEvent(10 + Math.random() * 80); await C.sleep(40); return s.save(r); } });
+    assert.strictEqual(h.result, 'unsaved'); assert.strictEqual(flash.erased.length, 0);
+    tr.disconnect();
+  }));
   run(() => t('history: an answer that never goes out ends the sync', async () => {
     const flash = {}, s = saver();
     const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 60, flash, mtu: 185 });

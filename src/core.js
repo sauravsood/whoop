@@ -559,6 +559,7 @@
           this.log('A batch of ' + m.count + ' arrived with nothing to store. Not acknowledged. Marker: ' + (m.raw || ''));
           return finish('unsaved');
         }
+        if (run.recs.size) { this.log('Packets kept arriving while saving. Not acknowledged.'); return finish('unsaved'); }
         run.offer = new Set(); run.main = new Set(); run.before = null; run.streak = 0; run.progress = Date.now();
         run.lastToken = key; run.lastAckAt = Date.now();
         if (await answer([1].concat(m.token))) out.batches++;
