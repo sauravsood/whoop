@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Strap</title>
+<style>
+  :root { --bg:#0b0d10; --card:#151920; --line:#232a35; --txt:#e9eef5; --dim:#8b96a6; --acc:#38d39f; --warn:#f2b84b; --bad:#ff6b6b; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--txt); font:16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:calc(env(safe-area-inset-top) + 14px) 14px 40px; }
+  header { display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
+  h1 { font-size:20px; margin:0; letter-spacing:.3px; }
+  .pill { font-size:13px; padding:4px 10px; border-radius:99px; background:var(--card); color:var(--dim); border:1px solid var(--line); }
+  .pill.on { color:var(--acc); border-color:#1f5f48; }
+  .pill.err { color:var(--bad); border-color:#6b2a2a; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; margin-bottom:12px; }
+  .hero { text-align:center; padding:22px 14px 16px; }
+  .bpm { font-size:84px; font-weight:700; line-height:1; font-variant-numeric:tabular-nums; }
+  .bpm small { font-size:20px; color:var(--dim); font-weight:500; margin-left:4px; }
+  .heart { color:var(--bad); display:inline-block; transition:transform .12s; }
+  .heart.beat { transform:scale(1.25); }
+  .sub { color:var(--dim); font-size:14px; margin-top:6px; min-height:20px; }
+  .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:16px; }
+  .stat { background:#10141a; border-radius:12px; padding:10px 6px; }
+  .stat b { display:block; font-size:22px; font-variant-numeric:tabular-nums; }
+  .stat span { font-size:12px; color:var(--dim); }
+  canvas { width:100%; height:120px; display:block; }
+  button { font:inherit; border:0; border-radius:12px; padding:14px 16px; width:100%; font-weight:600; cursor:pointer; }
+  .primary { background:var(--acc); color:#04140e; font-size:18px; }
+  .ghost { background:#1c222c; color:var(--txt); }
+  .row { display:flex; gap:8px; margin-top:8px; }
+  .row > * { flex:1; }
+  .msg { border-radius:12px; padding:12px; font-size:14px; margin-bottom:12px; display:none; white-space:pre-line; }
+  .msg.show { display:block; }
+  .msg.warn { background:#2a2312; color:#f5d79b; border:1px solid #5c4a1c; }
+  .msg.bad { background:#2a1414; color:#ffc2c2; border:1px solid #5c2323; }
+  .msg.good { background:#10261e; color:#a9f0d4; border:1px solid #1f5f48; }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; font-size:14px; }
+  .kv dt { color:var(--dim); } .kv dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; }
+  h2 { font-size:15px; margin:0 0 10px; color:var(--dim); font-weight:600; text-transform:uppercase; letter-spacing:.6px; }
+  .sess { display:flex; justify-content:space-between; padding:10px 0; border-top:1px solid var(--line); font-size:14px; }
+  .sess:first-of-type { border-top:0; }
+  .sess .d { color:var(--dim); font-size:12px; }
+  details { font-size:12px; color:var(--dim); }
+  pre { white-space:pre-wrap; word-break:break-all; max-height:260px; overflow:auto; background:#0e1116; padding:8px; border-radius:8px; }
+  a { color:var(--acc); }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Strap</h1>
+    <span id="status" class="pill">Not connected</span>
+  </header>
+
+  <div id="msg" class="msg"></div>
+
+  <section class="card hero">
+    <div class="bpm"><span class="heart" id="heart">♥</span> <span id="hr">--</span><small>bpm</small></div>
+    <div class="sub" id="wear"></div>
+    <div class="grid">
+      <div class="stat"><b id="hrv">--</b><span>HRV ms (RMSSD)</span></div>
+      <div class="stat"><b id="avg">--</b><span>Avg this session</span></div>
+      <div class="stat"><b id="max">--</b><span>Max this session</span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <canvas id="chart" width="1040" height="240"></canvas>
+  </section>
+
+  <div id="connectBox">
+    <button class="primary" id="connect">Connect band</button>
+    <div class="row"><button class="ghost hidden" id="reconnect">Reconnect last band</button></div>
+    <div class="row"><button class="ghost" id="demo">Try demo (no band)</button></div>
+  </div>
+  <div id="liveBox" class="hidden">
+    <div class="row">
+      <button class="ghost" id="newSession">New session</button>
+      <button class="ghost" id="history">Check stored history</button>
+    </div>
+    <div class="row"><button class="ghost" id="disconnect">Disconnect</button></div>
+  </div>
+
+  <section class="card" style="margin-top:12px">
+    <h2>Band</h2>
+    <dl class="kv">
+      <dt>Model</dt><dd id="model">-</dd>
+      <dt>Firmware</dt><dd id="fw">-</dd>
+      <dt>Battery</dt><dd id="bat">-</dd>
+      <dt>Serial</dt><dd id="serial">-</dd>
+      <dt>Stored history</dt><dd id="hist">not checked</dd>
+    </dl>
+  </section>
+
+  <section class="card">
+    <h2>Sessions (saved on this phone)</h2>
+    <div id="sessions"><div class="sub">None yet. A session records while the band is connected.</div></div>
+    <div class="row"><button class="ghost" id="export">Export all (CSV)</button></div>
+  </section>
+
+  <details>
+    <summary>Log (send this if something goes wrong)</summary>
+    <pre id="log"></pre>
+    <div class="row"><button class="ghost" id="copyLog">Copy log</button></div>
+  </details>
+  <p class="sub" style="font-size:12px">Everything stays on this phone. Not affiliated with WHOOP. Protocol knowledge from the open-source OpenStrap project.</p>
+</main>
+
+<script>// core.js: WHOOP band wire format (frames, CRCs, commands, decoders) and the
+// connection logic, with no DOM. Written from scratch; the protocol facts were
+// learned from the OpenStrap project (github.com/OpenStrap/protocol).
+// Exposes `WhoopCore` globally (browser) or via module.exports (Node tests).
+(function (root) {
+  'use strict';
+
+  const GEN5 = {
+    gen: 5, name: 'WHOOP 5.0 / MG', headerLen: 8, sizeOff: 2,
+    svc: 'fd4b0001-cce1-4033-93ce-002d5875f58a',
+    cmdTo: 'fd4b0002-cce1-4033-93ce-002d5875f58a',
+    cmdFrom: 'fd4b0003-cce1-4033-93ce-002d5875f58a',
+    events: 'fd4b0004-cce1-4033-93ce-002d5875f58a',
+    data: 'fd4b0005-cce1-4033-93ce-002d5875f58a',
+  };
+  const GEN4 = {
+    gen: 4, name: 'WHOOP 4.0', headerLen: 4, sizeOff: 1,
+    svc: '61080001-8d6d-82b8-614a-1c8cb0f8dcc6',
+    cmdTo: '61080002-8d6d-82b8-614a-1c8cb0f8dcc6',
+    cmdFrom: '61080003-8d6d-82b8-614a-1c8cb0f8dcc6',
+    events: '61080004-8d6d-82b8-614a-1c8cb0f8dcc6',
+    data: '61080005-8d6d-82b8-614a-1c8cb0f8dcc6',
+  };
+  const HRS = { svc: 0x180d, meas: 0x2a37 };
+
+  const PT = { command: 0x23, response: 0x24, realtime: 0x28, realtimeRaw: 0x2b,
+    history: 0x2f, event: 0x30, meta: 0x31, console: 0x32 };
+  const OP = { toggleHr: 0x03, setClock: 0x0a, getClock: 0x0b, abortHistory: 0x14,
+    sendHistory: 0x16, getBattery: 0x1a, getDataRange: 0x22, helloGen4: 0x23, hello: 0x91 };
+  const META = { start: 1, end: 2, complete: 3 };
+  const EV = { battery: 3, chargingOn: 7, chargingOff: 8, wristOn: 9, wristOff: 10, doubleTap: 14 };
+  const STATUS = ['failed', 'ok', 'pending', 'unsupported'];
+
+  // ---- CRCs ----------------------------------------------------------------
+  const CRC8_T = new Uint8Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 0x80 ? ((c << 1) ^ 0x07) & 0xff : (c << 1) & 0xff;
+    CRC8_T[n] = c;
+  }
+  function crc8(d) { let c = 0; for (const b of d) c = CRC8_T[(c ^ b) & 0xff]; return c; }
+
+  const CRC32_T = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    CRC32_T[n] = c >>> 0;
+  }
+  function crc32(d) {
+    let c = 0xffffffff;
+    for (const b of d) c = CRC32_T[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  function crc16modbus(d) {
+    let c = 0xffff;
+    for (const b of d) {
+      c ^= b & 0xff;
+      for (let i = 0; i < 8; i++) c = c & 1 ? (c >>> 1) ^ 0xa001 : c >>> 1;
+    }
+    return c & 0xffff;
+  }
+
+  // ---- byte helpers --------------------------------------------------------
+  const u16 = (b, o) => b[o] | (b[o + 1] << 8);
+  const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+  const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join(' ');
+  function cstr(b, s, e) {
+    let out = '';
+    for (let i = s; i < e && b[i]; i++) out += String.fromCharCode(b[i]);
+    return out;
+  }
+  const plausibleUnix = (t) => t > 1577836800 && t < 4102444800; // 2020..2100
+
+  // ---- framing -------------------------------------------------------------
+  function header(p, declared) {
+    if (p.gen === 4) {
+      const h = [0xaa, declared & 0xff, (declared >> 8) & 0xff, 0];
+      h[3] = crc8([h[1], h[2]]);
+      return h;
+    }
+    const h = [0xaa, 0x01, declared & 0xff, (declared >> 8) & 0xff, 0x00, 0x01];
+    const c = crc16modbus(h);
+    return h.concat([c & 0xff, (c >> 8) & 0xff]);
+  }
+  // `dir` lets the simulator stamp strap->host frames ([0x01,0x00]).
+  function buildFrame(p, inner, dir) {
+    const padded = inner.slice();
+    while (padded.length % 4) padded.push(0);
+    const declared = padded.length + 4;
+    const h = header(p, declared);
+    if (p.gen === 5 && dir) {
+      h[4] = dir[0]; h[5] = dir[1];
+      const c = crc16modbus(h.slice(0, 6));
+      h[6] = c & 0xff; h[7] = (c >> 8) & 0xff;
+    }
+    const c = crc32(padded);
+    return new Uint8Array(h.concat(padded, [c & 0xff, (c >>> 8) & 0xff, (c >>> 16) & 0xff, c >>> 24]));
+  }
+  function buildCommand(p, seq, op, body) {
+    return buildFrame(p, [PT.command, seq & 0xff, op & 0xff].concat(body || []));
+  }
+  function headerOk(p, b, s) {
+    if (p.gen === 4) return b[s + 3] === crc8([b[s + 1], b[s + 2]]);
+    return u16(b, s + 6) === crc16modbus(b.subarray(s, s + 6));
+  }
+
+  // Joins notification chunks into whole frames; resyncs on garbage.
+  class Reassembler {
+    constructor(p) { this.p = p; this.buf = new Uint8Array(0); this.bad = 0; }
+    feed(chunk) {
+      const p = this.p;
+      const nb = new Uint8Array(this.buf.length + chunk.length);
+      nb.set(this.buf); nb.set(chunk, this.buf.length);
+      let b = nb, s = 0;
+      const out = [];
+      while (b.length - s >= p.headerLen + 4) {
+        if (b[s] !== 0xaa) { s++; continue; }
+        const declared = u16(b, s + p.sizeOff);
+        if (declared < 4 || declared > 4096 || !headerOk(p, b, s)) { s++; this.bad++; continue; }
+        const total = p.headerLen + declared;
+        if (b.length - s < total) break;
+        const inner = b.slice(s + p.headerLen, s + total - 4);
+        if (u32(b, s + total - 4) !== crc32(inner)) { s++; this.bad++; continue; }
+        out.push(inner);
+        s += total;
+      }
+      this.buf = b.slice(s);
+      if (this.buf.length > 16384) this.buf = new Uint8Array(0);
+      return out;
+    }
+  }
+
+  // ---- decoders (input: a frame's inner bytes) ------------------------------
+  function parseResponse(inner) {
+    if (inner[0] !== PT.response || inner.length < 5) return null;
+    return { seq: inner[1], op: inner[2], reqSeq: inner[3], status: inner[4], body: inner.subarray(5) };
+  }
+  function parseHello5(body) {
+    if (body.length < 104) return null;
+    const bat = u32(body, 1);
+    const ts = u32(body, 6);
+    return {
+      revision: body[0],
+      battery: bat <= 1000 ? Math.round(bat) / 10 : null,
+      charging: (body[5] & 1) === 1,
+      clock: plausibleUnix(ts) ? ts : null,
+      serial: cstr(body, 14, 25),
+      optical: u32(body, 87),
+      firmware: body[91] + '.' + body[92] + '.' + body[93] + '.' + u32(body, 94),
+      hrBroadcast: body[101] !== 0,
+      onWrist: body[102] === 1,
+    };
+  }
+  function parseRealtime(inner) {
+    if (inner[0] !== PT.realtime || inner.length < 9) return null;
+    const hr = inner[8];
+    if (hr > 250) return null;
+    const rr = [];
+    const n = inner.length > 9 ? inner[9] : 0;
+    if (n > 0 && n <= 4) {
+      for (let i = 0; i < n; i++) {
+        const o = 10 + 2 * i;
+        if (o + 2 > inner.length) break;
+        const v = u16(inner, o);
+        if (v >= 250 && v <= 2500) rr.push(v);
+      }
+    }
+    let wearing = null;
+    if (inner.length > 18) wearing = inner[1] === 2 ? inner[18] !== 0 : inner[18] === 1;
+    if (hr === 0 && wearing === null) wearing = false;
+    return { ts: u32(inner, 2), hr, rr, wearing };
+  }
+  function parseEvent(inner) {
+    if (inner[0] !== PT.event || inner.length < 4) return null;
+    const id = u16(inner, 2);
+    const ev = { id, ts: inner.length >= 8 ? u32(inner, 4) : null };
+    if (inner.length >= 12) {
+      const end = Math.min(inner.length, 12 + u16(inner, 10));
+      const body = inner.subarray(12, end);
+      if (id === EV.battery && body.length >= 10) {
+        const soc = u32(body, 1) / 10;
+        if (soc >= 0 && soc <= 100) { ev.battery = soc; ev.charging = body[9] !== 0; }
+      }
+    }
+    return ev;
+  }
+  function parseMeta(inner) {
+    if (inner[0] !== PT.meta || inner.length < 3) return null;
+    const m = { sub: inner[2] };
+    if (m.sub === META.end && inner.length >= 13) m.count = u32(inner, 9);
+    if (m.sub === META.end && inner.length >= 21) m.token = Array.from(inner.subarray(13, 21));
+    return m;
+  }
+  // GET_DATA_RANGE reply body (after the status byte).
+  function parseDataRange(body) {
+    if (body.length < 61 || body[0] !== 1) return null;
+    const oldest = u32(body, 33), newest = u32(body, 57);
+    return { used: u32(body, 25), totalPages: u32(body, 21),
+      oldest: plausibleUnix(oldest) ? oldest : null, newest: plausibleUnix(newest) ? newest : null };
+  }
+  // Standard Bluetooth Heart Rate Measurement (0x2A37), for bands that broadcast.
+  function parseHrsMeasurement(b) {
+    const f = b[0];
+    let o = 1;
+    const hr = f & 1 ? u16(b, o) : b[o];
+    o += f & 1 ? 2 : 1;
+    const contact = (f & 0x06) === 0x06 ? true : (f & 0x06) === 0x04 ? false : null;
+    if (f & 0x08) o += 2;
+    const rr = [];
+    if (f & 0x10) for (; o + 1 < b.length; o += 2) {
+      const v = Math.round(u16(b, o) * 1000 / 1024);
+      if (v >= 250 && v <= 2500) rr.push(v);
+    }
+    return { hr, rr, wearing: contact };
+  }
+
+  // ---- HRV -------------------------------------------------------------------
+  // beats: [{t: ms arrival, rr: ms, adj: bool (follows the previous beat)}]
+  function rmssd(beats) {
+    let sum = 0, n = 0;
+    for (let i = 1; i < beats.length; i++) {
+      if (!beats[i].adj) continue;
+      const a = beats[i - 1].rr, b = beats[i].rr;
+      if (Math.abs(b - a) > 0.2 * a) continue; // skip ectopic / missed beats
+      sum += (b - a) * (b - a); n++;
+    }
+    return n >= 8 ? { value: Math.sqrt(sum / n), pairs: n } : { value: null, pairs: n };
+  }
+
+  // ---- connection controller -----------------------------------------------
+  // transport: { profile, write(bytes) -> Promise, subscribe(uuid, cb) -> Promise,
+  //              hrsOnly?: bool, disconnect() }
+  class Band {
+    constructor(transport, hooks) {
+      this.t = transport; this.p = transport.profile; this.h = hooks || {};
+      this.seq = 0; this.waiters = []; this.state = {}; this.lastBeat = 0;
+      this.historyRun = null;
+      this.asm = {};
+    }
+    log(m) { if (this.h.log) this.h.log(m); }
+    emit(k, v) { if (this.h[k]) this.h[k](v); }
+    nextSeq() { this.seq = (this.seq + 1) & 0xff; return this.seq; }
+
+    async start() {
+      const t = this.t;
+      if (t.hrsOnly) {
+        await t.subscribe(HRS.meas, (b) => {
+          const m = parseHrsMeasurement(b);
+          this.onLive(m.hr, m.rr, m.wearing, false);
+        });
+        this.log('Standard heart-rate broadcast connected.');
+        return { mode: 'broadcast' };
+      }
+      const p = this.p;
+      await sleep(p.gen === 5 ? 600 : 0);
+      for (const uuid of [p.cmdFrom, p.events, p.data]) {
+        this.asm[uuid] = new Reassembler(p);
+        await t.subscribe(uuid, (chunk) => {
+          for (const inner of this.asm[uuid].feed(chunk)) this.onFrame(inner);
+        });
+      }
+      await sleep(p.gen === 5 ? 500 : 100);
+      let hello = null;
+      if (p.gen === 5) {
+        const r = await this.command(OP.hello, [0x01], 5000);
+        if (!r) throw new BandError('no-hello', 'The band did not answer.');
+        if (r.status !== 1) throw new BandError('hello-refused', 'The band refused the hello (status ' + (STATUS[r.status] || r.status) + ').');
+        hello = parseHello5(r.body);
+        if (hello) {
+          this.state.hello = hello;
+          this.emit('onHello', hello);
+          this.log('Band ' + hello.serial + ', firmware ' + hello.firmware + ', battery ' + hello.battery + '%');
+          const now = Math.floor(Date.now() / 1000);
+          if (!hello.clock || Math.abs(hello.clock - now) > 120) await this.setClock();
+        }
+      } else {
+        await this.command(OP.helloGen4, [0x00], 3000);
+      }
+      const bat = await this.command(OP.getBattery, [], 3000);
+      if (bat && bat.status === 1 && p.gen === 5 && bat.body.length >= 1 && bat.body[0] <= 100) {
+        this.emit('onBattery', { battery: bat.body[0] });
+      }
+      await this.liveOn();
+      return { mode: 'whoop', hello };
+    }
+    async setClock() {
+      const ms = Date.now();
+      const sec = Math.floor(ms / 1000), sub = Math.floor((ms % 1000) * 32768 / 1000);
+      const body = [sec & 0xff, (sec >>> 8) & 0xff, (sec >>> 16) & 0xff, sec >>> 24, sub & 0xff, (sub >> 8) & 0xff, 0, 0];
+      const r = await this.command(OP.setClock, body, 3000);
+      this.log('Set band clock: ' + (r ? STATUS[r.status] || r.status : 'no reply'));
+    }
+    async liveOn() {
+      const r = await this.command(OP.toggleHr, [0x01], 3000);
+      this.log('Live heart rate on: ' + (r ? STATUS[r.status] || r.status : 'no reply'));
+      return r;
+    }
+    async liveOff() { return this.command(OP.toggleHr, [0x00], 2000); }
+
+    // Write a command and wait for its terminal reply (null on timeout).
+    command(op, body, timeout) {
+      const seq = this.nextSeq();
+      const frame = buildCommand(this.p, seq, op, body);
+      return new Promise((resolve) => {
+        const w = { op, seq, resolve };
+        w.timer = setTimeout(() => { this.drop(w); resolve(null); }, timeout || 3000);
+        this.waiters.push(w);
+        this.t.write(frame).catch((e) => {
+          this.log('Write failed: ' + (e && e.message)); this.drop(w); clearTimeout(w.timer); resolve(null);
+        });
+      });
+    }
+    drop(w) { this.waiters = this.waiters.filter((x) => x !== w); }
+
+    onFrame(inner) {
+      switch (inner[0]) {
+        case PT.response: {
+          const r = parseResponse(inner);
+          if (!r) return;
+          if (r.status === 2) return; // pending: a real reply follows
+          const w = this.waiters.find((x) => x.op === r.op && x.seq === r.reqSeq) ||
+            this.waiters.find((x) => x.op === r.op);
+          if (w) { this.drop(w); clearTimeout(w.timer); w.resolve(r); }
+          return;
+        }
+        case PT.realtime: {
+          const m = parseRealtime(inner);
+          if (m) this.onLive(m.hr, m.rr, m.wearing, true);
+          return;
+        }
+        case PT.event: {
+          const e = parseEvent(inner);
+          if (!e) return;
+          if (e.battery != null) this.emit('onBattery', { battery: e.battery, charging: e.charging });
+          if (e.id === EV.wristOn || e.id === EV.wristOff) this.emit('onWrist', e.id === EV.wristOn);
+          if (e.id === EV.chargingOn || e.id === EV.chargingOff) this.emit('onBattery', { charging: e.id === EV.chargingOn });
+          return;
+        }
+        case PT.history:
+          if (this.historyRun) { this.historyRun.records++; this.historyRun.last = Date.now(); }
+          return;
+        case PT.meta: {
+          const m = parseMeta(inner);
+          if (m && this.historyRun) {
+            this.historyRun.last = Date.now();
+            if (m.sub === META.end) this.historyRun.ended = m;
+            if (m.sub === META.complete) this.historyRun.complete = true;
+          }
+          return;
+        }
+        default:
+      }
+    }
+    onLive(hr, rr, wearing, fromWhoop) {
+      const now = Date.now();
+      // Beats from adjacent seconds can be chained; a gap breaks the chain.
+      const chained = now - this.lastBeat < 1600;
+      const beats = rr.map((v, i) => ({ t: now, rr: v, adj: i > 0 || chained }));
+      if (rr.length) this.lastBeat = now;
+      this.emit('onLive', { t: now, hr, beats, wearing, fromWhoop });
+    }
+
+    // Non-destructive history check: ask what the band holds, ask it to send,
+    // count what arrives, then abort WITHOUT acknowledging, so nothing is
+    // deleted from the band.
+    async checkHistory(waitMs) {
+      const out = { range: null, records: 0, refused: false, status: null };
+      const rr = await this.command(OP.getDataRange, this.p.gen === 5 ? [] : [0x00], 4000);
+      if (rr && rr.status === 1) out.range = parseDataRange(rr.body);
+      this.historyRun = { records: 0, last: Date.now(), ended: null, complete: false };
+      const r = await this.command(OP.sendHistory, this.p.gen === 5 ? [] : [0x00], 4000);
+      out.status = r ? STATUS[r.status] || String(r.status) : 'no reply';
+      if (!r || r.status !== 1) out.refused = true;
+      const deadline = Date.now() + (waitMs || 15000);
+      while (!out.refused && Date.now() < deadline) {
+        const run = this.historyRun;
+        if (run.ended || run.complete) break;
+        if (run.records === 0 && Date.now() - run.last > 6000) break;
+        await sleep(250);
+      }
+      out.records = this.historyRun.records;
+      out.batchDeclared = this.historyRun.ended ? this.historyRun.ended.count : null;
+      out.complete = this.historyRun.complete;
+      this.historyRun = null;
+      await this.command(OP.abortHistory, [0x00], 2000);
+      await this.liveOn(); // some firmware pauses live data during offload
+      return out;
+    }
+  }
+  class BandError extends Error { constructor(code, msg) { super(msg); this.code = code; } }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  const api = { GEN5, GEN4, HRS, PT, OP, META, EV, crc8, crc16modbus, crc32, u16, u32, hex,
+    buildFrame, buildCommand, Reassembler, parseResponse, parseHello5, parseRealtime,
+    parseEvent, parseMeta, parseDataRange, parseHrsMeasurement, rmssd, Band, BandError, sleep };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.WhoopCore = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>// sim.js: a simulated WHOOP 5.0 band that speaks the same wire format, for the
+// in-app demo and the automated tests. It is not a real band.
+(function (root) {
+  'use strict';
+  const C = typeof module !== 'undefined' && module.exports ? require('./core.js') : root.WhoopCore;
+  const { GEN5, PT, OP, META, buildFrame, Reassembler, u16 } = C;
+  const DIR_IN = [0x01, 0x00];
+
+  // opts: { firmware: [50,43,2,0], historyLocked: bool, historyRecords: n,
+  //         mtu: bytes per notification, hrBase: bpm, silent: bool }
+  function createSimTransport(opts) {
+    const o = Object.assign({ firmware: [50, 43, 2, 0], historyLocked: true, historyRecords: 40,
+      mtu: 20, hrBase: 62, silent: false, rtcSet: false }, opts || {});
+    const subs = {};
+    const asm = new Reassembler(GEN5);
+    let liveTimer = null, histTimer = null, seq = 0, bootClock = o.rtcSet ? null : 1000;
+    let phase = 0;
+    const log = [];
+
+    function notify(uuid, inner) {
+      const f = buildFrame(GEN5, inner, DIR_IN);
+      const cb = subs[uuid];
+      if (!cb) return;
+      for (let i = 0; i < f.length; i += o.mtu) {
+        const part = f.slice(i, i + o.mtu);
+        setTimeout(() => cb(part), 0);
+      }
+    }
+    const le32 = (v) => [v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, v >>> 24];
+    const now = () => Math.floor(Date.now() / 1000);
+    function respond(cmd, status, body) {
+      notify(GEN5.cmdFrom, [PT.response, (seq++) & 0xff, cmd.op, cmd.seq, status].concat(body || []));
+    }
+    function helloBody() {
+      const b = new Array(107).fill(0);
+      b[0] = 1;
+      le32(734).forEach((v, i) => (b[1 + i] = v)); // 73.4 %
+      le32(bootClock == null ? now() : bootClock).forEach((v, i) => (b[6 + i] = v));
+      'SIM5000123'.split('').forEach((ch, i) => (b[14 + i] = ch.charCodeAt(0)));
+      le32(82).forEach((v, i) => (b[87 + i] = v));
+      b[91] = o.firmware[0]; b[92] = o.firmware[1]; b[93] = o.firmware[2];
+      le32(o.firmware[3]).forEach((v, i) => (b[94 + i] = v));
+      b[102] = 1;
+      return b;
+    }
+    function dataRangeBody() {
+      const b = new Array(65).fill(0);
+      b[0] = 1;
+      le32(5000).forEach((v, i) => (b[21 + i] = v));
+      le32(o.historyRecords * 10).forEach((v, i) => (b[25 + i] = v));
+      le32(now() - 86400).forEach((v, i) => (b[33 + i] = v));
+      le32(now()).forEach((v, i) => (b[57 + i] = v));
+      return b;
+    }
+    function liveTick() {
+      phase += 1;
+      const hr = Math.round(o.hrBase + 6 * Math.sin(phase / 9) + (Math.random() * 2 - 1));
+      const period = 60000 / hr;
+      const n = phase % 3 === 0 ? 0 : 2; // sparse beats, like the real band
+      const inner = [PT.realtime, 2].concat(le32(now()), [0, 0], [hr, n]);
+      for (let i = 0; i < 4; i++) {
+        const v = i < n ? Math.round(period + 25 * Math.sin(phase + i * 1.7)) : 0;
+        inner.push(v & 0xff, (v >> 8) & 0xff);
+      }
+      inner.push(1, 0); // wearing, location
+      notify(GEN5.data, inner);
+    }
+    function onCommand(inner) {
+      if (inner[0] !== PT.command) return;
+      const cmd = { seq: inner[1], op: inner[2], body: inner.subarray(3) };
+      log.push(cmd.op);
+      if (o.silent) return;
+      switch (cmd.op) {
+        case OP.hello:
+          respond(cmd, 2);
+          setTimeout(() => respond(cmd, 1, helloBody()), 20);
+          break;
+        case OP.setClock: bootClock = null; respond(cmd, 1, [1]); break;
+        case OP.getBattery: respond(cmd, 1, [73]); break;
+        case OP.toggleHr:
+          respond(cmd, 1, [1]);
+          clearInterval(liveTimer);
+          liveTimer = cmd.body[0] === 1 ? setInterval(liveTick, o.liveMs || 1000) : null;
+          break;
+        case OP.getDataRange: respond(cmd, 1, dataRangeBody()); break;
+        case OP.sendHistory:
+          respond(cmd, 1, [1]);
+          if (o.historyLocked) break; // the locked band says ok, then sends nothing
+          {
+            let sent = 0;
+            notify(GEN5.data, [PT.meta, 0, META.start]);
+            histTimer = setInterval(() => {
+              if (sent < o.historyRecords) {
+                const rec = [PT.history, 18].concat(le32(now() - 3600 + sent), new Array(90).fill(7));
+                notify(GEN5.data, rec);
+                sent++;
+              } else {
+                clearInterval(histTimer);
+                notify(GEN5.data, [PT.meta, 0, META.end].concat(le32(now()), [0, 0], le32(sent), [1, 2, 3, 4, 5, 6, 7, 8]));
+              }
+            }, 5);
+          }
+          break;
+        case OP.abortHistory: clearInterval(histTimer); respond(cmd, 1, []); break;
+        default: respond(cmd, 3, []);
+      }
+    }
+    return {
+      profile: GEN5,
+      simulated: true,
+      commandsSeen: log,
+      async subscribe(uuid, cb) { subs[uuid] = cb; },
+      async write(frame) { for (const inner of asm.feed(frame)) onCommand(inner); },
+      disconnect() { clearInterval(liveTimer); clearInterval(histTimer); },
+      // test hook: inject a battery event
+      sendBatteryEvent(pct) {
+        const body = [2].concat(le32(pct * 10), le32(3900), [0, 0]);
+        notify(GEN5.events, [PT.event, 0, 3, 0].concat(le32(now()), [0, 0], [body.length, 0], body));
+      },
+      u16,
+    };
+  }
+  if (typeof module !== 'undefined' && module.exports) module.exports = { createSimTransport };
+  else root.WhoopSim = { createSimTransport };
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
+(function () {
+  'use strict';
+  const C = window.WhoopCore;
+  const $ = (id) => document.getElementById(id);
+  const STORE = 'strap.sessions.v1';
+  let band = null, transport = null, device = null, demo = false, wantConnected = false;
+  let session = null, beats = [], lastSave = 0, reconnectTries = 0;
+
+  // ---------- log + messages ----------
+  const logLines = [];
+  function log(m) {
+    const line = new Date().toLocaleTimeString() + '  ' + m;
+    logLines.push(line); if (logLines.length > 400) logLines.shift();
+    $('log').textContent = logLines.join('\n');
+  }
+  function msg(kind, text) {
+    const el = $('msg');
+    el.className = 'msg' + (text ? ' show ' + kind : '');
+    el.textContent = text || '';
+  }
+  function status(text, cls) { const s = $('status'); s.textContent = text; s.className = 'pill ' + (cls || ''); }
+  function showLive(on) { $('connectBox').classList.toggle('hidden', on); $('liveBox').classList.toggle('hidden', !on); }
+
+  // ---------- sessions ----------
+  function loadSessions() { try { return JSON.parse(localStorage.getItem(STORE)) || []; } catch (e) { return []; } }
+  function saveSessions(list) {
+    try { localStorage.setItem(STORE, JSON.stringify(list)); }
+    catch (e) { log('Storage full: ' + e.message); msg('warn', 'Phone storage for this page is full. Export your sessions, then delete old ones.'); }
+  }
+  function newSession() {
+    closeSession();
+    session = { id: Date.now(), start: Date.now(), end: Date.now(), source: demo ? 'demo' : 'band', hr: [], rr: [] };
+    beats = [];
+    renderSessionStats();
+  }
+  function closeSession() {
+    if (!session) return;
+    persistSession();
+    session = null;
+  }
+  function persistSession() {
+    if (!session || session.hr.length < 2) return;
+    const list = loadSessions().filter((s) => s.id !== session.id);
+    list.unshift(session);
+    saveSessions(list.slice(0, 200));
+    lastSave = Date.now();
+    renderSessions();
+  }
+  function stats(s) {
+    const hrs = s.hr.map((x) => x[1]).filter((v) => v > 0);
+    const avg = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : null;
+    const max = hrs.length ? Math.max.apply(null, hrs) : null;
+    const min = hrs.length ? Math.min.apply(null, hrs) : null;
+    const bs = s.rr.map((x) => ({ rr: x[1], adj: !!x[2] }));
+    return { avg, max, min, hrv: C.rmssd(bs).value, mins: Math.round((s.end - s.start) / 60000) };
+  }
+  function renderSessionStats() {
+    if (!session) { $('avg').textContent = '--'; $('max').textContent = '--'; return; }
+    const s = stats(session);
+    $('avg').textContent = s.avg ?? '--';
+    $('max').textContent = s.max ?? '--';
+  }
+  function renderSessions() {
+    const list = loadSessions();
+    const box = $('sessions');
+    if (!list.length) { box.innerHTML = '<div class="sub">None yet. A session records while the band is connected.</div>'; return; }
+    box.innerHTML = '';
+    list.slice(0, 30).forEach((s) => {
+      const st = stats(s);
+      const d = new Date(s.start);
+      const row = document.createElement('div');
+      row.className = 'sess';
+      row.innerHTML = '<div><div>' + d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) +
+        ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) + (s.source === 'demo' ? ' (demo)' : '') +
+        '</div><div class="d">' + st.mins + ' min</div></div><div style="text-align:right"><div>avg ' + (st.avg ?? '-') +
+        ' · max ' + (st.max ?? '-') + '</div><div class="d">HRV ' + (st.hrv ? Math.round(st.hrv) + ' ms' : '-') + '</div></div>';
+      box.appendChild(row);
+    });
+  }
+  function exportCsv() {
+    const list = loadSessions();
+    if (!list.length) { msg('warn', 'Nothing to export yet.'); return; }
+    let csv = 'session_start,time,kind,value\n';
+    list.forEach((s) => {
+      const id = new Date(s.start).toISOString();
+      s.hr.forEach((x) => (csv += id + ',' + new Date(x[0]).toISOString() + ',hr_bpm,' + x[1] + '\n'));
+      s.rr.forEach((x) => (csv += id + ',' + new Date(x[0]).toISOString() + ',rr_ms,' + x[1] + '\n'));
+    });
+    const name = 'strap-sessions-' + new Date().toISOString().slice(0, 10) + '.csv';
+    const file = typeof File === 'function' ? new File([csv], name, { type: 'text/csv' }) : null;
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: name }).catch(() => {});
+    } else if (navigator.share) {
+      navigator.share({ title: name, text: csv }).catch(() => {});
+    } else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+      a.download = name; a.click();
+    }
+  }
+
+  // ---------- live data ----------
+  const series = []; // [t, hr] for the chart (last 10 min)
+  function onLive(x) {
+    if (!session) newSession();
+    session.end = x.t;
+    if (x.hr > 0) {
+      $('hr').textContent = x.hr;
+      series.push([x.t, x.hr]);
+      session.hr.push([x.t, x.hr]);
+      const h = $('heart'); h.classList.add('beat'); setTimeout(() => h.classList.remove('beat'), 140);
+    } else {
+      $('hr').textContent = '--';
+    }
+    x.beats.forEach((b) => { beats.push(b); session.rr.push([x.t, b.rr, b.adj ? 1 : 0]); });
+    const cutoff = x.t - 120000;
+    while (beats.length && beats[0].t < cutoff) beats.shift();
+    while (series.length && series[0][0] < x.t - 600000) series.shift();
+    const v = C.rmssd(beats);
+    $('hrv').textContent = v.value ? Math.round(v.value) : '--';
+    $('wear').textContent = x.wearing === false ? 'Band is off your wrist' :
+      (v.value ? 'HRV from the last 2 min' : 'HRV needs a minute or two of sitting still');
+    renderSessionStats();
+    drawChart();
+    if (Date.now() - lastSave > 15000) persistSession();
+  }
+  function drawChart() {
+    const cv = $('chart'), g = cv.getContext('2d');
+    const W = cv.width, H = cv.height;
+    g.clearRect(0, 0, W, H);
+    if (series.length < 2) return;
+    const vals = series.map((p) => p[1]);
+    const lo = Math.min.apply(null, vals) - 5, hi = Math.max.apply(null, vals) + 5;
+    const tN = series[series.length - 1][0];
+    const t0 = Math.max(series[0][0], tN - 600000), span = Math.max(30000, tN - t0);
+    g.strokeStyle = '#232a35'; g.lineWidth = 2; g.font = '22px -apple-system, sans-serif'; g.fillStyle = '#8b96a6';
+    [lo, hi].forEach((v, i) => { const y = i ? 14 : H - 6; g.fillText(Math.round(v), 6, y + (i ? 10 : 0)); });
+    g.beginPath(); g.strokeStyle = '#38d39f'; g.lineWidth = 4; g.lineJoin = 'round';
+    series.forEach((p, i) => {
+      const x = ((p[0] - t0) / span) * W, y = H - ((p[1] - lo) / (hi - lo)) * (H - 20) - 10;
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    });
+    g.stroke();
+  }
+
+  // ---------- band info ----------
+  function onHello(h) {
+    $('fw').textContent = h.firmware;
+    $('serial').textContent = h.serial || '-';
+    if (h.battery != null) $('bat').textContent = h.battery + '%' + (h.charging ? ' (charging)' : '');
+    $('model').textContent = h.optical < 38 ? 'WHOOP MG' : 'WHOOP 5.0';
+    if (!h.onWrist) $('wear').textContent = 'Band is off your wrist';
+  }
+  function onBattery(b) {
+    const cur = $('bat').textContent;
+    const pct = b.battery != null ? b.battery + '%' : cur.replace(/ \(charging\)/, '');
+    $('bat').textContent = pct + (b.charging ? ' (charging)' : '');
+  }
+
+  // ---------- Web Bluetooth transport ----------
+  async function openWebBluetooth(dev) {
+    const server = await dev.gatt.connect();
+    let profile = null, svc = null;
+    for (const p of [C.GEN5, C.GEN4]) {
+      try { svc = await server.getPrimaryService(p.svc); profile = p; break; } catch (e) { /* not this one */ }
+    }
+    let hrsOnly = false;
+    if (!svc) {
+      svc = await server.getPrimaryService('heart_rate'); hrsOnly = true;
+    }
+    const chars = {};
+    async function ch(uuid) {
+      if (!chars[uuid]) chars[uuid] = await svc.getCharacteristic(hrsOnly ? 'heart_rate_measurement' : uuid);
+      return chars[uuid];
+    }
+    return {
+      profile: profile || C.GEN5, hrsOnly,
+      async subscribe(uuid, cb) {
+        const c = await ch(uuid);
+        c.addEventListener('characteristicvaluechanged', (e) => {
+          const v = e.target.value; cb(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+        });
+        await c.startNotifications();
+      },
+      async write(bytes) {
+        const c = await ch(profile.cmdTo);
+        if (c.writeValueWithResponse) return c.writeValueWithResponse(bytes);
+        return c.writeValue(bytes);
+      },
+      disconnect() { try { dev.gatt.disconnect(); } catch (e) {} },
+    };
+  }
+
+  async function pickDevice() {
+    return navigator.bluetooth.requestDevice({
+      filters: [{ services: [C.GEN5.svc] }, { services: [C.GEN4.svc] }, { namePrefix: 'WHOOP' }],
+      optionalServices: [C.GEN5.svc, C.GEN4.svc, 'heart_rate', 'battery_service'],
+    });
+  }
+
+  async function start(dev) {
+    msg('', '');
+    status('Connecting…');
+    try {
+      if (dev === 'demo') {
+        demo = true;
+        transport = window.WhoopSim.createSimTransport({ mtu: 20 });
+        $('model').textContent = 'Simulated band';
+      } else {
+        demo = false; device = dev;
+        if (!dev._strapListen) {
+          dev.addEventListener('gattserverdisconnected', onDisconnected);
+          dev._strapListen = true;
+        }
+        transport = await openWebBluetooth(dev);
+        log('GATT connected: ' + (dev.name || 'band') + (transport.hrsOnly ? ' (standard heart rate only)' : ' (' + transport.profile.name + ')'));
+      }
+      band = new C.Band(transport, { log, onLive, onHello, onBattery,
+        onWrist: (on) => ($('wear').textContent = on ? '' : 'Band is off your wrist') });
+      const r = await band.start();
+      wantConnected = true; reconnectTries = 0;
+      status(demo ? 'Demo' : 'Live', 'on');
+      showLive(true);
+      if (r.mode === 'broadcast') {
+        $('model').textContent = dev.name || 'Heart-rate broadcast';
+        $('history').classList.add('hidden');
+        msg('warn', 'Connected through the band\'s plain heart-rate broadcast. Live heart rate works; battery, firmware and stored history need the full WHOOP connection.');
+      } else {
+        $('history').classList.remove('hidden');
+        if (r.hello && /^50\.43\./.test(r.hello.firmware)) {
+          msg('warn', 'Your band runs firmware ' + r.hello.firmware + '. This version may refuse to hand over stored history without a WHOOP membership. Live heart rate and HRV are not affected.');
+        }
+      }
+      if (navigator.bluetooth && navigator.bluetooth.setScreenDimEnabled) {
+        try { navigator.bluetooth.setScreenDimEnabled(false); } catch (e) {}
+      } else if (navigator.wakeLock) { navigator.wakeLock.request('screen').catch(() => {}); }
+      if (!session) newSession();
+    } catch (e) {
+      log('Connect failed: ' + (e.code || e.name || '') + ' ' + e.message);
+      status('Not connected', 'err');
+      if (transport) transport.disconnect();
+      explain(e);
+    }
+  }
+  function explain(e) {
+    if (e.name === 'NotFoundError') {
+      msg('warn', 'No band picked. To make it show up:\n1. Keep the band charged and next to the phone.\n2. Close the Edge app (swipe it away) so it lets go of the band.\n3. Tap Connect band again.');
+    } else if (e.code === 'no-hello' || e.code === 'hello-refused' || /encrypt|auth|insufficient/i.test(e.message)) {
+      msg('bad', 'The band connected but would not talk. Another app (probably Edge) still owns it. Fix it once:\n1. Close Edge, or delete it.\n2. iPhone Settings > Bluetooth > tap (i) next to WHOOP > Forget This Device.\n3. Come back here and tap Connect band. Tap Pair if iPhone asks.');
+    } else if (e.name === 'SecurityError' || e.name === 'NotAllowedError') {
+      msg('bad', 'Bluetooth permission was blocked. Allow Bluetooth for Bluefy in iPhone Settings > Bluefy, then try again.');
+    } else {
+      msg('bad', 'Could not connect: ' + e.message + '\nMove the band closer and try again. If it keeps failing, open the log below and send it to Claude.');
+    }
+  }
+  async function onDisconnected() {
+    log('Band disconnected.');
+    persistSession();
+    if (!wantConnected || demo) return;
+    status('Reconnecting…');
+    while (wantConnected && reconnectTries < 20) {
+      reconnectTries++;
+      await C.sleep(Math.min(30000, 1000 * reconnectTries * 2));
+      if (!wantConnected) return;
+      try {
+        transport = await openWebBluetooth(device);
+        band = new C.Band(transport, { log, onLive, onHello, onBattery });
+        await band.start();
+        status('Live', 'on'); reconnectTries = 0; log('Reconnected.');
+        return;
+      } catch (e) { log('Reconnect ' + reconnectTries + ' failed: ' + e.message); }
+    }
+    status('Not connected', 'err'); showLive(false);
+  }
+  async function stop() {
+    wantConnected = false;
+    try { if (band && !transport.hrsOnly) await band.liveOff(); } catch (e) {}
+    if (transport) transport.disconnect();
+    closeSession();
+    status('Not connected'); showLive(false); $('hr').textContent = '--';
+  }
+
+  // ---------- buttons ----------
+  $('connect').onclick = async () => {
+    if (!navigator.bluetooth) {
+      msg('bad', 'This browser has no Bluetooth. Open this page in the free Bluefy app instead:\n1. Install Bluefy from the App Store.\n2. Open Bluefy and paste this page\'s address.');
+      const a = document.createElement('a'); a.href = 'https://apps.apple.com/app/id1492822055'; a.textContent = 'Get Bluefy'; $('msg').appendChild(document.createElement('br')); $('msg').appendChild(a);
+      return;
+    }
+    try { await start(await pickDevice()); } catch (e) { log('Picker: ' + e.name + ' ' + e.message); explain(e); }
+  };
+  $('reconnect').onclick = async () => { if (device) start(device); };
+  $('demo').onclick = () => start('demo');
+  $('disconnect').onclick = stop;
+  $('newSession').onclick = () => { newSession(); msg('good', 'New session started.'); setTimeout(() => msg('', ''), 2500); };
+  $('export').onclick = exportCsv;
+  $('copyLog').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(logLines.join('\n')); };
+  $('history').onclick = async () => {
+    if (!band) return;
+    $('history').disabled = true; $('hist').textContent = 'checking (up to 15 s)…';
+    try {
+      const h = await band.checkHistory(15000);
+      log('History check: ' + JSON.stringify(h));
+      const range = h.range ? (h.range.used + ' records on the band') : 'size unknown';
+      if (h.records > 0) {
+        $('hist').textContent = 'unlocked · ' + range;
+        msg('good', 'Your band is handing over stored history (' + h.records + ' records came through in the test). Nothing was deleted from the band.');
+      } else {
+        $('hist').textContent = 'locked · ' + range;
+        msg('warn', 'The band kept its stored history to itself (0 records came through). This is the firmware lock. Live heart rate and HRV still work, and this page records them while it is open.');
+      }
+    } catch (e) { $('hist').textContent = 'check failed'; log('History error: ' + e.message); }
+    $('history').disabled = false;
+  };
+  window.addEventListener('pagehide', persistSession);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) persistSession(); });
+
+  // One-tap reconnect to a band this browser already has permission for.
+  if (navigator.bluetooth && navigator.bluetooth.getDevices) {
+    navigator.bluetooth.getDevices().then((ds) => {
+      const d = ds.find((x) => /whoop/i.test(x.name || '')) || ds[0];
+      if (d) { device = d; $('reconnect').classList.remove('hidden'); $('reconnect').textContent = 'Reconnect ' + (d.name || 'band'); }
+    }).catch(() => {});
+  }
+  if (!navigator.bluetooth) {
+    msg('warn', 'Open this page in the free Bluefy app to connect your band. Safari on iPhone has no Bluetooth for web pages. You can try the demo here.');
+  }
+  renderSessions();
+  log('Ready. Bluetooth API: ' + (navigator.bluetooth ? 'yes' : 'no'));
+})();
+</script>
+</body>
+</html>
