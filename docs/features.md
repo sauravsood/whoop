@@ -10,13 +10,13 @@ Screens were compared with the App Store screenshots of 29 December 2026 and WHO
 | Area | Feature | Status | Why |
 |---|---|---|---|
 | Home | Three rings: Sleep, Recovery, Strain with target arc | Matched | |
-| Home | Day switcher, streak, battery, insight cards | Close | Insight sentences come from fixed rules |
+| Home | Day switcher, streak, battery, insight cards | Close | Insight sentences come from fixed rules; the day turns at 4 am, while WHOOP goes from sleep to sleep |
 | Home | Health and Stress Monitor cards, My Day, activities, Tonight's Sleep | Matched | |
 | Home | My Plan | Close | Four fixed weekly goals |
 | Home | My Dashboard you can edit | Matched | |
 | Home | Daily Outlook | Close | Fixed rules instead of an AI writer |
 | Recovery | Page, four drivers, arrows against 30 days, breakdown | Matched | |
-| Recovery | The score | Estimated | Same inputs, colours and baseline; private weights |
+| Recovery | The score | Estimated | Same inputs, colours and baseline, and the same average (58%) and spread as published for members; private weights |
 | Sleep | Page, four parts, poor / sufficient / optimal | Matched | Same thresholds |
 | Sleep | Sleep Performance, consistency, need, debt | Estimated | Private weights |
 | Sleep | Awake, light, deep, REM, restorative sleep, latency, wake events | Estimated | From heart rate, 68% right against sleep-lab nights; not tested on this band |
@@ -50,5 +50,6 @@ Gemini compared the screens with the App Store pictures and criticised the scori
 
 - **Used:** no tab bar on detail pages, larger link arrow, wording, baselines that resist outliers, a stronger pull from odd breathing or temperature, and deep sleep weighted by share instead of simply doubled.
 - **Already there:** the link between HRV and resting rate in the recovery spread, a sleep need with strain and debt, walking and exercise left out of stress, the background gradient, inset legend and square check mark.
+- **Second pass:** agreed that sleep stress should keep the waking scale. Best early check of the scores: recovery should drop clearly after alcohol, illness or hard training.
 - **Not used:** ignoring the later night in HRV, because WHOOP's own patent takes slow wave sleep nearest waking; lower targets at low recovery, because no published figure supports it.
 - **Real limits:** muscle load, movement-based sleep stages until the band's stored movement data is confirmed, and recording while the page is closed, which a native app would do better.

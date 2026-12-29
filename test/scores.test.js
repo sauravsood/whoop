@@ -59,13 +59,13 @@ t('band sleep state wins, and motion, temperature and steps are used', () => {
   const d = S.analyzeDay(K, Object.assign({}, full, { sleep, temp, steps, motion }), P);
   assert.strictEqual(d.sleep.how, 'band'); near(d.sleep.asleep, 420, 6); assert.strictEqual(d.sleep.temp, 34); assert.strictEqual(d.steps, 198);
 });
-t('recovery: hidden for 4 nights, centred on 50, full spread, right direction', () => {
+t('recovery: hidden for 4 nights, averages 58 with a spread of 22, right direction', () => {
   assert.strictEqual(S.normCdf(0).toFixed(4), '0.5000'); near(S.normCdf(1), 0.8413, 1e-4);
   const b = { hrv: { mean: 4, sd: 0.15 }, rhr: { mean: 55, sd: 2 } }, go = (h, r) => S.recoveryOf({ lnrmssd: h, rhr: r }, b, null).score;
-  assert.strictEqual(go(4, 55), 50); assert.ok(go(4.2, 53) > 80); assert.ok(go(3.8, 58) < 20);
+  assert.strictEqual(go(4, 55), 59); assert.ok(go(4.2, 53) > 80); assert.ok(go(3.8, 58) < 30);
   let s = 11; const u = () => (s = (s * 16807) % 2147483647) / 2147483647, g = () => Math.sqrt(-2 * Math.log(u())) * Math.cos(2 * Math.PI * u());
-  let c = [0, 0, 0]; for (let i = 0; i < 6000; i++) { const a = g(), e = 0.5 * a + Math.sqrt(0.75) * g(); const x = go(4 + 0.15 * a, 55 - 2 * e); c[x >= 67 ? 0 : x >= 34 ? 1 : 2]++; }
-  c.forEach((x) => near(x / 6000, 1 / 3, 0.03));
+  const all = []; for (let i = 0; i < 6000; i++) { const a = g(), e = 0.5 * a + Math.sqrt(0.75) * g(); const x = go(4 + 0.15 * a, 55 - 2 * e); all.push(x); }
+  const m = S.mean(all); near(m, 58, 1.5); near(Math.sqrt(S.mean(all.map((x) => (x - m) ** 2))), 22, 1.5);
 });
 t('stress: usual is near 1.5, tense is high, exercise and sleep are blank', () => {
   const past = Array.from({ length: 200 }, (_, i) => ({ hr: 70 + (i % 11), ln: 3.4 + (i % 7) * 0.05 }));
@@ -109,7 +109,7 @@ t('sleep consistency: same times 100, opposite times 0, three nights needed', ()
 t('strain target passes 10 at 34%, 14 at 67% and 17 at 100%', () => { assert.deepStrictEqual([34, 67, 100].map((r) => S.targetOf(r).mid), [10, 14, 17]); });
 t('far-off breathing or skin temperature lowers recovery and never raises it', () => {
   const b = { hrv: { mean: 4, sd: 0.15 }, rhr: { mean: 55, sd: 2 }, resp: { mean: 14, sd: 0.5 } }, go = (x) => S.recoveryOf({ lnrmssd: 4, rhr: 55, resp: x }, b, null).score;
-  assert.strictEqual(go(14), 50); assert.strictEqual(go(14.5), 50); assert.ok(go(16) < 40); assert.ok(go(12) < 40);
+  near(go(14), 60, 3); assert.strictEqual(go(14.5), go(14)); assert.ok(go(16) < 40); assert.ok(go(12) < 40);
 });
 t('sleep stages: too short gives none, and the labels cover the whole night', () => {
   assert.strictEqual(S.stagesOf([50, 51]), null); const s = one.sleep; assert.strictEqual(s.stages.length, Math.floor((s.wake - s.bed) / 30000)); near(s.min.w + s.min.l + s.min.d + s.min.r, s.stages.length / 2, 0.01); assert.ok(/^[wldr]+$/.test(s.stages));

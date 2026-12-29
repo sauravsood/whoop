@@ -14,7 +14,11 @@
 
   // ---------- data ----------
   let profile = read(PROFILE, {}), journal = read(JOURNAL, {}), sample = null;
-  let tab = 'today', view = S.dayKey(Date.now()), today = view, days = [], loading = true, span = 'W';
+  // The day changes at 4 am, not at midnight, so a late evening keeps its scores
+  // on screen. WHOOP goes from sleep to sleep. Heart rate after midnight counts
+  // towards the next day's strain.
+  const liveDay = () => S.dayKey(Date.now() - 240 * 60000);
+  let tab = 'today', view = liveDay(), today = view, days = [], loading = true, span = 'W';
   // The band-sync code owns storage; without it there is simply no data.
   const store = () => window.StrapData || { range: async () => ({ hr: [], rr: [] }), extent: async () => null };
   const fixOf = (key) => { const j = (sample ? sample.journal : journal)[key]; return j && j.answers && j.answers._sleep; };
@@ -27,7 +31,7 @@
       const tag = [S.VERSION, profile.age, profile.hrMax].join('|');
       let c = sample ? sample.cache : read(CACHE, {});
       if (c.tag !== tag) c = { tag, days: {} };
-      today = S.dayKey(Date.now());
+      today = liveDay();
       const redo = new Set(keys || []), keep = {}, none = { hr: [], rr: [] };
       const has = sample ? null : await store().extent();
       for (let i = HISTORY; i >= 0; i--) {
@@ -37,8 +41,9 @@
         const w = S.dayWindow(key);
         try {
           const data = sample ? (sample.days[key] ? sample.days[key]() : { hr: [], rr: [] }) : has && has.from < w.to && has.to >= w.from ? await store().range(w.from, w.to) : none;
-          if (sample && key === today) data.hr = data.hr.filter((x) => x[0] < Date.now());
-          keep[key] = Object.assign(S.analyzeDay(key, data, profileNow(), fixOf(key), actsOf(key)), { at: Date.now() });
+          let acts = actsOf(key);
+          if (sample && key === today) { const t = Date.now(), past = (x) => x[0] < t; data.hr = data.hr.filter(past); data.rr = data.rr.filter(past); if (data.steps) data.steps = data.steps.filter(past); if (data.temp) data.temp = data.temp.filter(past); acts = (acts || []).filter((a) => a.end < t); }
+          keep[key] = Object.assign(S.analyzeDay(key, data, profileNow(), fixOf(key), acts), { at: Date.now() });
         } catch (e) { console.error('day ' + key, e); if (c.days[key]) keep[key] = c.days[key]; }
         if (i % 10 === 0) await new Promise((r) => setTimeout(r, 0));
       }
@@ -296,6 +301,8 @@
       if (d.sleep) list.push({ t: d.sleep.bed, to: 'data-tab="sleep"', c: COL.sleep, i: 'moonFull', v: hm(s.asleep), n: 'Sleep', a: d.sleep.bed, b: d.sleep.wake });
       (d.naps || []).forEach((x) => list.push({ t: x.start, to: 'data-tab="sleep"', c: COL.sleep, i: 'moon', v: hm((x.end - x.start) / MIN), n: 'Nap', a: x.start, b: x.end }));
       (d.workouts || []).forEach((a) => list.push({ t: a.start, to: 'data-act="' + a.start + '"', c: COL.strain, i: a.type === 'Strength' ? 'weight' : 'run', v: n1(a.strain), n: a.type || 'Activity found', a: a.start, b: a.end }));
+      // after midnight and before 4 am, activities already belong to the next date
+      if (now && !sample) for (let k = S.addDays(today, 1); k <= S.dayKey(Date.now()); k = S.addDays(k, 1)) actsOf(k).forEach((a) => list.push({ t: a.start, to: 'data-tab="strainMore"', c: COL.strain, i: a.type === 'Strength' ? 'weight' : 'run', v: hm((a.end - a.start) / MIN), n: a.type, a: a.start, b: a.end }));
       h += '<section class="card"><div class="ch"><h2>' + (now ? 'Today\'s activities' : 'Activities') + '</h2><button data-tab="strainMore" aria-label="All activity details">' + ic('expand') + '</button></div>' + (list.sort((a, b) => a.t - b.t).map((x) => '<button class="act" ' + x.to + '><span class="bl" style="background:' + x.c + '">' + ic(x.i) + x.v + '</span><span class="nm">' + esc(x.n) + '</span><span class="tm" style="border-color:' + x.c + '">' + clock(x.a) + '<br>' + clock(x.b) + '</span></button>').join('') || '<p class="sub">Sleep and activities show up here.</p>') +
         (sample ? '' : '<div class="row"><button class="ghost" id="logAct">+ Add activity</button>' + (now ? '<button class="ghost" data-tab="plus">Start activity</button>' : '') + '</div>') + '</section>';
       if (now) {
@@ -627,7 +634,7 @@
     if (open) { const d = document.querySelector('#screen details'); if (d) d.open = true; }
     orbs();
   }
-  function setSample(on) { sample = on ? Object.assign(window.StrapSample.month(S.dayKey(Date.now()), 60), { cache: {} }) : null; loading = true; days = []; view = S.dayKey(Date.now()); show('today'); setTimeout(() => refresh(), 30); }
+  function setSample(on) { sample = on ? Object.assign(window.StrapSample.month(liveDay(), 60), { cache: {} }) : null; loading = true; days = []; view = liveDay(); show('today'); setTimeout(() => refresh(), 30); }
   document.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'status') return show('band');
@@ -647,7 +654,7 @@
     else if (b.id === 'dropAct') { localStorage.removeItem(RUN); show('today'); }
     else if (b.id === 'stopAct') {
       const a = read(RUN, null), key = S.dayKey(a.start); localStorage.removeItem(RUN);
-      view = key; saveActs(key, actsOf(key).concat({ id: a.start, type: a.type, start: a.start, end: Date.now() })); show('today');
+      view = key > today ? today : key; saveActs(key, actsOf(key).concat({ id: a.start, type: a.type, start: a.start, end: Date.now() })); show('today');
     } else if (b.id === 'saveAct') {
       const f = $('aFrom').value, t = $('aTo').value, start = f && at(view, f), end = t && at(view, t);
       if (!start || !end || end <= start || end > Date.now()) { $('actMsg').textContent = 'Please enter a start and a later end, both in the past and on the same day.'; return; }
@@ -699,7 +706,7 @@
   // ---------- staying up to date ----------
   window.addEventListener('strap:data', (e) => {
     if (sample) return;
-    const d = e.detail || {}, now = S.dayKey(Date.now()), keys = [];
+    const d = e.detail || {}, now = liveDay(), keys = [];
     let k = S.dayKey(d.from || Date.now() - 86400000);
     const end = S.addDays(S.dayKey(d.to || Date.now()), 1); // an evening belongs to the next day's sleep
     if (k < S.addDays(now, -HISTORY)) k = S.addDays(now, -HISTORY);
@@ -712,7 +719,7 @@
   const bat = () => { const m = /^(\d+)%/.exec($('bat').textContent); $('batTop').textContent = m ? m[1] + '%' : ''; };
   new MutationObserver(bat).observe($('bat'), { childList: true, characterData: true, subtree: true });
   setInterval(() => {
-    const now = S.dayKey(Date.now());
+    const now = liveDay();
     if (now !== today) { if (view === today) view = now; refresh(); }
   }, 60000);
   setInterval(syncJournal, 300000);

@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 4; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 5; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -501,7 +501,7 @@
   const W = { hrv: 0.55, rhr: 0.25, sleep: 0.2 }, R = 0.5; // R: usual HRV to resting-rate correlation
   function recoveryOf(night, base, perf) {
     const z = { hrv: (night.lnrmssd - base.hrv.mean) / base.hrv.sd, rhr: (base.rhr.mean - night.rhr) / base.rhr.sd };
-    if (perf != null) z.sleep = clamp((perf - 80) / 15, -2, 1); // sleep performance; 80 is neutral
+    if (perf != null) z.sleep = clamp((perf - 82) / 15, -2, 1); // sleep performance; 82 is the average WHOOP gives
     let w = 0, sum = 0, v = 0;
     for (const k in z) { w += W[k]; sum += W[k] * z[k]; v += W[k] * W[k]; }
     // a weighted sum of z-scores has SD below 1, which would crowd every day
@@ -514,7 +514,9 @@
       z[k] = (night[k] - base[k].mean) / base[k].sd;
       off += 0.35 * clamp(Math.abs(z[k]) - 1.5, 0, 2);
     }
-    return { score: Math.round(clamp(100 * normCdf(sum / w / spread - off), 1, 99)), z };
+    // WHOOP says members average 58%, and a study of its data gives 57 with a
+    // spread of 22 (PMC10333556). 0.24 and 0.67 give our scores the same shape.
+    return { score: Math.round(clamp(100 * normCdf(0.24 + 0.67 * (sum / w / spread) - off), 1, 99)), z };
   }
 
   // ---------- sleep performance ----------

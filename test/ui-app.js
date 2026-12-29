@@ -35,7 +35,7 @@ const OUT = process.env.SHOTS || '/tmp';
   console.log('ok   sample: labelled on every screen, never saved');
 
   // eight days in the store, as the sync code will provide them
-  const today = S.dayKey(Date.now()), all = { hr: [], rr: [] };
+  const today = S.dayKey(Date.now() - 4 * 3600000), all = { hr: [], rr: [] };
   for (let i = 8; i >= 1; i--) { const d = M.day(S.addDays(today, -i), { bed: -1, wake: 6.5, sleepHr: 52 + i % 3, rmssd: 55 + i, resp: 14.4, workout: i % 2 ? [18, 45, 148] : null }, i); const from = i === 8 ? 0 : S.dayStart(S.addDays(today, -i)) - 6 * 3600000; all.hr = all.hr.filter((x) => x[0] < from).concat(d.hr); all.rr = all.rr.concat(d.rr); }
   p = await open('', (a) => { window.calls = 0; window.StrapData = { range: async (f, t) => { window.calls++; const k = (l) => l.filter((x) => x[0] >= f && x[0] < t); return { hr: k(a.hr), rr: k(a.rr) }; }, extent: async () => ({ from: a.hr[0][0], to: a.hr[a.hr.length - 1][0] }) }; const stub = window.StrapData; Object.defineProperty(window, 'StrapData', { get: () => stub, set() {} }); localStorage.setItem('strap.profile.v1', JSON.stringify(window.prof || { age: 40, sex: 'm', weight: 75 })); }, all);
   await p.waitForTimeout(1500); await p.click('[data-go="-1"]');
