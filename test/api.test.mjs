@@ -17,7 +17,7 @@ function fakeD1() {
   const stmt = (sql, args = []) => ({
     bind: (...a) => stmt(sql, a),
     run: async () => { db.prepare(sql).run(...args); return { success: true }; },
-    all: async () => ({ results: db.prepare(sql).all(...args) }),
+    all: async () => ({ results: db.prepare(sql).all(...args), meta: { size_after: 4096 } }),
     _exec: () => db.prepare(sql).run(...args),
   });
   return { prepare: (sql) => stmt(sql), batch: async (list) => {
@@ -53,7 +53,7 @@ await t('wrong or missing key: 401', async () => {
   assert.strictEqual((await call(sync, 'POST', '/api/sync', { env, body: {}, key: 'nope' })).status, 401);
   assert.strictEqual((await call(sessions, 'GET', '/api/sessions', { env })).status, 401);
   assert.deepStrictEqual((await call(status, 'GET', '/api/status', { env, key: 'nope' })).data, { configured: true, authorized: false });
-  assert.deepStrictEqual((await call(status, 'GET', '/api/status', { env, key: KEY })).data, { configured: true, authorized: true });
+  assert.deepStrictEqual((await call(status, 'GET', '/api/status', { env, key: KEY })).data, { configured: true, authorized: true, bytes: 4096 });
 });
 await t('upload stores session and samples; a retry is a no-op', async () => {
   const body = { session, from: { hr: 0, rr: 0 }, hr, rr };

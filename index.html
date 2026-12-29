@@ -1884,6 +1884,7 @@
       if (!s.configured) cloudMsg('The cloud database isn\'t set up yet. Your sessions are safe on this phone.');
       else if (!getKey()) cloudMsg('Cloud is ready. Open your setup link once, or paste your cloud key below.');
       else if (!s.authorized) cloudMsg('The cloud key on this phone was rejected. Paste the right one below.');
+      else if (s.bytes > 420e6) cloudMsg('Your free database is ' + Math.round(s.bytes / 5e6) + '% full. When it is full, the band keeps its data until there is room.');
       else cloudMsg(lastSync ? 'Backed up ' + lastSync.toLocaleTimeString() : 'Cloud backup on.');
       return s;
     } catch (e) { cloudMsg('Offline. Sessions stay on this phone and upload later.'); return null; }
