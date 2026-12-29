@@ -104,12 +104,23 @@
     <div class="row"><button class="ghost" id="export">Export all (CSV)</button></div>
   </section>
 
+  <section class="card">
+    <h2>Cloud backup</h2>
+    <div class="sub" id="cloud" style="margin-top:0">Checking…</div>
+    <div class="row"><button class="ghost" id="syncNow">Sync now</button></div>
+    <details style="margin-top:10px">
+      <summary>Cloud key</summary>
+      <div class="row"><input id="keyIn" type="password" autocomplete="off" placeholder="Paste your cloud key" style="font:inherit;font-size:16px;padding:12px;border-radius:12px;border:1px solid var(--line);background:#10141a;color:var(--txt)"></div>
+      <div class="row"><button class="ghost" id="keySave">Save key</button></div>
+    </details>
+  </section>
+
   <details>
     <summary>Log (send this if something goes wrong)</summary>
     <pre id="log"></pre>
     <div class="row"><button class="ghost" id="copyLog">Copy log</button></div>
   </details>
-  <p class="sub" style="font-size:12px">Everything stays on this phone. Not affiliated with WHOOP. Protocol knowledge from the open-source OpenStrap project.</p>
+  <p class="sub" style="font-size:12px">Sessions are kept on this phone and, once you add your cloud key, backed up to your own Cloudflare database. Not affiliated with WHOOP. Protocol knowledge from the open-source OpenStrap project.</p>
 </main>
 
 <script>/*CORE*/</script>
@@ -146,7 +157,7 @@
   }
   function newSession() {
     closeSession();
-    session = { id: Date.now(), start: Date.now(), end: Date.now(), source: demo ? 'demo' : 'band', hr: [], rr: [] };
+    session = Object.assign({ id: Date.now(), start: Date.now(), end: Date.now(), source: demo ? 'demo' : 'band', hr: [], rr: [], synced: { hr: 0, rr: 0, end: 0 } }, demo ? {} : bandInfo);
     beats = [];
     renderSessionStats();
   }
@@ -261,7 +272,10 @@
   }
 
   // ---------- band info ----------
+  let bandInfo = {};
   function onHello(h) {
+    bandInfo = { serial: h.serial, firmware: h.firmware };
+    if (session) Object.assign(session, bandInfo);
     $('fw').textContent = h.firmware;
     $('serial').textContent = h.serial || '-';
     if (h.battery != null) $('bat').textContent = h.battery + '%' + (h.charging ? ' (charging)' : '');
@@ -394,8 +408,72 @@
     try { if (band && !transport.hrsOnly) await band.liveOff(); } catch (e) {}
     if (transport) transport.disconnect();
     closeSession();
+    syncNow();
     status('Not connected'); showLive(false); $('hr').textContent = '--';
   }
+
+  // ---------- cloud backup (Cloudflare D1 behind /api, needs the cloud key) ----------
+  const KEY = 'strap.cloud.key';
+  let syncing = false, lastSync = null;
+  const getKey = () => { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
+  function setKey(k) { try { k ? localStorage.setItem(KEY, k) : localStorage.removeItem(KEY); } catch (e) {} }
+  function cloudMsg(t) { $('cloud').textContent = t; }
+  async function cloudPost(body) {
+    const k = getKey();
+    if (!k) throw new Error('no key');
+    return fetch('/api/sync', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + k }, body: JSON.stringify(body) });
+  }
+  async function cloudStatus() {
+    if (location.protocol !== 'https:') { cloudMsg('Cloud backup works on the live site only.'); return null; }
+    try {
+      const r = await fetch('/api/status', { headers: { authorization: 'Bearer ' + getKey() } });
+      if (!r.ok) throw new Error('status ' + r.status);
+      const s = await r.json();
+      if (!s.configured) cloudMsg('The cloud database isn\'t set up yet. Your sessions are safe on this phone.');
+      else if (!getKey()) cloudMsg('Cloud is ready. Open your setup link once, or paste your cloud key below.');
+      else if (!s.authorized) cloudMsg('The cloud key on this phone was rejected. Paste the right one below.');
+      else cloudMsg(lastSync ? 'Backed up ' + lastSync.toLocaleTimeString() : 'Cloud backup on.');
+      return s;
+    } catch (e) { cloudMsg('Offline. Sessions stay on this phone and upload later.'); return null; }
+  }
+  // Upload whatever each session has that the cloud hasn't seen, in chunks.
+  async function syncNow() {
+    if (syncing || !getKey() || location.protocol !== 'https:') return;
+    syncing = true;
+    persistSession();
+    let sent = 0, failed = null;
+    try {
+      for (let round = 0; round < 50 && !failed; round++) {
+        const s = loadSessions().find((x) => {
+          if (x.source === 'demo') return false; // never upload simulated data
+          const y = x.synced || {};
+          return (y.hr || 0) < x.hr.length || (y.rr || 0) < x.rr.length || (y.end || 0) < x.end;
+        });
+        if (!s) break;
+        const y = Object.assign({ hr: 0, rr: 0, end: 0 }, s.synced);
+        const hr = s.hr.slice(y.hr, y.hr + 3000), rr = s.rr.slice(y.rr, y.rr + 3000);
+        const r = await cloudPost({ session: { id: s.id, start: s.start, end: s.end, source: s.source, serial: s.serial, firmware: s.firmware }, from: { hr: y.hr, rr: y.rr }, hr, rr });
+        if (!r.ok) { failed = r.status; break; }
+        const done = { hr: y.hr + hr.length, rr: y.rr + rr.length, end: hr.length + y.hr >= s.hr.length ? s.end : y.end };
+        if (session && session.id === s.id) session.synced = done;
+        const fresh = loadSessions(), f = fresh.find((x) => x.id === s.id);
+        if (f) { f.synced = done; saveSessions(fresh); }
+        sent++;
+      }
+      if (failed) { log('Cloud sync failed: ' + failed); await cloudStatus(); }
+      else if (sent) { lastSync = new Date(); log('Cloud sync: ' + sent + ' upload(s).'); cloudMsg('Backed up ' + lastSync.toLocaleTimeString()); }
+    } catch (e) { log('Cloud sync error: ' + e.message); cloudMsg('Offline. Sessions stay on this phone and upload later.'); }
+    syncing = false;
+  }
+  // A setup link like https://whoop.sauravsood.com/#key=... saves the key once.
+  (function () {
+    const m = /[#&]key=([^&]+)/.exec(location.hash);
+    if (m) { setKey(decodeURIComponent(m[1])); history.replaceState(null, '', location.pathname); }
+  })();
+  $('keySave').onclick = async () => { setKey($('keyIn').value.trim()); $('keyIn').value = ''; await cloudStatus(); syncNow(); };
+  $('syncNow').onclick = async () => { await cloudStatus(); await syncNow(); };
+  setInterval(syncNow, 60000);
+  cloudStatus().then((s) => { if (s && s.authorized) syncNow(); });
 
   // ---------- buttons ----------
   $('connect').onclick = async () => {
@@ -418,6 +496,7 @@
     try {
       const h = await band.checkHistory(15000);
       log('History check: ' + JSON.stringify(h));
+      if (!demo) cloudPost({ historyCheck: { t: Date.now(), serial: bandInfo.serial, firmware: bandInfo.firmware, records: h.records, used: h.range ? h.range.used : null, status: h.status } }).catch(() => {});
       const range = h.range ? (h.range.used + ' records on the band') : 'size unknown';
       if (h.records > 0) {
         $('hist').textContent = 'unlocked · ' + range;
@@ -430,7 +509,7 @@
     $('history').disabled = false;
   };
   window.addEventListener('pagehide', persistSession);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) persistSession(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { persistSession(); syncNow(); } });
 
   // One-tap reconnect to a band this browser already has permission for.
   if (navigator.bluetooth && navigator.bluetooth.getDevices) {

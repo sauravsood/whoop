@@ -1,0 +1,86 @@
+// Runs the Pages Functions against a real SQLite database standing in for D1.
+import assert from 'node:assert';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import * as mw from '../functions/api/_middleware.js';
+import * as sync from '../functions/api/sync.js';
+import * as sessions from '../functions/api/sessions.js';
+import * as status from '../functions/api/status.js';
+import * as exp from '../functions/api/export.js';
+
+function fakeD1() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  const stmt = (sql, args = []) => ({
+    bind: (...a) => stmt(sql, a),
+    run: async () => { db.prepare(sql).run(...args); return { success: true }; },
+    all: async () => ({ results: db.prepare(sql).all(...args) }),
+    _exec: () => db.prepare(sql).run(...args),
+  });
+  return { prepare: (sql) => stmt(sql), batch: async (list) => {
+    db.exec('BEGIN'); try { list.forEach((s) => s._exec()); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+  }, raw: db };
+}
+const KEY = 'k_test_123';
+async function call(mod, method, path, { env, body, key } = {}) {
+  const request = new Request('https://whoop.sauravsood.com' + path, {
+    method, body: body ? JSON.stringify(body) : undefined,
+    headers: key ? { authorization: 'Bearer ' + key } : {},
+  });
+  const handler = method === 'GET' ? mod.onRequestGet : mod.onRequestPost;
+  const ctx = { request, env, next: () => handler({ request, env }) };
+  const res = await mw.onRequest(ctx);
+  const text = await res.text();
+  let data; try { data = JSON.parse(text); } catch { data = text; }
+  return { status: res.status, data };
+}
+let n = 0;
+const t = async (name, fn) => { await fn(); n++; console.log('ok  ' + name); };
+
+const env = { DB: fakeD1(), SYNC_TOKEN: KEY };
+const session = { id: 1735480000000, start: 1735480000000, end: 1735480060000, source: 'band', serial: 'SIM1', firmware: '50.43.2.0' };
+const hr = Array.from({ length: 60 }, (_, i) => [session.start + i * 1000, 60 + (i % 5)]);
+const rr = [[session.start + 1000, 980, 0], [session.start + 1000, 1010, 1]];
+
+await t('not set up: 503, status says so', async () => {
+  assert.strictEqual((await call(sync, 'POST', '/api/sync', { env: {}, body: {}, key: KEY })).status, 503);
+  assert.deepStrictEqual((await call(status, 'GET', '/api/status', { env: {} })).data, { configured: false, authorized: false });
+});
+await t('wrong or missing key: 401', async () => {
+  assert.strictEqual((await call(sync, 'POST', '/api/sync', { env, body: {}, key: 'nope' })).status, 401);
+  assert.strictEqual((await call(sessions, 'GET', '/api/sessions', { env })).status, 401);
+  assert.deepStrictEqual((await call(status, 'GET', '/api/status', { env, key: 'nope' })).data, { configured: true, authorized: false });
+  assert.deepStrictEqual((await call(status, 'GET', '/api/status', { env, key: KEY })).data, { configured: true, authorized: true });
+});
+await t('upload stores session and samples; a retry is a no-op', async () => {
+  const body = { session, from: { hr: 0, rr: 0 }, hr, rr };
+  const r = await call(sync, 'POST', '/api/sync', { env, body, key: KEY });
+  assert.strictEqual(r.status, 200);
+  await call(sync, 'POST', '/api/sync', { env, body, key: KEY });
+  const l = await call(sessions, 'GET', '/api/sessions', { env, key: KEY });
+  assert.strictEqual(l.data.sessions.length, 1);
+  assert.strictEqual(l.data.sessions[0].hr_samples, 60);
+  assert.strictEqual(l.data.sessions[0].rr_samples, 2);
+});
+await t('next chunk extends the session', async () => {
+  const more = [[session.end + 1000, 70]];
+  await call(sync, 'POST', '/api/sync', { env, key: KEY,
+    body: { session: { ...session, end: session.end + 1000 }, from: { hr: 60, rr: 2 }, hr: more, rr: [] } });
+  const s = (await call(sessions, 'GET', '/api/sessions', { env, key: KEY })).data.sessions[0];
+  assert.strictEqual(s.hr_samples, 61);
+  assert.strictEqual(s.end_ms, session.end + 1000);
+});
+await t('bad input is refused', async () => {
+  const r = await call(sync, 'POST', '/api/sync', { env, key: KEY, body: { session: { id: 'x' }, from: {}, hr: [] } });
+  assert.strictEqual(r.status, 400);
+});
+await t('history check is stored', async () => {
+  const r = await call(sync, 'POST', '/api/sync', { env, key: KEY, body: { historyCheck: { t: 1, serial: 'SIM1', firmware: '50.43.2.0', records: 0, used: 400, status: 'ok' } } });
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(env.DB.raw.prepare('select count(*) c from history_checks').get().c, 1);
+});
+await t('export returns every sample as CSV', async () => {
+  const r = await call(exp, 'GET', '/api/export', { env, key: KEY });
+  assert.strictEqual(r.data.trim().split('\n').length, 1 + 61 + 2);
+});
+console.log(n + ' passed');

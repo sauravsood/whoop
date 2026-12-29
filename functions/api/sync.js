@@ -1,0 +1,49 @@
+import { json } from '../_lib/auth.js';
+
+const MAX = 5000;
+const num = (v) => typeof v === 'number' && Number.isFinite(v);
+const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
+const okPairs = (a, w) => Array.isArray(a) && a.length <= MAX &&
+  a.every((x) => Array.isArray(x) && x.length >= w && x.slice(0, w).every(num));
+
+// POST { session, from: {hr, rr}, hr: [[t,bpm]], rr: [[t,ms,adj]] }
+//   or { historyCheck: {...} }
+export async function onRequestPost({ request, env }) {
+  let b;
+  try { b = await request.json(); } catch (e) { return json({ error: 'bad json' }, 400); }
+
+  if (b && b.historyCheck) {
+    const h = b.historyCheck;
+    if (!num(h.t)) return json({ error: 'bad history check' }, 400);
+    await env.DB.prepare('INSERT OR REPLACE INTO history_checks (t_ms, serial, firmware, records, used, status) VALUES (?1, ?2, ?3, ?4, ?5, ?6)')
+      .bind(h.t, str(h.serial, 40), str(h.firmware, 40), num(h.records) ? h.records : null, num(h.used) ? h.used : null, str(h.status, 40))
+      .run();
+    return json({ ok: true });
+  }
+
+  const s = b && b.session, from = (b && b.from) || {};
+  const hr = (b && b.hr) || [], rr = (b && b.rr) || [];
+  if (!s || !num(s.id) || !num(s.start) || !num(s.end) || !num(from.hr) || !num(from.rr) ||
+      !okPairs(hr, 2) || !okPairs(rr, 2)) {
+    return json({ error: 'bad session' }, 400);
+  }
+  const now = Date.now();
+  const stmts = [
+    env.DB.prepare(`INSERT INTO sessions (id, start_ms, end_ms, source, serial, firmware, updated_ms)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+      ON CONFLICT(id) DO UPDATE SET end_ms = max(end_ms, excluded.end_ms),
+        serial = coalesce(excluded.serial, serial), firmware = coalesce(excluded.firmware, firmware),
+        updated_ms = excluded.updated_ms`)
+      .bind(s.id, s.start, s.end, s.source === 'demo' ? 'demo' : 'band', str(s.serial, 40), str(s.firmware, 40), now),
+  ];
+  if (hr.length || rr.length) {
+    const ts = hr.map((x) => x[0]).concat(rr.map((x) => x[0]));
+    stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO chunks
+      (session_id, hr_from, rr_from, t_first, t_last, hr_count, rr_count, hr, rr, received_ms)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`)
+      .bind(s.id, from.hr, from.rr, Math.min(...ts), Math.max(...ts), hr.length, rr.length,
+        JSON.stringify(hr.map((x) => [x[0], x[1]])), JSON.stringify(rr.map((x) => [x[0], x[1], x[2] ? 1 : 0])), now));
+  }
+  await env.DB.batch(stmts);
+  return json({ ok: true, stored: { hr: hr.length, rr: rr.length } });
+}

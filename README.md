@@ -11,9 +11,16 @@ What it does:
 
 If the band connects but won't talk, another app (for example Edge) still owns it: close that app, then iPhone Settings > Bluetooth > (i) next to WHOOP > Forget This Device, and connect again.
 
+## Cloud backup (optional)
+Sessions are kept on the phone and, once a cloud key is set, uploaded every minute to a Cloudflare D1 database through the Pages Functions in `functions/api/`. Nothing can be read or written without the key.
+
+Setup: create a D1 database, run `schema.sql` on it, bind it to the Pages project as `DB`, set a random secret `SYNC_TOKEN`, and redeploy. Then open `https://whoop.sauravsood.com/#key=<SYNC_TOKEN>` once in Bluefy; the key is saved on that phone. The key must never be committed here.
+
+`GET /api/sessions` lists what arrived and `GET /api/export` returns every sample as CSV (header `Authorization: Bearer <key>`).
+
 ## Files
-- `index.html`: the built single-file app (what GitHub Pages serves).
+- `index.html`: the built single-file app (what Cloudflare Pages serves; every push to `main` deploys).
 - `src/core.js`: wire format, decoders and connection logic. `src/sim.js`: simulated band. `src/index.html`: the UI.
-- `node build.js` rebuilds `index.html`. `node test/test.js` runs the protocol tests; `test/ui.js` drives the page in headless Chrome with a fake Bluetooth stack.
+- `node build.js` rebuilds `index.html`. `node test/test.js` runs the protocol tests; `node test/api.test.mjs` runs the API against local SQLite; `test/ui.js` drives the page in headless Chrome with a fake Bluetooth stack.
 
 Written from scratch. Protocol knowledge comes from the open-source [OpenStrap](https://github.com/OpenStrap) project. Not affiliated with WHOOP.
