@@ -93,6 +93,7 @@
         if (o.hideAll) continue; // the band counts them, the phone never sees them
         if (o.loseRecord === i && flash.lost < (o.loseTimes || 1)) { flash.lost++; continue; }
         notify(GEN5.data, record(i));
+        if (o.repeatRecord === i) notify(GEN5.data, record(i));
       }
       flash.open = { end };
       const mark = (n) => {

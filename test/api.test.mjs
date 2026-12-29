@@ -95,13 +95,14 @@ await t('stored band records round-trip byte for byte; a retry is a no-op', asyn
   const { createHash } = await import('node:crypto');
   const sha256 = createHash('sha256').update(Buffer.from(body.records.data, 'base64')).digest('hex');
   for (let i = 0; i < 2; i++) assert.strictEqual((await call(sync, 'POST', '/api/sync', { env, key: KEY, body })).data.stored.sha256, sha256);
-  // Same id with other bytes: the answer shows what is really stored, so the phone notices.
+  // Same id with other bytes (another browser compresses differently): both are kept, neither overwritten.
   const other = { records: { ...body.records, data: btoa('something else') } };
-  assert.strictEqual((await call(sync, 'POST', '/api/sync', { env, key: KEY, body: other })).data.stored.sha256, sha256);
+  const sha2 = createHash('sha256').update('something else').digest('hex');
+  for (let i = 0; i < 2; i++) assert.strictEqual((await call(sync, 'POST', '/api/sync', { env, key: KEY, body: other })).data.stored.sha256, sha2);
   const r = await call(records, 'GET', '/api/records?after=0', { env, key: KEY });
-  assert.strictEqual(r.data.records.length, 1);
+  assert.strictEqual(r.data.records.length, 2);
   assert.deepStrictEqual(await Store.unpack(r.data.records[0]), recs);
-  assert.strictEqual((await call(records, 'GET', '/api/records?after=' + r.data.records[0].seq, { env, key: KEY })).data.records.length, 0);
+  assert.strictEqual((await call(records, 'GET', '/api/records?after=' + r.data.records[1].seq, { env, key: KEY })).data.records.length, 0);
   assert.strictEqual((await call(records, 'GET', '/api/records', { env })).status, 401);
   assert.strictEqual((await call(sync, 'POST', '/api/sync', { env, key: KEY, body: { records: { ...body.records, data: '%%' } } })).status, 400);
 });

@@ -337,7 +337,7 @@
         for (let k = 0; ; k++) {
           if (this.gone) return { ok: false, reason: 'dropped' };
           try {
-            await t.subscribe(uuid, (chunk) => { for (const inner of this.asm[uuid].feed(chunk)) this.onFrame(inner); });
+            await t.subscribe(uuid, (chunk) => { for (const inner of this.asm[uuid].feed(chunk)) this.onFrame(inner, uuid); });
             break;
           } catch (e) {
             this.log('Subscribe ' + uuid.slice(0, 8) + ' failed: ' + errText(e));
@@ -398,13 +398,14 @@
     }
     drop(w) { this.waiters = this.waiters.filter((x) => x !== w); }
 
-    onFrame(inner) {
+    onFrame(inner, channel) {
       const run = this.sync;
       if (run && !NOT_STORED.has(inner[0])) {
         run.seen++; run.last = Date.now();
         if (inner[0] !== PT.meta) {
-          if (COUNTED.has(inner[0])) run.traffic++;
-          run.recs.set(inner.length + '.' + crc32(inner) + '.' + inner[1], inner); // keep it first, decode later
+          const key = inner.length + '.' + crc32(inner) + '.' + inner[1];
+          if (COUNTED.has(inner[0])) { run.offer.add(key); if (channel === this.p.data) run.main.add(key); }
+          run.recs.set(key, inner); // keep it first, decode later
         }
       }
       switch (inner[0]) {
@@ -436,7 +437,7 @@
           m.raw = hex(inner);
           if (m.sub === META.end && !run.markers) this.log('First batch marker: ' + m.raw);
           if (m.sub === META.end) run.markers = (run.markers || 0) + 1;
-          if (m.sub === META.start) run.traffic = 0;
+          if (m.sub === META.start) { run.offer = new Set(); run.main = new Set(); }
           if (m.sub === META.end) run.chain = run.chain.then(() => run.onEnd(m));
           if (m.sub === META.complete) run.chain = run.chain.then(() => run.onComplete());
           return;
@@ -469,20 +470,22 @@
     //         the band gives nothing up. result 'probed'.
     //         'dropped' | 'storage' | 'incomplete' | 'unsaved' | 'stopped'
     async syncHistory(opt) {
-      const o = Object.assign({ firstMs: 20000, idleMs: 30000, graceMs: 300, maxRefusals: 15 }, opt);
+      const o = Object.assign({ firstMs: 20000, idleMs: 30000, graceMs: 300, writeMs: 8000, batchMs: 180000, maxRefusals: 15 }, opt);
       const out = { result: null, range: null, status: null, packets: 0, records: 0, kinds: {}, batches: 0, refusals: 0, newest: null };
       if (this.sync) return Object.assign(out, { result: 'stopped' });
-      const run = this.sync = { recs: new Map(), traffic: 0, seen: 0, last: Date.now(), chain: Promise.resolve(),
+      const run = this.sync = { recs: new Map(), offer: new Set(), main: new Set(), before: null, repeats: 0, progress: Date.now(), seen: 0, last: Date.now(), chain: Promise.resolve(),
         lastToken: null, lastAckAt: 0, damaged: this.damaged(), lastIndex: null, streak: 0, gapTries: 0, realGaps: 0, done: null };
       const finish = (r) => { if (!run.done) run.done = r; };
       const store = async () => {
-        const all = Array.from(run.recs.values());
+        const all = Array.from(run.recs.values()), keys = Array.from(run.recs.keys());
         if (!all.length) return 0;
         let n = 0;
         try { n = await o.save(all); } catch (e) { this.log('Could not store a batch: ' + errText(e)); }
         if (n !== all.length) { this.log('Stored ' + n + ' of ' + all.length + ' packets.'); finish('storage'); return 0; }
         out.packets += n;
+        keys.forEach((k) => run.recs.delete(k)); // a packet that arrived meanwhile stays for the next batch
         for (const r of all) {
+          if (r[0] === PT.history && r.length >= 13) run.lastIndex = Math.max(run.lastIndex == null ? 0 : run.lastIndex, u32(r, 3));
           const k = '0x' + r[0].toString(16) + (r[0] === PT.history ? ' v' + r[1] : '') + ' ' + r.length + 'B';
           if (!out.kinds[k]) this.log('First packet of kind ' + k + ': ' + hex(r.subarray(0, 140)));
           out.kinds[k] = (out.kinds[k] || 0) + 1;
@@ -495,7 +498,8 @@
       const answer = async (body) => {
         if (o.probe) return false; // read-only: never answers the band
         for (let k = 0; k < 3 && !this.gone; k++) {
-          try { await this.t.write(buildCommand(this.p, this.nextSeq(), OP.historyResult, body)); return true; }
+          try { await Promise.race([this.t.write(buildCommand(this.p, this.nextSeq(), OP.historyResult, body)),
+              sleep(o.writeMs).then(() => { throw new Error('the write did not finish'); })]); return true; }
           catch (e) { this.log('History answer failed: ' + errText(e)); await sleep(200); }
         }
         return false;
@@ -505,60 +509,57 @@
         if (!m.token) return finish('incomplete');
         if (o.probe) {
           await sleep(o.graceMs);
-          this.log('Batch marker says ' + m.count + ', got ' + run.recs.size + ' packets (' + run.traffic + ' counted). Read-only, no answer sent.');
+          this.log('Batch marker says ' + m.count + ', got ' + run.recs.size + ' packets (' + run.offer.size + ' counted). ' + run.main.size + ' on the data channel. Read-only, no answer sent.');
           await store();
           return finish('probed');
         }
         const word = u32(m.token, 0), key = m.token.join();
         if (word === 0xfefefefe || word === 0xfdfdfdfd) return finish('incomplete'); // special modes: never answer
-        if (key === run.lastToken && !run.recs.size) { // the band missed our answer
-          if (Date.now() - run.lastAckAt > 1500) { await answer([1].concat(m.token)); run.lastAckAt = Date.now(); }
+        if (m.count == null) return finish('incomplete');
+        if (key === run.lastToken) { // stored and answered already, the answer was missed
+          if (++run.repeats > o.maxRefusals) return finish('stalled');
+          if (Date.now() - run.lastAckAt > 1500) {
+            run.lastAckAt = Date.now();
+            if (!(await answer([1].concat(m.token))) && !this.gone) finish('stalled');
+          }
           return;
         }
-        // Events travel on another characteristic and can trail the marker.
-        const enough = () => m.count == null || run.traffic >= m.count || run.recs.size >= m.count;
-        if (!enough()) await sleep(o.graceMs);
+        run.repeats = 0;
+        const again = async (why) => {
+          run.streak++; out.refusals++;
+          this.log(why + ', asking again (' + run.streak + ').');
+          run.before = run.offer; run.offer = new Set(); run.main = new Set();
+          if (run.streak >= o.maxRefusals) return finish('incomplete');
+          if (!(await answer([0, 0])) && !this.gone) finish('stalled');
+        };
+        // Only different packets from this very offering count. If they came over more than one
+        // channel, a live event could hide a lost packet, so only what two offerings share counts.
+        const have = () => {
+          if (run.main.size >= m.count || !run.before) return run.main.size;
+          let n = 0; run.offer.forEach((k) => { if (run.before.has(k)) n++; });
+          return Math.max(n, run.main.size);
+        };
+        if (have() < m.count) await sleep(o.graceMs);
         const damaged = this.damaged();
         if (damaged > run.damaged) {
-          this.log((damaged - run.damaged) + ' damaged packet(s) in this batch, asking again.');
-          run.damaged = damaged; run.streak++; out.refusals++; run.traffic = 0;
-          if (run.streak >= o.maxRefusals) return finish('incomplete');
-          await answer([0, 0]);
-          return;
+          const n = damaged - run.damaged; run.damaged = damaged;
+          return again(n + ' damaged packet(s) in this batch');
         }
-        if (!enough()) {
-          const short = m.count - run.traffic;
-          // After repeated tries, allow for up to 2 lost non-record packets, but only
-          // when the record numbers prove that no record is missing.
-          if (!(run.streak >= 3 && short <= 2 && this.unbroken(run))) {
-            run.streak++; out.refusals++;
-            this.log('Batch short: got ' + run.traffic + ' of ' + m.count + ', asking again (' + run.streak + ').');
-            run.traffic = 0;
-            if (run.streak >= o.maxRefusals) return finish('incomplete');
-            await answer([0, 0]);
-            return;
-          }
-        }
-        // An unrelated packet can hide a lost record from the count, so a jump in
-        // the record numbers is asked for again too. If it stays, it is real.
+        if (have() < m.count) return again('Batch short: sure of ' + have() + ' of ' + m.count + ' (' + run.offer.size + ' on all channels)');
+        // The count is complete, so a jump in the record numbers is most likely a hole on the band itself.
         if (run.realGaps < 2 && !this.unbroken(run)) {
-          if (run.gapTries < 1) {
-            run.gapTries++; out.refusals++; run.traffic = 0;
-            this.log('Record numbers jump in this batch, asking again.');
-            await answer([0, 0]);
-            return;
-          }
+          if (run.gapTries < 1) { run.gapTries++; return again('Record numbers jump in this batch'); }
           run.realGaps++;
         }
         run.gapTries = 0;
-        const saved = await store();
+        let saved = 0;
+        for (let k = 0; k < 4 && run.recs.size && !run.done; k++) saved += await store(); // also what arrived meanwhile
         if (this.gone || run.done) return;
         if (!saved) {
           this.log('A batch of ' + m.count + ' arrived with nothing to store. Not acknowledged. Marker: ' + (m.raw || ''));
           return finish('unsaved');
         }
-        for (const r of run.recs.values()) if (r[0] === PT.history) run.lastIndex = Math.max(run.lastIndex == null ? 0 : run.lastIndex, u32(r, 3));
-        run.recs = new Map(); run.traffic = 0; run.streak = 0;
+        run.offer = new Set(); run.main = new Set(); run.before = null; run.streak = 0; run.progress = Date.now();
         run.lastToken = key; run.lastAckAt = Date.now();
         if (await answer([1].concat(m.token))) out.batches++;
         else if (!this.gone) finish('stalled');
@@ -575,14 +576,14 @@
       run.onComplete = async () => {
         if (run.done) return;
         if (run.recs.size) await store();
-        run.recs = new Map(); finish('complete');
+        finish('complete');
       };
 
       try {
         const rr = await this.command(OP.getDataRange, this.p.gen === 5 ? [] : [0x00], 4000);
         if (rr && rr.status === 1) out.range = parseDataRange(rr.body);
         if (o.onRange && out.range) o.onRange(out.range);
-        run.last = Date.now(); run.recs = new Map(); run.traffic = 0; run.seen = 0;
+        run.last = Date.now(); run.recs = new Map(); run.offer = new Set(); run.main = new Set(); run.seen = 0; run.progress = Date.now();
         const r = await this.command(OP.sendHistory, this.p.gen === 5 ? [] : [0x00], 5000);
         out.status = r ? STATUS[r.status] || String(r.status) : 'no reply';
         if (r && r.status !== 1 && !run.seen) finish('refused');
@@ -590,7 +591,7 @@
           if (this.gone) finish('dropped');
           else if (o.stopped && o.stopped()) finish('stopped');
           else if (!run.seen && Date.now() - run.last > o.firstMs) finish(out.range && out.range.used <= 6 ? 'empty' : 'withheld');
-          else if (run.seen && Date.now() - run.last > o.idleMs) finish('stalled');
+          else if (run.seen && (Date.now() - run.last > o.idleMs || Date.now() - run.progress > o.batchMs)) finish('stalled');
           else await sleep(50);
         }
         await run.chain;

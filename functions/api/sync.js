@@ -20,16 +20,21 @@ export async function onRequestPost({ request, env }) {
     }
     let bytes;
     try { bytes = Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0)); } catch (e) { return json({ error: 'bad records' }, 400); }
-    await env.DB.prepare(`INSERT OR IGNORE INTO band_records (id, serial, t_first, t_last, n, rec_len, enc, data, received_ms)
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`)
-      .bind(r.id, str(r.serial, 40), r.t0, r.t1, r.n, r.len, r.enc, bytes, Date.now()).run();
-    // Read it back: the band may erase its copy on the strength of this answer.
-    const { results } = await env.DB.prepare('SELECT n, data FROM band_records WHERE id = ?1').bind(r.id).all();
-    const row = results[0];
-    if (!row || row.n !== r.n) return json({ error: 'not stored' }, 500);
-    const kept = new Uint8Array(row.data);
-    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', kept));
-    return json({ ok: true, stored: { n: row.n, bytes: kept.length, sha256: Array.from(hash, (x) => x.toString(16).padStart(2, '0')).join('') } });
+    const hashOf = async (x) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', x)), (v) => v.toString(16).padStart(2, '0')).join('');
+    const sent = await hashOf(bytes);
+    // Another browser may compress the same packets differently. Never overwrite: keep both.
+    for (const id of [r.id, r.id + '.' + sent.slice(0, 16)]) {
+      await env.DB.prepare(`INSERT OR IGNORE INTO band_records (id, serial, t_first, t_last, n, rec_len, enc, data, received_ms)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`)
+        .bind(id, str(r.serial, 40), r.t0, r.t1, r.n, r.len, r.enc, bytes, Date.now()).run();
+      // Read it back: the band may erase its copy on the strength of this answer.
+      const { results } = await env.DB.prepare('SELECT n, data FROM band_records WHERE id = ?1').bind(id).all();
+      const row = results[0];
+      if (!row) continue;
+      const kept = new Uint8Array(row.data), sha256 = await hashOf(kept);
+      if (row.n === r.n && sha256 === sent) return json({ ok: true, stored: { n: row.n, bytes: kept.length, sha256 } });
+    }
+    return json({ error: 'not stored' }, 500);
   }
 
   if (b && b.journal) {

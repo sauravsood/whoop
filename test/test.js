@@ -158,11 +158,44 @@ async function t(name, fn) {
     assert.deepStrictEqual([h.result, s.got.size], ['complete', 100]);
     tr.disconnect();
   }));
-  run(() => t('history: a count that is always 1 too high does not wedge the sync', async () => {
+  run(() => t('history: a count that never adds up is never acknowledged', async () => {
     const flash = {}, s = saver();
     const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 60, flash, mtu: 185, extraCount: 1 });
     const h = await band.syncHistory({ ...quick, save: s.save });
-    assert.deepStrictEqual([h.result, s.got.size], ['complete', 60]);
+    assert.deepStrictEqual([h.result, flash.erased.length], ['incomplete', 0]);
+    tr.disconnect();
+  }));
+  run(() => t('history: a live event cannot stand in for a lost log packet', async () => {
+    const flash = {}, s = saver();
+    const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 100, flash, mtu: 185, kind: () => 0x32, loseRecord: 70 });
+    const timer = setInterval(() => tr.sendBatteryEvent(50 + Math.random() * 9), 3);
+    const h = await band.syncHistory({ ...quick, save: s.save });
+    clearInterval(timer);
+    assert.strictEqual(h.result, 'complete'); nothingLost(flash, s); assert.ok(h.refusals >= 1);
+    tr.disconnect();
+  }));
+  run(() => t('history: a packet sent twice cannot stand in for a lost one', async () => {
+    const flash = {}, s = saver();
+    const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 100, flash, mtu: 185, loseRecord: 70, repeatRecord: 60 });
+    const h = await band.syncHistory({ ...quick, save: s.save });
+    assert.strictEqual(h.result, 'complete'); nothingLost(flash, s); assert.strictEqual(h.refusals, 1);
+    tr.disconnect();
+  }));
+  run(() => t('history: an answer that never goes out ends the sync', async () => {
+    const flash = {}, s = saver();
+    const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 60, flash, mtu: 185 });
+    const w = tr.write.bind(tr); let hang = false;
+    tr.write = (f) => (hang ? new Promise(() => {}) : w(f));
+    const h = await band.syncHistory({ ...quick, writeMs: 100, save: async (r) => { hang = true; setTimeout(() => (hang = false), 900); return s.save(r); } });
+    assert.strictEqual(h.result, 'stalled'); assert.strictEqual(flash.erased.length, 0);
+    tr.disconnect();
+  }));
+  run(() => t('history: a packet that arrives during a save is stored too', async () => {
+    const flash = {}, s = saver();
+    const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 60, flash, mtu: 185 });
+    let once = 0;
+    const h = await band.syncHistory({ ...quick, save: async (r) => { if (!once++) { tr.sendBatteryEvent(42); await C.sleep(40); } return s.save(r); } });
+    assert.strictEqual(h.result, 'complete'); assert.ok([...s.got.values()].some((r) => r[0] === 0x30)); nothingLost(flash, s);
     tr.disconnect();
   }));
   run(() => t('history: live heart rate keeps flowing during the sync', async () => {
@@ -174,13 +207,15 @@ async function t(name, fn) {
   }));
   for (const [name, opts] of Object.entries({
     'only unknown packet types': { kind: () => 0x39 }, 'only console packets': { kind: () => 0x32 },
-    'only event packets': { kind: () => 0x30 }, 'a mix of all types': { kind: (i) => [0, 0x30, 0x32, 0x39, 0x36][i % 5] },
+    'only event packets': { kind: () => 0x30 }, 'a mix of known types': { kind: (i) => [0, 0x30, 0x32, 0x37, 0x36][i % 5] },
+    'a mix with an unknown type': { kind: (i) => [0, 0x30, 0x32, 0x39, 0x36][i % 5] },
   })) run(() => t('SAFETY: ' + name + ': nothing is erased that was not stored', async () => {
     const flash = {}, s = saver();
     const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 180, flash, mtu: 185, ...opts });
     const h = await band.syncHistory({ ...quick, save: s.save });
     nothingLost(flash, s);
-    if (!/unknown/.test(name)) assert.ok(h.result === 'complete' && flash.erased.length === 180, h.result + ' ' + flash.erased.length);
+    if (/unknown/.test(name)) assert.strictEqual(flash.erased.length, 0);
+    else assert.ok(h.result === 'complete' && flash.erased.length === 180, h.result + ' ' + flash.erased.length);
     tr.disconnect();
   }));
   for (const [name, opts] of Object.entries({ 'counted but never received': { hideAll: true }, 'an empty batch': { hideAll: 'zero' } }))
