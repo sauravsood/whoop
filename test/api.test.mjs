@@ -6,6 +6,9 @@ import * as mw from '../functions/api/_middleware.js';
 import * as sync from '../functions/api/sync.js';
 import * as sessions from '../functions/api/sessions.js';
 import * as status from '../functions/api/status.js';
+import * as records from '../functions/api/records.js';
+import * as journal from '../functions/api/journal.js';
+import { createRequire } from 'node:module';
 import * as exp from '../functions/api/export.js';
 
 function fakeD1() {
@@ -84,6 +87,24 @@ await t('connection log is stored, also when the table is missing', async () => 
   const r = await call(sync, 'POST', '/api/sync', { env, key: KEY, body: { diagnostic: { t: 5, version: '2', text: 'log' } } });
   assert.strictEqual(r.status, 200);
   assert.strictEqual(env.DB.raw.prepare('select text from diagnostics').get().text, 'log');
+});
+await t('stored band records round-trip byte for byte; a retry is a no-op', async () => {
+  const Store = createRequire(import.meta.url)('../src/store.js');
+  const recs = Array.from({ length: 300 }, (_, i) => Uint8Array.from({ length: 112 }, (_, j) => (i * j + 7) & 255));
+  const body = { records: { id: 'a_b_300', serial: 'SIM1', t0: 100, t1: 399, ...(await Store.pack(recs)) } };
+  for (let i = 0; i < 2; i++) assert.strictEqual((await call(sync, 'POST', '/api/sync', { env, key: KEY, body })).status, 200);
+  const r = await call(records, 'GET', '/api/records?after=0', { env, key: KEY });
+  assert.strictEqual(r.data.records.length, 1);
+  assert.deepStrictEqual(await Store.unpack(r.data.records[0]), recs);
+  assert.strictEqual((await call(records, 'GET', '/api/records?after=' + r.data.records[0].seq, { env, key: KEY })).data.records.length, 0);
+  assert.strictEqual((await call(records, 'GET', '/api/records', { env })).status, 401);
+  assert.strictEqual((await call(sync, 'POST', '/api/sync', { env, key: KEY, body: { records: { ...body.records, data: '%%' } } })).status, 400);
+});
+await t('journal keeps the newest answers for a day', async () => {
+  const put = (updated, v) => call(sync, 'POST', '/api/sync', { env, key: KEY, body: { journal: { day: '2026-12-29', answers: { v }, updated } } });
+  await put(20, 'new'); await put(10, 'old');
+  assert.deepStrictEqual((await call(journal, 'GET', '/api/journal', { env, key: KEY })).data.journal, [{ day: '2026-12-29', answers: { v: 'new' }, updated: 20 }]);
+  assert.strictEqual((await call(sync, 'POST', '/api/sync', { env, key: KEY, body: { journal: { day: 'x', answers: {}, updated: 1 } } })).status, 400);
 });
 await t('export returns every sample as CSV', async () => {
   const r = await call(exp, 'GET', '/api/export', { env, key: KEY });

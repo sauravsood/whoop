@@ -24,13 +24,37 @@ CREATE TABLE IF NOT EXISTS chunks (
   PRIMARY KEY (session_id, hr_from, rr_from)
 );
 CREATE INDEX IF NOT EXISTS chunks_time ON chunks (t_first);
+-- Records the band stored by itself, exactly as it sent them (one per second).
+-- One row holds up to an hour of equal-length records: transposed column by
+-- column and gzipped (enc 'col+gz'), see pack() in src/store.js. Keeping the raw
+-- bytes means fields we learn to read later can still be decoded.
+CREATE TABLE IF NOT EXISTS band_records (
+  seq         INTEGER PRIMARY KEY AUTOINCREMENT,
+  id          TEXT NOT NULL UNIQUE,  -- set by the phone; a retried upload is a no-op
+  serial      TEXT,
+  t_first     INTEGER NOT NULL,      -- unix seconds
+  t_last      INTEGER NOT NULL,
+  n           INTEGER NOT NULL,      -- number of records
+  rec_len     INTEGER NOT NULL,      -- bytes per record
+  enc         TEXT NOT NULL,
+  data        BLOB NOT NULL,
+  received_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS band_records_time ON band_records (t_last);
+-- One row per attempt to sync the band's stored history.
 CREATE TABLE IF NOT EXISTS history_checks (
   t_ms        INTEGER PRIMARY KEY,
   serial      TEXT,
   firmware    TEXT,
   records     INTEGER,
-  used        INTEGER,
-  status      TEXT
+  used        INTEGER,               -- size of the backlog the band reported
+  status      TEXT                   -- complete, withheld, dropped, ...
+);
+-- Journal answers, one row per day.
+CREATE TABLE IF NOT EXISTS journal (
+  day         TEXT PRIMARY KEY,      -- YYYY-MM-DD
+  answers     TEXT NOT NULL,         -- JSON
+  updated_ms  INTEGER NOT NULL
 );
 -- Connection logs, for finding out why a band would not connect.
 CREATE TABLE IF NOT EXISTS diagnostics (

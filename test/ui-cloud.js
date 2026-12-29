@@ -7,12 +7,18 @@ const fs = require('fs');
   const page = await browser.newPage();
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(require('./fake-bluetooth.js'));
+  await page.addInitScript(() => { window.simOpts = { historyLocked: false, historyRecords: 9000, mtu: 512 }; });
   const uploads = []; let configured = true;
   await page.route('https://whoop.test/**', async (route) => {
     const req = route.request(), url = new URL(req.url());
     if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(__dirname + '/../index.html') });
     const auth = req.headers()['authorization'] === 'Bearer secret-key';
     if (url.pathname === '/api/status') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ configured, authorized: configured && auth }) });
+    if (url.pathname === '/api/records') {
+      const after = +url.searchParams.get('after');
+      const rows = uploads.filter((u) => u.records).map((u, i) => ({ seq: i + 1, ...u.records }));
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ records: rows.filter((r) => r.seq > after).slice(0, 5) }) });
+    }
     if (url.pathname === '/api/sync') {
       if (!auth) return route.fulfill({ status: 401, body: '{}' });
       uploads.push(JSON.parse(req.postData()));
@@ -43,10 +49,19 @@ const fs = require('fs');
   // chunks must be contiguous and cover every stored sample exactly once
   let next = 0, ok = true;
   for (const u of all) { if (u.from.hr !== next) ok = u.hr.length === 0 && u.from.hr === next ? ok : false; next = u.from.hr + u.hr.length; }
-  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('strap.sessions.v1'))[0]);
+  const stored = await page.evaluate(() => StrapStore.sessions().then((l) => l.filter((x) => x.source === 'band')[0]));
   console.log('first sync chunks:', JSON.stringify(first));
   console.log('uploads:', all.length, 'contiguous:', ok, 'uploaded hr:', next, 'stored hr:', stored.hr.length, 'synced:', JSON.stringify(stored.synced));
   console.log('history check uploaded:', uploads.some((u) => u.historyCheck), '| cloud:', await page.textContent('#cloud'));
+  const recs = uploads.filter((u) => u.records);
+  const total = recs.reduce((a, u) => a + u.records.n, 0), kb = recs.reduce((a, u) => a + u.records.data.length, 0) / 1024;
+  console.log('band records uploaded:', total, 'of 9000 in', recs.length, 'uploads,', Math.round(kb), 'KB');
+  // a wiped phone gets them back from the cloud
+  await page.evaluate(() => new Promise((ok) => { const q = indexedDB.open('strap'); q.onsuccess = () => { const t = q.result.transaction(['blocks'], 'readwrite'); t.objectStore('blocks').clear(); t.oncomplete = ok; }; }));
+  await page.reload(); await page.waitForTimeout(2500);
+  const back = await page.evaluate(async () => { const x = await StrapData.extent(); return (await StrapData.range(x.from, x.to)).temp.length; });
+  console.log('restored on a wiped phone:', back);
+  if (total !== 9000 || back !== 9000) process.exitCode = 1;
   // wrong key path
   await page.evaluate(() => localStorage.setItem('strap.cloud.key', 'bad'));
   await page.click('#syncNow'); await page.waitForTimeout(500);

@@ -82,10 +82,10 @@
   <div id="liveBox" class="hidden">
     <div class="row">
       <button class="ghost" id="newSession">New session</button>
-      <button class="ghost" id="history">Check stored history</button>
+      <button class="ghost" id="history">Sync stored history</button>
     </div>
     <div class="row">
-      <button class="ghost" id="pair">Unlock battery and history</button>
+      <button class="ghost" id="pair">Unlock stored history</button>
       <button class="ghost" id="disconnect">Disconnect</button>
     </div>
   </div>
@@ -97,7 +97,7 @@
       <dt>Firmware</dt><dd id="fw">-</dd>
       <dt>Battery</dt><dd id="bat">-</dd>
       <dt>Serial</dt><dd id="serial">-</dd>
-      <dt>Stored history</dt><dd id="hist">not checked</dd>
+      <dt>Stored history</dt><dd id="hist">not synced yet</dd>
     </dl>
   </section>
 
@@ -154,7 +154,7 @@
   const PT = { command: 0x23, response: 0x24, realtime: 0x28, realtimeRaw: 0x2b,
     history: 0x2f, event: 0x30, meta: 0x31, console: 0x32 };
   const OP = { toggleHr: 0x03, setClock: 0x0a, getClock: 0x0b, abortHistory: 0x14,
-    sendHistory: 0x16, getBattery: 0x1a, getDataRange: 0x22, helloGen4: 0x23, hello: 0x91 };
+    sendHistory: 0x16, historyResult: 0x17, getBattery: 0x1a, getDataRange: 0x22, helloGen4: 0x23, hello: 0x91 };
   const META = { start: 1, end: 2, complete: 3 };
   const EV = { battery: 3, chargingOn: 7, chargingOff: 8, wristOn: 9, wristOff: 10, doubleTap: 14 };
   const STATUS = ['failed', 'ok', 'pending', 'unsupported'];
@@ -343,6 +343,39 @@
     return { hr, rr, wearing: contact };
   }
 
+  // ---- stored records ------------------------------------------------------
+  // Packets the band counts towards a history batch (everything but metadata).
+  const COUNTED = new Set([0x2f, 0x30, 0x32, 0x35, 0x36, 0x37]);
+  // Same key for a record that the band sends twice.
+  const recordKey = (r) => u32(r, 7) + '.' + u16(r, 11) + '.' + r[1] + '.' + u32(r, 3);
+  const i16 = (b, o) => (u16(b, o) << 16) >> 16;
+  const f32 = (b, o) => new DataView(b.buffer, b.byteOffset + o, 4).getFloat32(0, true);
+  // One stored record (a history frame's inner bytes). Version 18 is the
+  // once-a-second summary; other versions are raw sensor buffers that we keep
+  // but do not decode. A field that is out of range comes back as null.
+  function parseRecord(b) {
+    if (b[0] !== PT.history || b.length < 13) return null;
+    const unix = u32(b, 7);
+    const r = { version: b[1], index: u32(b, 3), t: Math.round(unix * 1000 + u16(b, 11) / 32.768), ok: plausibleUnix(unix) };
+    if (b[1] !== 18 || b.length < 109) return r;
+    r.hr = b[14] >= 25 && b[14] <= 230 ? b[14] : null;
+    r.rr = [];
+    if (b[15] <= 4) for (let i = 0; i < b[15]; i++) { const v = u16(b, 16 + 2 * i); if (v >= 250 && v <= 2500) r.rr.push(v); }
+    const g = (o) => { const v = f32(b, o); return Number.isFinite(v) && Math.abs(v) <= 16 ? v : null; };
+    const m = g(33), a = [g(37), g(41), g(45)];
+    r.motion = m != null && m >= 0 ? m : null;
+    r.accel = a.includes(null) ? null : a;
+    r.steps = u16(b, 49);
+    r.activity = b[55] <= 2 ? b[55] : null;
+    const st = i16(b, 65);
+    r.skinTemp = st === -5000 ? null : st / 100;
+    r.sleep = (b[73] >> 4) & 3; // 0 wake, 1 still, 2 asleep, 3 up
+    r.spo2Raw = b[74]; // encoding unknown: never shown as a percentage
+    const q = f32(b, 105);
+    r.quality = Number.isFinite(q) ? q : null;
+    return r;
+  }
+
   // ---- HRV -------------------------------------------------------------------
   // beats: [{t: ms arrival, rr: ms, adj: bool (follows the previous beat)}]
   function rmssd(beats) {
@@ -363,7 +396,7 @@
     constructor(transport, hooks) {
       this.t = transport; this.p = transport.profile; this.h = hooks || {};
       this.seq = 0; this.waiters = []; this.state = {}; this.lastBeat = 0;
-      this.historyRun = null;
+      this.sync = null;
       this.asm = {}; this.hrsCount = 0; this.lastHrs = 0; this.gone = false;
     }
     log(m) { if (this.h.log) this.h.log(m); }
@@ -490,6 +523,11 @@
     drop(w) { this.waiters = this.waiters.filter((x) => x !== w); }
 
     onFrame(inner) {
+      const run = this.sync;
+      if (run && (COUNTED.has(inner[0]) || inner[0] === PT.meta)) {
+        run.seen++; run.last = Date.now();
+        if (COUNTED.has(inner[0])) run.traffic++;
+      }
       switch (inner[0]) {
         case PT.response: {
           const r = parseResponse(inner);
@@ -514,15 +552,14 @@
           return;
         }
         case PT.history:
-          if (this.historyRun) { this.historyRun.records++; this.historyRun.last = Date.now(); }
+          if (this.sync && inner.length >= 13) this.sync.recs.set(recordKey(inner), inner);
           return;
         case PT.meta: {
-          const m = parseMeta(inner);
-          if (m && this.historyRun) {
-            this.historyRun.last = Date.now();
-            if (m.sub === META.end) this.historyRun.ended = m;
-            if (m.sub === META.complete) this.historyRun.complete = true;
-          }
+          const m = parseMeta(inner), run = this.sync;
+          if (!m || !run) return;
+          if (m.sub === META.start) run.traffic = 0;
+          if (m.sub === META.end) run.chain = run.chain.then(() => run.onEnd(m));
+          if (m.sub === META.complete) run.chain = run.chain.then(() => run.onComplete());
           return;
         }
         default:
@@ -537,31 +574,114 @@
       this.emit('onLive', { t: now, hr, beats, wearing, fromWhoop });
     }
 
-    // Non-destructive history check: ask what the band holds, ask it to send,
-    // count what arrives, then abort WITHOUT acknowledging, so nothing is
-    // deleted from the band.
-    async checkHistory(waitMs) {
-      const out = { range: null, records: 0, refused: false, status: null };
-      const rr = await this.command(OP.getDataRange, this.p.gen === 5 ? [] : [0x00], 4000);
-      if (rr && rr.status === 1) out.range = parseDataRange(rr.body);
-      this.historyRun = { records: 0, last: Date.now(), ended: null, complete: false };
-      const r = await this.command(OP.sendHistory, this.p.gen === 5 ? [] : [0x00], 4000);
-      out.status = r ? STATUS[r.status] || String(r.status) : 'no reply';
-      if (!r || r.status !== 1) out.refused = true;
-      const deadline = Date.now() + (waitMs || 15000);
-      while (!out.refused && Date.now() < deadline) {
-        const run = this.historyRun;
-        if (run.ended || run.complete) break;
-        if (run.records === 0 && Date.now() - run.last > 6000) break;
-        await sleep(250);
-      }
-      out.records = this.historyRun.records;
-      out.batchDeclared = this.historyRun.ended ? this.historyRun.ended.count : null;
-      out.complete = this.historyRun.complete;
-      this.historyRun = null;
-      await this.command(OP.abortHistory, [0x00], 2000);
-      if (!this.hrsAlive) await this.liveOn(); // some firmware pauses live data during offload
+    // ---- stored history ----
+    // The band sends its oldest unacknowledged records in short batches and waits
+    // for an answer after each. Our "ok" lets the band reuse that memory, so it is
+    // only sent once `save` has stored the whole batch. Anything we do not
+    // acknowledge is offered again next time.
+    // opt.save(records) must resolve only when the records are safely stored.
+    // result: 'complete' | 'empty' | 'withheld' | 'refused' | 'stalled' |
+    //         'dropped' | 'storage' | 'incomplete' | 'stopped'
+    async syncHistory(opt) {
+      const o = Object.assign({ firstMs: 20000, idleMs: 30000, graceMs: 300, maxRefusals: 15 }, opt);
+      const out = { result: null, range: null, status: null, records: 0, batches: 0, refusals: 0, newest: null };
+      if (this.sync) return Object.assign(out, { result: 'stopped' });
+      const run = this.sync = { recs: new Map(), traffic: 0, seen: 0, last: Date.now(), chain: Promise.resolve(),
+        lastToken: null, lastAckAt: 0, lastIndex: null, streak: 0, gapTries: 0, realGaps: 0, done: null };
+      const finish = (r) => { if (!run.done) run.done = r; };
+      const store = async () => {
+        const recs = Array.from(run.recs.values());
+        if (!recs.length) return true;
+        try { await o.save(recs); } catch (e) { this.log('Could not store a batch: ' + errText(e)); finish('storage'); return false; }
+        out.records += recs.length;
+        for (const r of recs) { const t = u32(r, 7); if (plausibleUnix(t) && t > (out.newest || 0)) out.newest = t; }
+        return true;
+      };
+      const answer = async (body) => {
+        for (let k = 0; k < 3 && !this.gone; k++) {
+          try { await this.t.write(buildCommand(this.p, this.nextSeq(), OP.historyResult, body)); return true; }
+          catch (e) { this.log('History answer failed: ' + errText(e)); await sleep(200); }
+        }
+        return false;
+      };
+      run.onEnd = async (m) => {
+        if (run.done || this.gone) return;
+        if (!m.token) return finish('incomplete');
+        const word = u32(m.token, 0), key = m.token.join();
+        if (word === 0xfefefefe || word === 0xfdfdfdfd) return finish('incomplete'); // special modes: never answer
+        if (key === run.lastToken && !run.recs.size) { // the band missed our answer
+          if (Date.now() - run.lastAckAt > 1500) { await answer([1].concat(m.token)); run.lastAckAt = Date.now(); }
+          return;
+        }
+        // Events travel on another characteristic and can trail the marker.
+        const enough = () => m.count == null || run.traffic >= m.count || run.recs.size >= m.count;
+        if (!enough()) await sleep(o.graceMs);
+        if (!enough()) {
+          const short = m.count - run.traffic;
+          // After repeated tries, allow for up to 2 lost non-record packets, but only
+          // when the record numbers prove that no record is missing.
+          if (!(run.streak >= 3 && short <= 2 && this.unbroken(run))) {
+            run.streak++; out.refusals++;
+            this.log('Batch short: got ' + run.traffic + ' of ' + m.count + ', asking again (' + run.streak + ').');
+            run.traffic = 0;
+            if (run.streak >= o.maxRefusals) return finish('incomplete');
+            await answer([0, 0]);
+            return;
+          }
+        }
+        // An unrelated packet can hide a lost record from the count, so a jump in
+        // the record numbers is asked for again too. If it stays, it is real.
+        if (run.realGaps < 2 && !this.unbroken(run)) {
+          if (run.gapTries < 1) {
+            run.gapTries++; out.refusals++; run.traffic = 0;
+            this.log('Record numbers jump in this batch, asking again.');
+            await answer([0, 0]);
+            return;
+          }
+          run.realGaps++;
+        }
+        run.gapTries = 0;
+        if (!(await store())) return;
+        if (this.gone || run.done) return;
+        for (const r of run.recs.values()) run.lastIndex = Math.max(run.lastIndex == null ? 0 : run.lastIndex, u32(r, 3));
+        run.recs = new Map(); run.traffic = 0; run.streak = 0;
+        run.lastToken = key; run.lastAckAt = Date.now();
+        if (await answer([1].concat(m.token))) out.batches++;
+        else if (!this.gone) finish('stalled');
+        run.last = Date.now();
+        if (o.onProgress) o.onProgress(out);
+      };
+      run.onComplete = async () => { if (!run.done && (await store())) { run.recs = new Map(); finish('complete'); } };
+
+      try {
+        const rr = await this.command(OP.getDataRange, this.p.gen === 5 ? [] : [0x00], 4000);
+        if (rr && rr.status === 1) out.range = parseDataRange(rr.body);
+        if (o.onRange && out.range) o.onRange(out.range);
+        run.last = Date.now(); run.recs = new Map(); run.traffic = 0; run.seen = 0;
+        const r = await this.command(OP.sendHistory, this.p.gen === 5 ? [] : [0x00], 5000);
+        out.status = r ? STATUS[r.status] || String(r.status) : 'no reply';
+        if (r && r.status !== 1 && !run.seen) finish('refused');
+        while (!run.done) {
+          if (this.gone) finish('dropped');
+          else if (o.stopped && o.stopped()) finish('stopped');
+          else if (!run.seen && Date.now() - run.last > o.firstMs) finish(out.range && out.range.used <= 6 ? 'empty' : 'withheld');
+          else if (run.seen && Date.now() - run.last > o.idleMs) finish('stalled');
+          else await sleep(50);
+        }
+        await run.chain;
+        if (out.result === null) out.result = run.done;
+        // Stopping is not deleting: whatever was not acknowledged stays on the band.
+        if (run.done !== 'complete' && !this.gone) await this.command(OP.abortHistory, [0x00], 2000);
+      } finally { this.sync = null; }
+      if (!this.gone && !this.hrsAlive && !this.t.quiet) await this.liveOn(); // some firmware pauses live data meanwhile
       return out;
+    }
+    // Record numbers run without a gap, also from the last stored batch.
+    unbroken(run) {
+      const idx = Array.from(run.recs.values(), (r) => u32(r, 3)).sort((a, b) => a - b);
+      if (!idx.length) return true;
+      if ((run.lastIndex != null && idx[0] > run.lastIndex + 1)) return false;
+      return idx.every((v, i) => i === 0 || v - idx[i - 1] <= 1);
     }
   }
   const errText = (e) => ((e && e.name ? e.name + ': ' : '') + (e && (e.message || String(e)) || 'unknown error')).slice(0, 200);
@@ -569,9 +689,186 @@
 
   const api = { GEN5, GEN4, HRS, PT, OP, META, EV, crc8, crc16modbus, crc32, u16, u32, hex,
     buildFrame, buildCommand, Reassembler, parseResponse, parseHello5, parseRealtime,
-    parseEvent, parseMeta, parseDataRange, parseHrsMeasurement, rmssd, Band, errText, sleep };
+    parseEvent, parseMeta, parseDataRange, parseHrsMeasurement, parseRecord, recordKey, rmssd, Band, errText, sleep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.WhoopCore = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>// store.js: everything the app keeps on the phone (IndexedDB), the packing used
+// for uploads, and window.StrapData, which the screens read.
+(function (root) {
+  'use strict';
+  const node = typeof module !== 'undefined' && module.exports;
+  const C = node ? require('./core.js') : root.WhoopCore;
+
+  // ---- packing: equal-length records, stored column by column so that slowly
+  // changing fields compress well. ----
+  function transpose(src, n, len) {
+    const out = new Uint8Array(src.length);
+    for (let i = 0; i < n; i++) for (let j = 0; j < len; j++) out[j * n + i] = src[i * len + j];
+    return out;
+  }
+  async function pipe(bytes, stream) {
+    return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+  }
+  function toB64(b) {
+    let s = '';
+    for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
+    return btoa(s);
+  }
+  const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  async function pack(recs) {
+    const len = recs[0].length, all = new Uint8Array(len * recs.length);
+    recs.forEach((r, i) => all.set(r, i * len));
+    const t = transpose(all, recs.length, len);
+    if (typeof CompressionStream === 'undefined') return { enc: 'col', len, n: recs.length, data: toB64(t) };
+    return { enc: 'col+gz', len, n: recs.length, data: toB64(await pipe(t, new CompressionStream('gzip'))) };
+  }
+  async function unpack(p) {
+    let b = fromB64(p.data);
+    if (p.enc === 'col+gz') b = await pipe(b, new DecompressionStream('gzip'));
+    if (b.length !== p.len * p.n) throw new Error('damaged records');
+    const rows = transpose(b, p.len, p.n);
+    return Array.from({ length: p.n }, (_, i) => rows.slice(i * p.len, (i + 1) * p.len));
+  }
+
+  // ---- merging: decoded records + live sessions -> plain series for the screens ----
+  function merge(records, sessions, from, to) {
+    const out = { hr: [], rr: [], motion: [], accel: [], temp: [], steps: [], sleep: [], activity: [], quality: [] };
+    const seen = new Set(), secs = new Set(), rows = [];
+    for (const raw of records) {
+      const r = C.parseRecord(raw);
+      if (!r || !r.ok || r.version !== 18 || r.t < from || r.t > to) continue;
+      const k = C.recordKey(raw);
+      if (seen.has(k)) continue;
+      seen.add(k); rows.push(r);
+    }
+    rows.sort((a, b) => a.t - b.t || a.index - b.index);
+    let lastBeat = -Infinity;
+    for (const r of rows) {
+      const t = r.t;
+      secs.add(Math.floor(t / 1000));
+      if (r.hr) out.hr.push([t, r.hr]);
+      r.rr.forEach((v, i) => out.rr.push([t, v, i > 0 || t - lastBeat < v + 1500 ? 1 : 0]));
+      if (r.rr.length) lastBeat = t;
+      if (r.motion != null) out.motion.push([t, r.motion]);
+      if (r.accel) out.accel.push([t].concat(r.accel));
+      if (r.skinTemp != null) out.temp.push([t, r.skinTemp]);
+      if (r.quality != null) out.quality.push([t, r.quality]);
+      out.steps.push([t, r.steps]); out.sleep.push([t, r.sleep]);
+      if (r.activity != null) out.activity.push([t, r.activity]);
+    }
+    // The same seconds may also have been recorded live: the band's copy wins.
+    const covered = (t) => { const s = Math.floor(t / 1000); for (let d = -2; d <= 2; d++) if (secs.has(s + d)) return true; return false; };
+    for (const s of sessions) {
+      if (s.source === 'demo' || s.end < from || s.start > to) continue;
+      let cut = false;
+      for (const x of s.hr) if (x[0] >= from && x[0] <= to && x[1] > 0 && !covered(x[0])) out.hr.push([x[0], x[1]]);
+      for (const x of s.rr) {
+        if (x[0] < from || x[0] > to) continue;
+        if (covered(x[0])) { cut = true; continue; }
+        out.rr.push([x[0], x[1], cut ? 0 : x[2] ? 1 : 0]); cut = false;
+      }
+    }
+    out.hr.sort((a, b) => a[0] - b[0]); out.rr.sort((a, b) => a[0] - b[0]);
+    return out;
+  }
+  if (node) { module.exports = { pack, unpack, merge }; return; }
+
+  // ---- IndexedDB ----
+  let dbp = null;
+  function open() {
+    if (!dbp) dbp = new Promise((ok, no) => {
+      const q = indexedDB.open('strap', 1);
+      q.onupgradeneeded = () => {
+        const b = q.result.createObjectStore('blocks', { keyPath: 'id' });
+        b.createIndex('t1', 't1'); b.createIndex('up', 'up');
+        q.result.createObjectStore('sessions', { keyPath: 'id' });
+      };
+      q.onsuccess = () => { q.result.onclose = () => (dbp = null); ok(q.result); };
+      q.onerror = () => { dbp = null; no(q.error); };
+    });
+    return dbp;
+  }
+  // Resolves only once the transaction is committed. iOS can kill the database
+  // connection while the app is in the background, so a failure reopens it once.
+  async function tx(store, mode, fn, again) {
+    try {
+      const db = await open();
+      return await new Promise((ok, no) => {
+        const t = mode === 'readwrite' ? db.transaction(store, mode, { durability: 'strict' }) : db.transaction(store, mode);
+        let res;
+        fn(t.objectStore(store), (v) => (res = v));
+        t.oncomplete = () => ok(res);
+        t.onabort = t.onerror = () => no(t.error || new Error('storage failed'));
+      });
+    } catch (e) {
+      if (again || e.name === 'QuotaExceededError') throw e;
+      dbp = null;
+      return tx(store, mode, fn, true);
+    }
+  }
+  const all = (store, index, range, limit) => tx(store, 'readonly', (s, ret) => {
+    const q = (index ? s.index(index) : s).getAll(range, limit); q.onsuccess = () => ret(q.result);
+  });
+  const split = (b) => { let o = 0; return Array.from(b.lens, (n) => b.data.slice(o, (o += n))); };
+  // Tell the screens what was added: at most once a minute, or now with flush().
+  let pend = null, timer = null;
+  function changed(from, to) {
+    if (!(from > 0)) return;
+    pend = pend ? { from: Math.min(pend.from, from), to: Math.max(pend.to, to) } : { from, to };
+    if (!timer) timer = setTimeout(flush, 60000);
+  }
+  function flush() {
+    clearTimeout(timer); timer = null;
+    if (!pend) return;
+    const detail = pend; pend = null;
+    root.dispatchEvent(new CustomEvent('strap:data', { detail }));
+  }
+
+  const Store = {
+    async saveRecords(recs, up) {
+      const times = recs.map((r) => C.u32(r, 7)).filter((t) => t > 1577836800 && t < 4102444800);
+      const data = new Uint8Array(recs.reduce((a, r) => a + r.length, 0));
+      let o = 0; recs.forEach((r) => { data.set(r, o); o += r.length; });
+      const t0 = times.length ? times.reduce((a, b) => Math.min(a, b)) : 0, t1 = times.length ? times.reduce((a, b) => Math.max(a, b)) : 0;
+      const b = { id: C.recordKey(recs[0]) + '_' + C.recordKey(recs[recs.length - 1]) + '_' + recs.length,
+        t0, t1, n: recs.length, lens: Uint16Array.from(recs, (r) => r.length), data, up: up ? 1 : 0 };
+      await tx('blocks', 'readwrite', (s) => s.put(b));
+      changed(t0 * 1000, t1 * 1000);
+    },
+    async records(from, to) { // ms
+      const a = Math.floor(from / 1000), b = Math.ceil(to / 1000);
+      const blocks = await all('blocks', 't1', IDBKeyRange.bound(a, b + 86400));
+      return [].concat(...blocks.filter((x) => x.t0 <= b).map(split));
+    },
+    async unsent(limit) { return all('blocks', 'up', IDBKeyRange.only(0), limit); },
+    async markSent(blocks) { await tx('blocks', 'readwrite', (s) => blocks.forEach((b) => s.put(Object.assign(b, { up: 1 })))); },
+    async count() { return tx('blocks', 'readonly', (s, ret) => { const q = s.count(); q.onsuccess = () => ret(q.result); }); },
+    async newest() { // unix seconds of the latest stored record
+      return tx('blocks', 'readonly', (s, ret) => { const q = s.index('t1').openCursor(null, 'prev'); q.onsuccess = () => ret(q.result ? q.result.value.t1 : 0); });
+    },
+    split,
+    async sessions() { return (await all('sessions')).sort((a, b) => b.id - a.id); },
+    async saveSession(s) { await tx('sessions', 'readwrite', (st) => st.put(s)); },
+    pack, unpack,
+  };
+  root.StrapStore = Store;
+
+  // The screens' only way in. Times in ms. For long spans, ask day by day.
+  root.StrapData = {
+    async range(from, to) {
+      const [r, s] = await Promise.all([Store.records(from, to), Store.sessions()]);
+      return merge(r, s, from, to);
+    },
+    async extent() {
+      const first = await tx('blocks', 'readonly', (s, ret) => { const q = s.index('t1').openCursor(IDBKeyRange.lowerBound(1)); q.onsuccess = () => ret(q.result ? q.result.value.t0 * 1000 : null); });
+      const last = await Store.newest(), ss = (await Store.sessions()).filter((x) => x.source !== 'demo');
+      const lo = ss.map((x) => x.start).concat(first ? [first] : []), hi = ss.map((x) => x.end).concat(last ? [last * 1000] : []);
+      return lo.length ? { from: Math.min(...lo), to: Math.max(...hi) } : null;
+    },
+  };
+  Store.changed = changed; Store.flush = flush;
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
 <script>// sim.js: a simulated WHOOP 5.0 band that speaks the same wire format, for the
@@ -598,6 +895,12 @@
     let phase = 0, bonded = false, hrsTimer = null, firstWrite = 0, down = false;
     const authError = () => Object.assign(new Error('Encryption is insufficient.'), { name: 'NetworkError' });
     const log = [];
+    let dead = false;
+    // The band's memory. Pass the same `flash` to a later link to model a
+    // reconnect: records before `trim` were acknowledged and are gone.
+    const flash = o.flash || {};
+    if (flash.count == null) Object.assign(flash, { count: o.historyRecords, start: Math.floor(Date.now() / 1000) - o.historyRecords, trim: 0, pos: 0, acks: 0, badAcks: 0, lost: 0 });
+    flash.open = null;
 
     function notify(uuid, inner) {
       const f = buildFrame(GEN5, inner, DIR_IN);
@@ -605,7 +908,7 @@
       if (!cb) return;
       for (let i = 0; i < f.length; i += o.mtu) {
         const part = f.slice(i, i + o.mtu);
-        setTimeout(() => cb(part), 0);
+        setTimeout(() => { if (!dead) cb(part); }, 0);
       }
     }
     const le32 = (v) => [v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, v >>> 24];
@@ -629,10 +932,42 @@
       const b = new Array(65).fill(0);
       b[0] = 1;
       le32(5000).forEach((v, i) => (b[21 + i] = v));
-      le32(o.historyRecords * 10).forEach((v, i) => (b[25 + i] = v));
+      le32(flash.count - flash.trim).forEach((v, i) => (b[25 + i] = v));
       le32(now() - 86400).forEach((v, i) => (b[33 + i] = v));
       le32(now()).forEach((v, i) => (b[57 + i] = v));
       return b;
+    }
+    // A version 18 record: one second of a slow, quiet, plausible night.
+    function record(i) {
+      const b = new Uint8Array(112), v = new DataView(b.buffer);
+      const hr = Math.round(o.hrBase - 6 + 5 * Math.sin(i / 700) + 2 * Math.sin(i / 11));
+      b[0] = PT.history; b[1] = 18; b[2] = 0x80;
+      v.setUint32(3, 1000 + i, true); v.setUint32(7, flash.start + i, true); v.setUint16(11, 16384, true);
+      b[14] = hr; b[15] = 1; v.setUint16(16, Math.round(60000 / hr + 22 * Math.sin(i * 1.9)), true);
+      v.setFloat32(33, 0.01 + 0.005 * Math.abs(Math.sin(i)), true);
+      v.setFloat32(37, -0.72, true); v.setFloat32(41, 0.49, true); v.setFloat32(45, 0.49, true);
+      v.setUint16(49, 500 + Math.floor(i / 60), true);
+      v.setInt16(65, 3320 + Math.round(20 * Math.sin(i / 900)), true);
+      b[73] = i > 600 ? 0x20 : 0x10;
+      v.setFloat32(105, -3.5, true);
+      return Array.from(b);
+    }
+    function offer() {
+      if (dead) return;
+      const from = flash.trim, end = Math.min(flash.count, from + 50);
+      if (from >= flash.count) { notify(GEN5.data, [PT.meta, 0, META.complete]); return; }
+      notify(GEN5.data, [PT.meta, 0, META.start]);
+      for (let i = from; i < end; i++) {
+        if (o.loseRecord === i && flash.lost < (o.loseTimes || 1)) { flash.lost++; continue; }
+        notify(GEN5.data, record(i));
+      }
+      flash.open = { end };
+      const mark = (n) => {
+        if (dead || !flash.open || flash.open.end !== end) return;
+        notify(GEN5.data, [PT.meta, 0, META.end].concat(le32(now()), [0, 0], le32(end - from + (o.extraCount || 0)), le32(end), [0, 0, 0, 0]));
+        if (n < 4) histTimer = setTimeout(() => mark(n + 1), o.endWaitMs || 2000);
+      };
+      mark(0);
     }
     function liveTick() {
       phase += 1;
@@ -667,23 +1002,21 @@
         case OP.getDataRange: respond(cmd, 1, dataRangeBody()); break;
         case OP.sendHistory:
           respond(cmd, 1, [1]);
-          if (o.historyLocked) break; // the locked band says ok, then sends nothing
-          {
-            let sent = 0;
-            notify(GEN5.data, [PT.meta, 0, META.start]);
-            histTimer = setInterval(() => {
-              if (sent < o.historyRecords) {
-                const rec = [PT.history, 18].concat(le32(now() - 3600 + sent), new Array(90).fill(7));
-                notify(GEN5.data, rec);
-                sent++;
-              } else {
-                clearInterval(histTimer);
-                notify(GEN5.data, [PT.meta, 0, META.end].concat(le32(now()), [0, 0], le32(sent), [1, 2, 3, 4, 5, 6, 7, 8]));
-              }
-            }, 5);
+          if (!o.historyLocked) { clearTimeout(histTimer); flash.pos = flash.trim; offer(); }
+          break; // a locked band says ok, then sends nothing
+        case OP.historyResult: {
+          respond(cmd, 1, []);
+          clearTimeout(histTimer);
+          if (!flash.open) break;
+          if (cmd.body[0] === 1) {
+            if (u16(cmd.body, 1) + u16(cmd.body, 3) * 65536 !== flash.open.end) { flash.badAcks++; break; }
+            flash.trim = flash.open.end; flash.acks++;
           }
+          flash.open = null;
+          setTimeout(offer, 0);
           break;
-        case OP.abortHistory: clearInterval(histTimer); respond(cmd, 1, []); break;
+        }
+        case OP.abortHistory: clearTimeout(histTimer); flash.open = null; respond(cmd, 1, []); break;
         default: respond(cmd, 3, []);
       }
     }
@@ -715,7 +1048,7 @@
           bonded = true;
         }
         for (const inner of asm.feed(frame)) onCommand(inner); },
-      disconnect() { clearInterval(hrsTimer); clearInterval(liveTimer); clearInterval(histTimer); },
+      disconnect() { clearInterval(hrsTimer); clearInterval(liveTimer); clearTimeout(histTimer); dead = true; },
       // test hook: inject a battery event
       sendBatteryEvent(pct) {
         const body = [2].concat(le32(pct * 10), le32(3900), [0, 0]);
@@ -733,12 +1066,12 @@
   'use strict';
   const C = window.WhoopCore;
   const $ = (id) => document.getElementById(id);
-  const STORE = 'strap.sessions.v1';
+  const OLDSTORE = 'strap.sessions.v1', DB = window.StrapStore;
   let band = null, transport = null, device = null, demo = false, wantConnected = false;
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '2';
+  const LOGKEY = 'strap.log.v1', VERSION = '3';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -756,11 +1089,26 @@
   function showLive(on) { $('connectBox').classList.toggle('hidden', on); $('liveBox').classList.toggle('hidden', !on); }
 
   // ---------- sessions ----------
-  function loadSessions() { try { return JSON.parse(localStorage.getItem(STORE)) || []; } catch (e) { return []; } }
-  function saveSessions(list) {
-    try { localStorage.setItem(STORE, JSON.stringify(list)); }
-    catch (e) { log('Storage full: ' + e.message); msg('warn', 'Phone storage for this page is full. Export your sessions, then delete old ones.'); }
+  // Sessions live in the phone's database; this is the copy in memory, newest first.
+  let sessionList = [];
+  const loadSessions = () => sessionList;
+  async function saveSession(s) {
+    if (!sessionList.some((x) => x.id === s.id)) { sessionList.unshift(s); sessionList.sort((a, b) => b.id - a.id); }
+    try { await DB.saveSession(s); }
+    catch (e) { log('Could not save the session: ' + C.errText(e)); msg('warn', 'This phone would not save the session. Free up some storage, then reopen this page.'); }
   }
+  // Older versions kept sessions in localStorage: move them over, then let go.
+  const sessionsReady = (async () => {
+    let old = [];
+    try { old = JSON.parse(localStorage.getItem(OLDSTORE)) || []; } catch (e) {}
+    try {
+      for (const s of old) await DB.saveSession(s);
+      if (old.length) { localStorage.removeItem(OLDSTORE); log('Moved ' + old.length + ' session(s) to the new storage.'); }
+      const stored = await DB.sessions(), have = new Set(sessionList.map((x) => x.id));
+      sessionList = sessionList.concat(stored.filter((x) => !have.has(x.id))).sort((a, b) => b.id - a.id);
+    } catch (e) { sessionList = sessionList.concat(old); log('Storage problem: ' + C.errText(e)); }
+    renderSessions();
+  })();
   function newSession() {
     closeSession();
     session = Object.assign({ id: Date.now(), start: Date.now(), end: Date.now(), source: demo ? 'demo' : 'band', hr: [], rr: [], synced: { hr: 0, rr: 0, end: 0 } }, demo ? {} : bandInfo);
@@ -774,9 +1122,8 @@
   }
   function persistSession() {
     if (!session || session.hr.length < 2) return;
-    const list = loadSessions().filter((s) => s.id !== session.id);
-    list.unshift(session);
-    saveSessions(list.slice(0, 200));
+    saveSession(session);
+    if (!demo) DB.changed(Math.max(session.start, lastSave - 1000), session.end);
     lastSave = Date.now();
     renderSessions();
   }
@@ -951,6 +1298,7 @@
   const PAIRKEY = 'strap.paired.v1';
   const wasPaired = () => { try { return localStorage.getItem(PAIRKEY) === '1'; } catch (e) { return false; } };
   const setPaired = (on) => { try { on ? localStorage.setItem(PAIRKEY, '1') : localStorage.removeItem(PAIRKEY); } catch (e) {} };
+  let pairFails = 0; // since the page opened: after 2, stay on plain heart rate
   let connecting = false, paired = false, pairingNow = false, linkId = 0;
 
   function setMode(isPaired) {
@@ -979,7 +1327,7 @@
     }
     if (mine.hrsCount) {
       status(demo ? 'Demo' : 'Live', 'on');
-      if (demo || (wasPaired() && !transport.hrsOnly)) await runPairing(mine, 30000);
+      if (demo || (wasPaired() && pairFails < 2 && !transport.hrsOnly)) await runPairing(mine, 30000);
       return;
     }
     // Heart rate stayed silent: the private channel is the only way left.
@@ -998,16 +1346,67 @@
     log('Pairing result: ' + (p.ok ? 'ok' : p.reason));
     if (p.ok) {
       if (!demo) setPaired(true);
-      setMode(true); $('hist').textContent = 'not checked';
+      setMode(true); showHistory(); pairFails = 0;
       if (p.hello && /^50\.43\./.test(p.hello.firmware)) {
-        msg('warn', 'Your band runs firmware ' + p.hello.firmware + '. It may refuse to hand over stored history without a WHOOP membership. Live heart rate and HRV are not affected.');
+        log('Firmware ' + p.hello.firmware + ' may withhold stored history without a WHOOP membership.');
       }
-    } else if (!demo) { setPaired(false); }
+      withheld = false;
+      if (!demo) syncHistory(); // demo records never enter the real store
+    } else { pairFails++; }
     return p;
   }
 
+  // ---------- stored history: the band records by itself, this catches up ----------
+  // A band that withholds history is asked again only on the next connection.
+  let histBusy = false, lastHist = 0, withheld = false;
+  const when = (sec) => new Date(sec * 1000).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  async function showHistory() {
+    try { const t = await DB.newest(); $('hist').textContent = t ? 'synced to ' + when(t) : 'not synced yet'; } catch (e) {}
+  }
+  async function syncHistory() {
+    const b = band;
+    if (histBusy || demo || !b || b.gone || !paired) return null;
+    histBusy = true; $('history').disabled = true;
+    let h = null;
+    try {
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+      $('hist').textContent = 'asking the band…';
+      log('History sync started.');
+      const t0 = Date.now(); let shown = 0;
+      h = await b.syncHistory({
+        save: (recs) => DB.saveRecords(recs),
+        onRange: (r) => log('Band backlog: ' + JSON.stringify(r)),
+        stopped: () => !wantConnected,
+        onProgress: (o) => {
+          if (Date.now() - shown < 500) return;
+          shown = Date.now();
+          $('hist').textContent = o.records + ' records' + (o.newest ? ', up to ' + when(o.newest) : '');
+        },
+      });
+      lastHist = Date.now(); withheld = h.result === 'withheld' || h.result === 'refused';
+      DB.flush();
+      const secs = Math.round((Date.now() - t0) / 1000);
+      log('History sync: ' + JSON.stringify(h) + ' in ' + secs + ' s');
+      cloudPost({ historyCheck: { t: Date.now(), serial: bandInfo.serial, firmware: bandInfo.firmware, records: h.records, used: h.range ? h.range.used : null, status: h.result } }).catch(() => {});
+      await showHistory();
+      if (h.result === 'withheld' || h.result === 'refused') {
+        $('hist').textContent = 'held back by the band';
+        msg('warn', 'The band said yes but sent none of its stored history. Its firmware (' + (bandInfo.firmware || 'unknown') + ') probably wants an active WHOOP membership for that. Live heart rate and HRV still record while this page is open.');
+      } else if (h.result === 'storage') {
+        msg('bad', 'This phone is out of storage, so the sync stopped. Nothing was lost: the band still has the rest. Free up some space, then tap Sync stored history.');
+      } else if (h.records > 60) {
+        msg('good', 'Caught up ' + h.records.toLocaleString() + ' seconds of stored data from the band' + (h.result === 'complete' ? '.' : '. The rest follows on the next sync.'));
+      }
+      uploadLog(); syncNow();
+    } catch (e) { log('History error: ' + C.errText(e)); showHistory(); }
+    histBusy = false; $('history').disabled = false;
+    return h;
+  }
+  // Keep catching up while the page is open.
+  setInterval(() => { if (!document.hidden && !withheld && Date.now() - lastHist > 15 * 60000) syncHistory(); }, 60000);
+
   // Keeps trying by itself until live data flows, then stops.
-  async function run(maxTries) {
+  async function run(maxTries, quiet) {
     if (connecting) return;
     connecting = true;
     const id = ++linkId;
@@ -1035,11 +1434,11 @@
     if (!wantConnected) return;
     wantConnected = false;
     status('Not connected', 'err'); showLive(false);
-    explain(lastErr || new Error('unknown'));
+    if (quiet) { status('Not connected'); log('The band was not in reach.'); } else explain(lastErr || new Error('unknown'));
     uploadLog();
   }
 
-  async function start(dev) {
+  async function start(dev, auto) {
     msg('', '');
     status('Connecting…');
     demo = dev === 'demo'; wantConnected = true;
@@ -1051,7 +1450,7 @@
     if (navigator.bluetooth && navigator.bluetooth.setScreenDimEnabled) {
       try { navigator.bluetooth.setScreenDimEnabled(false); } catch (e) {}
     } else if (navigator.wakeLock) { navigator.wakeLock.request('screen').catch(() => {}); }
-    await run(4);
+    await run(auto ? 2 : 4, auto);
   }
   function explain(e) {
     if (e.name === 'NotFoundError') {
@@ -1114,6 +1513,7 @@
   async function syncNow() {
     if (syncing || !getKey() || location.protocol !== 'https:') return;
     syncing = true;
+    await sessionsReady;
     persistSession();
     let sent = 0, failed = null;
     try {
@@ -1129,15 +1529,44 @@
         const r = await cloudPost({ session: { id: s.id, start: s.start, end: s.end, source: s.source, serial: s.serial, firmware: s.firmware }, from: { hr: y.hr, rr: y.rr }, hr, rr });
         if (!r.ok) { failed = r.status; break; }
         const done = { hr: y.hr + hr.length, rr: y.rr + rr.length, end: hr.length + y.hr >= s.hr.length ? s.end : y.end };
-        if (session && session.id === s.id) session.synced = done;
-        const fresh = loadSessions(), f = fresh.find((x) => x.id === s.id);
-        if (f) { f.synced = done; saveSessions(fresh); }
+        s.synced = done;
+        await saveSession(s);
         sent++;
+      }
+      // Records from the band's memory, up to an hour per upload.
+      for (let round = 0; round < 500 && !failed; round++) {
+        const blocks = await DB.unsent(80);
+        if (!blocks.length) break;
+        const byLen = new Map();
+        for (const r of [].concat(...blocks.map(DB.split))) { if (!byLen.has(r.length)) byLen.set(r.length, []); byLen.get(r.length).push(r); }
+        for (const [len, recs] of byLen) {
+          const p = await DB.pack(recs);
+          const r = await cloudPost({ records: Object.assign(p, { id: blocks[0].id + '|' + blocks[blocks.length - 1].id + '|' + blocks.length + '|' + len,
+            serial: bandInfo.serial, t0: Math.min(...blocks.map((b) => b.t0)), t1: Math.max(...blocks.map((b) => b.t1)) }) });
+          if (!r.ok) { failed = r.status; break; }
+          sent++;
+        }
+        if (!failed) await DB.markSent(blocks);
       }
       if (failed) { log('Cloud sync failed: ' + failed); await cloudStatus(); }
       else if (sent) { lastSync = new Date(); log('Cloud sync: ' + sent + ' upload(s).'); cloudMsg('Backed up ' + lastSync.toLocaleTimeString()); }
     } catch (e) { log('Cloud sync error: ' + e.message); cloudMsg('Offline. Sessions stay on this phone and upload later.'); }
     syncing = false;
+  }
+  // A new or wiped phone gets the band records back from the cloud.
+  async function restore() {
+    try {
+      if (await DB.count()) return;
+      let after = 0, n = 0;
+      for (;;) {
+        const r = await fetch('/api/records?after=' + after, { headers: { authorization: 'Bearer ' + getKey() } });
+        if (!r.ok) return;
+        const rows = (await r.json()).records;
+        if (!rows.length) break;
+        for (const row of rows) { const recs = await DB.unpack(row); await DB.saveRecords(recs, true); n += recs.length; after = row.seq; }
+      }
+      if (n) { DB.flush(); showHistory(); log('Restored ' + n + ' records from the cloud.'); }
+    } catch (e) { log('Restore: ' + C.errText(e)); }
   }
   // A setup link like https://whoop.sauravsood.com/#key=... saves the key once.
   (function () {
@@ -1147,7 +1576,7 @@
   $('keySave').onclick = async () => { setKey($('keyIn').value.trim()); $('keyIn').value = ''; await cloudStatus(); syncNow(); };
   $('syncNow').onclick = async () => { await cloudStatus(); await syncNow(); };
   setInterval(syncNow, 60000);
-  cloudStatus().then((s) => { if (s && s.authorized) syncNow(); });
+  cloudStatus().then(async (s) => { if (s && s.authorized) { await restore(); syncNow(); } });
 
   // ---------- buttons ----------
   $('connect').onclick = async () => {
@@ -1167,14 +1596,14 @@
     if (!band || band.gone || pairingNow || !transport || transport.hrsOnly) return;
     if (!$('pair').dataset.armed) {
       $('pair').dataset.armed = '1'; $('pair').textContent = 'Lights are blue, pair now';
-      msg('warn', 'Optional. Heart rate works without this.\n1. Take the band off and tap the top firmly, 5 to 8 times, until its lights flash blue.\n2. Tap "Lights are blue, pair now".\n3. Tap Pair if the iPhone asks.\nThe link may drop. If it does, heart rate comes back by itself.');
+      msg('warn', 'Do this once. It lets the band hand over what it recorded while Bluefy was closed.\n1. Take the band off and tap the top firmly, 5 to 8 times, until its lights flash blue.\n2. Tap "Lights are blue, pair now".\n3. Tap Pair if the iPhone asks.\nThe link may drop. If it does, heart rate comes back by itself.');
       return;
     }
-    delete $('pair').dataset.armed; $('pair').textContent = 'Unlock battery and history';
+    delete $('pair').dataset.armed; $('pair').textContent = 'Unlock stored history';
     msg('warn', 'Pairing… this can take 30 seconds. Tap Pair if the iPhone asks.');
     log('Pairing asked for by you.');
     const p = await runPairing(band, 30000);
-    if (p.ok) { if (!/firmware/.test($('msg').textContent)) msg('good', 'Unlocked.'); }
+    if (p.ok) msg('good', 'Unlocked for good. The band now catches up by itself every time you open this page.\nKeep the page on screen while it syncs.');
     else msg('warn', 'The band did not accept pairing (' + p.reason + '). Heart rate keeps working without it.');
     uploadLog();
   };
@@ -1184,40 +1613,33 @@
     else if (navigator.clipboard) navigator.clipboard.writeText(text);
   };
   $('copyLog').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(logLines.join('\n')); };
-  $('history').onclick = async () => {
-    if (!band) return;
-    $('history').disabled = true; $('hist').textContent = 'checking (up to 15 s)…';
-    try {
-      const h = await band.checkHistory(15000);
-      log('History check: ' + JSON.stringify(h));
-      if (!demo) cloudPost({ historyCheck: { t: Date.now(), serial: bandInfo.serial, firmware: bandInfo.firmware, records: h.records, used: h.range ? h.range.used : null, status: h.status } }).catch(() => {});
-      const range = h.range ? (h.range.used + ' records on the band') : 'size unknown';
-      if (h.records > 0) {
-        $('hist').textContent = 'unlocked · ' + range;
-        msg('good', 'Your band is handing over stored history (' + h.records + ' records came through in the test). Nothing was deleted from the band.');
-      } else {
-        $('hist').textContent = 'locked · ' + range;
-        msg('warn', 'The band kept its stored history to itself (0 records came through). This is the firmware lock. Live heart rate and HRV still work, and this page records them while it is open.');
-      }
-    } catch (e) { $('hist').textContent = 'check failed'; log('History error: ' + e.message); }
-    $('history').disabled = false;
-  };
+  $('history').onclick = () => syncHistory();
   // An iPhone pairing prompt usually takes focus from the page: a hint that it appeared.
   ['blur', 'focus'].forEach((k) => window.addEventListener(k, () => { if (pairingNow) log('Page ' + k + ' during pairing.'); }));
   window.addEventListener('pagehide', persistSession);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { persistSession(); syncNow(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { log('App hidden.'); persistSession(); DB.flush(); syncNow(); return; }
+    log('App back on screen.');
+    // iOS pauses the page in the background and the link may have died unnoticed.
+    if (demo || !wantConnected || connecting || !band) return;
+    setTimeout(() => {
+      if (connecting || !wantConnected) return;
+      if (band.gone || !band.hrsAlive) { log('Link went quiet in the background: reconnecting.'); band.linkLost(); if (transport) transport.disconnect(); if (!connecting) { status('Reconnecting…'); run(20); } }
+      else syncHistory();
+    }, 4000);
+  });
 
   // One-tap reconnect to a band this browser already has permission for.
   if (navigator.bluetooth && navigator.bluetooth.getDevices) {
-    navigator.bluetooth.getDevices().then((ds) => {
+    navigator.bluetooth.getDevices().then(async (ds) => {
       const d = ds.find((x) => /whoop/i.test(x.name || '')) || ds[0];
-      if (d) { device = d; $('reconnect').classList.remove('hidden'); $('reconnect').textContent = 'Reconnect ' + (d.name || 'band'); }
+      if (d) { device = d; $('reconnect').classList.remove('hidden'); $('reconnect').textContent = 'Reconnect ' + (d.name || 'band');
+        await sessionsReady; if (!wantConnected) { log('Reconnecting to the known band by itself.'); start(d, true); } }
     }).catch(() => {});
   }
   if (!navigator.bluetooth) {
     msg('warn', 'Open this page in the free Bluefy app to connect your band. Safari on iPhone has no Bluetooth for web pages. You can try the demo here.');
   }
-  renderSessions();
+  showHistory();
   log('Ready. Bluetooth API: ' + (navigator.bluetooth ? 'yes' : 'no'));
 })();
 </script>

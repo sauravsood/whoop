@@ -34,7 +34,7 @@ const assert = require('assert');
       await page.waitForTimeout(3000); await page.click('#pair'); await page.click('#pair');
       await page.waitForTimeout(10000); await live(txt);
       assert.strictEqual(await txt('fw'), '50.43.2.0');
-      const rate = await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('strap.sessions.v1') || '[]')[0]; return s ? s.hr.length : 0; });
+      const rate = await page.evaluate(async () => { const s = (await StrapStore.sessions())[0]; return s ? s.hr.length : 0; });
       assert.ok(rate <= 15, 'samples counted twice: ' + rate);
     }),
     scene('link drops at random: reconnects', [{ dropAfterMs: 3000 }, {}], async (page, txt) => {
@@ -50,6 +50,44 @@ const assert = require('assert');
     scene('nothing works: gives up and asks for the log', { hrs: false, bond: 'drop', dropMs: 300 }, async (page, txt) => {
       await page.waitForTimeout(14000);
       assert.strictEqual(await txt('status'), 'Not connected'); assert.match(await txt('msg'), /Share log/);
+    }),
+    scene('history syncs after unlocking, survives a drop, nothing lost', { historyLocked: false, historyRecords: 700, mtu: 185 }, async (page, txt) => {
+      await page.waitForTimeout(2000);
+      // Drop the link in the middle of the sync, right after a batch was saved.
+      await page.evaluate(() => { const f = StrapStore.saveRecords; let n = 0; StrapStore.saveRecords = async (r, u) => { await f(r, u); if (++n === 4) window.sim.drop(); }; });
+      await page.click('#pair'); await page.click('#pair');
+      await page.waitForTimeout(12000); await live(txt);
+      const got = await page.evaluate(async () => {
+        const f = window.simFlash, d = await StrapData.range(f.start * 1000, (f.start + 700) * 1000);
+        return { links: window.simLinks, trim: f.trim, bad: f.badAcks, secs: new Set(d.temp.map((x) => x[0])).size, rows: d.temp.length };
+      });
+      assert.deepStrictEqual(got, { links: 2, trim: 700, bad: 0, secs: 700, rows: 700 });
+      assert.match(await txt('hist'), /synced to/);
+    }),
+    scene('band withholds history: says so, heart rate goes on', {}, async (page, txt) => {
+      await page.waitForTimeout(2000); await page.click('#pair'); await page.click('#pair');
+      await page.waitForTimeout(24000); await live(txt);
+      assert.match(await txt('msg'), /none of its stored history/); assert.strictEqual(await txt('hist'), 'held back by the band');
+      assert.strictEqual(await page.evaluate(() => window.sim.commandsSeen.includes(0x17)), false);
+    }),
+    scene('reopening the page reconnects and catches up without a tap', { historyLocked: false, historyRecords: 100, mtu: 185 }, async (page, txt) => {
+      await page.waitForTimeout(1500); await page.click('#pair'); await page.click('#pair'); await page.waitForTimeout(3000);
+      await page.addInitScript(() => { window.known = true; });
+      await page.reload(); await page.waitForTimeout(5000); await live(txt);
+      assert.strictEqual(await page.evaluate(() => window.simFlash.trim), 100);
+    }),
+    scene('storage fails: sync stops, the band keeps its records', { historyLocked: false, historyRecords: 200, mtu: 185 }, async (page, txt) => {
+      await page.waitForTimeout(1500);
+      await page.evaluate(() => { StrapStore.saveRecords = async () => { throw new Error('full'); }; });
+      await page.click('#pair'); await page.click('#pair'); await page.waitForTimeout(3000); await live(txt);
+      assert.strictEqual(await page.evaluate(() => window.simFlash.trim), 0);
+      assert.match(await txt('msg'), /Nothing was lost/);
+    }),
+    scene('old sessions move to the new storage', { hrs: true }, async (page) => {
+      await page.evaluate(() => localStorage.setItem('strap.sessions.v1', JSON.stringify([{ id: 5, start: 5, end: 65005, source: 'band', hr: [[5, 60], [1005, 61]], rr: [] }])));
+      await page.reload(); await page.waitForTimeout(500);
+      const r = await page.evaluate(async () => [(await StrapStore.sessions()).some((s) => s.id === 5 && s.hr.length === 2), localStorage.getItem('strap.sessions.v1')]);
+      assert.deepStrictEqual(r, [true, null]);
     }),
     scene('disconnect button stops it for good', {}, async (page, txt) => {
       await page.waitForTimeout(3000); await page.click('#disconnect'); await page.waitForTimeout(5000);

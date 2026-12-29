@@ -1,24 +1,26 @@
 const assert = require('assert');
 const C = require('../src/core.js');
+const Store = require('../src/store.js');
 const { createSimTransport } = require('../src/sim.js');
 
 let passed = 0;
+const jobs = [], run = (f) => jobs.push(f());
 async function t(name, fn) {
   try { await fn(); passed++; console.log('ok  ' + name); }
   catch (e) { console.log('FAIL ' + name + '\n  ' + (e.stack || e)); process.exitCode = 1; }
 }
 
 (async () => {
-  await t('gen5 hello frame matches the hardware capture byte for byte', () => {
+  run(() => t('gen5 hello frame matches the hardware capture byte for byte', () => {
     const f = C.buildCommand(C.GEN5, 1, C.OP.hello, [0x01]);
     assert.strictEqual(C.hex(f), 'aa 01 08 00 00 01 e6 71 23 01 91 01 36 3e 5c 8d');
-  });
-  await t('crc8 table matches the published table', () => {
+  }));
+  run(() => t('crc8 table matches the published table', () => {
     // first and last entries of the table in the OpenStrap source
     assert.strictEqual(C.crc8([1]), 7);
     assert.strictEqual(C.crc8([255]), 243);
-  });
-  await t('reassembler joins split notifications and skips garbage', () => {
+  }));
+  run(() => t('reassembler joins split notifications and skips garbage', () => {
     const a = C.buildFrame(C.GEN5, [0x28, 2, 1, 2, 3, 4, 0, 0, 70, 0], [1, 0]);
     const b = C.buildFrame(C.GEN5, [0x30, 0, 9, 0], [1, 0]);
     const all = new Uint8Array([0x13, 0x37, ...a, ...b]);
@@ -28,27 +30,27 @@ async function t(name, fn) {
     assert.strictEqual(got.length, 2);
     assert.strictEqual(got[0][8], 70);
     assert.strictEqual(got[1][0], 0x30);
-  });
-  await t('corrupt frame is rejected', () => {
+  }));
+  run(() => t('corrupt frame is rejected', () => {
     const a = C.buildFrame(C.GEN5, [0x28, 2, 1, 2, 3, 4, 0, 0, 70, 0], [1, 0]);
     a[12] ^= 0xff;
     assert.strictEqual(new C.Reassembler(C.GEN5).feed(a).length, 0);
-  });
-  await t('realtime packet decodes hr, rr and wear', () => {
+  }));
+  run(() => t('realtime packet decodes hr, rr and wear', () => {
     const inner = new Uint8Array([0x28, 2, 0x10, 0, 0, 0x68, 0, 0, 64, 2, 0xe8, 3, 0xf0, 3, 0, 0, 0, 0, 1, 0]);
     const m = C.parseRealtime(inner);
     assert.deepStrictEqual([m.hr, m.rr, m.wearing], [64, [1000, 1008], true]);
-  });
-  await t('standard heart-rate measurement decodes', () => {
+  }));
+  run(() => t('standard heart-rate measurement decodes', () => {
     const m = C.parseHrsMeasurement(new Uint8Array([0x16, 72, 0x00, 0x04]));
     assert.deepStrictEqual([m.hr, m.rr, m.wearing], [72, [1000], true]);
-  });
-  await t('rmssd needs adjacent beats and drops outliers', () => {
+  }));
+  run(() => t('rmssd needs adjacent beats and drops outliers', () => {
     const beats = [];
     for (let i = 0; i < 12; i++) beats.push({ rr: 1000 + (i % 2 ? 30 : -30), adj: i > 0 });
     assert.ok(Math.abs(C.rmssd(beats).value - 60) < 0.01);
     assert.strictEqual(C.rmssd(beats.map((b) => ({ ...b, adj: false }))).value, null);
-  });
+  }));
 
   async function connectSim(opts) {
     const tr = createSimTransport(Object.assign({ liveMs: 50 }, opts));
@@ -63,7 +65,7 @@ async function t(name, fn) {
     return { tr, band, ev, res };
   }
 
-  await t('simulated band: connect, read firmware, set clock, stream live HR', async () => {
+  run(() => t('simulated band: connect, read firmware, set clock, stream live HR', async () => {
     const { tr, ev } = await connectSim({ mtu: 20 });
     assert.strictEqual(ev.hello.firmware, '50.43.2.0');
     assert.strictEqual(ev.hello.serial, 'SIM5000123');
@@ -77,69 +79,157 @@ async function t(name, fn) {
     await C.sleep(50);
     assert.ok(ev.battery.some((b) => b.battery === 55));
     tr.disconnect();
-  });
-  await t('works with large notifications too (mtu 185)', async () => {
+  }));
+  run(() => t('works with large notifications too (mtu 185)', async () => {
     const { tr, ev } = await connectSim({ mtu: 185, rtcSet: true });
     assert.ok(!tr.commandsSeen.includes(C.OP.setClock), 'clock already right, no set');
     await C.sleep(200);
     assert.ok(ev.live.length >= 2);
     tr.disconnect();
-  });
-  await t('history check on a locked band reports refusal, deletes nothing', async () => {
+  }));
+  // ---- stored history ----
+  const quick = { firstMs: 1200, idleMs: 1500, graceMs: 30 };
+  const saver = () => { const got = new Map(); let dup = 0; return { got, dups: () => dup,
+    save: async (recs) => { for (const r of recs) { const k = C.recordKey(r); if (got.has(k)) dup++; got.set(k, r); } } }; };
+  run(() => t('history: a locked band is reported as withheld, nothing acknowledged', async () => {
     const { tr, band } = await connectSim({ historyLocked: true });
-    const h = await band.checkHistory(1500);
-    assert.strictEqual(h.records, 0);
-    assert.strictEqual(h.range.used, 400);
-    assert.ok(!tr.commandsSeen.includes(0x17), 'never acknowledges (no trim)');
+    const h = await band.syncHistory({ ...quick, save: async () => assert.fail('nothing to save') });
+    assert.strictEqual(h.result, 'withheld'); assert.strictEqual(h.records, 0); assert.strictEqual(h.range.used, 40);
+    assert.ok(!tr.commandsSeen.includes(C.OP.historyResult), 'never acknowledges');
     assert.ok(tr.commandsSeen.includes(C.OP.abortHistory));
     tr.disconnect();
-  });
-  await t('history check on an open band counts records', async () => {
-    const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 30 });
-    const h = await band.checkHistory(5000);
-    assert.strictEqual(h.records, 30);
-    assert.strictEqual(h.batchDeclared, 30);
-    assert.ok(!tr.commandsSeen.includes(0x17));
+  }));
+  run(() => t('history: every record is stored once, in batches, and decodes', async () => {
+    const flash = {}, s = saver();
+    const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 230, flash, mtu: 185 });
+    const h = await band.syncHistory({ ...quick, save: s.save });
+    assert.deepStrictEqual([h.result, h.records, h.batches, s.got.size, flash.trim, flash.badAcks], ['complete', 230, 5, 230, 230, 0]);
+    const r = C.parseRecord([...s.got.values()][0]);
+    assert.ok(r.hr > 40 && r.hr < 80 && r.rr.length === 1 && r.skinTemp > 30 && r.sleep === 1 && r.ok);
+    assert.strictEqual(h.newest, flash.start + 229);
     tr.disconnect();
-  });
-  await t('R-R from a WHOOP 5.0 heart rate packet is read as ms', () => {
+  }));
+  run(() => t('history: the band is told "ok" only after the save has finished', async () => {
+    const flash = {}; let saving = 0;
+    const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 120, flash, mtu: 185 });
+    const h = await band.syncHistory({ ...quick, save: async () => { const before = flash.trim; await C.sleep(150); assert.strictEqual(flash.trim, before); saving++; } });
+    assert.strictEqual(saving, 3); assert.strictEqual(h.result, 'complete');
+    tr.disconnect();
+  }));
+  run(() => t('history: storage failure stops the sync and the band keeps the data', async () => {
+    const flash = {}; let n = 0;
+    const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 200, flash, mtu: 185 });
+    const h = await band.syncHistory({ ...quick, save: async () => { if (++n === 3) throw new Error('disk full'); } });
+    assert.deepStrictEqual([h.result, flash.trim], ['storage', 100]);
+    tr.disconnect();
+  }));
+  run(() => t('history: link drops mid-sync, the next sync carries on with no loss', async () => {
+    const flash = {}, s = saver();
+    const one = await connectSim({ historyLocked: false, historyRecords: 400, flash, mtu: 185 });
+    let n = 0;
+    const h1 = await one.band.syncHistory({ ...quick, save: async (r) => { await s.save(r); if (++n === 3) one.tr.drop(); } });
+    assert.strictEqual(h1.result, 'dropped'); assert.strictEqual(flash.trim, 100); // batch 3 was saved, not acknowledged
+    const two = await connectSim({ historyLocked: false, flash, mtu: 185 });
+    const h2 = await two.band.syncHistory({ ...quick, save: s.save });
+    assert.deepStrictEqual([h2.result, s.got.size, flash.trim, s.dups()], ['complete', 400, 400, 50]);
+    two.tr.disconnect();
+  }));
+  run(() => t('history: a lost record is asked for again before the batch is accepted', async () => {
+    const flash = {}, s = saver();
+    const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 100, flash, mtu: 185, loseRecord: 70 });
+    const h = await band.syncHistory({ ...quick, save: s.save });
+    assert.deepStrictEqual([h.result, s.got.size, h.refusals], ['complete', 100, 1]);
+    tr.disconnect();
+  }));
+  run(() => t('history: a record that never arrives is not acknowledged away', async () => {
+    const flash = {}, s = saver();
+    const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 100, flash, mtu: 185, loseRecord: 70, loseTimes: 999 });
+    const h = await band.syncHistory({ ...quick, save: s.save });
+    assert.deepStrictEqual([h.result, h.refusals, flash.trim], ['incomplete', 15, 50]);
+    tr.disconnect();
+  }));
+  run(() => t('history: an extra packet cannot hide a lost record', async () => {
+    const flash = {}, s = saver(); // the count says one fewer, as if an event had filled the gap
+    const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 100, flash, mtu: 185, loseRecord: 70, extraCount: -1 });
+    const h = await band.syncHistory({ ...quick, save: s.save });
+    assert.deepStrictEqual([h.result, s.got.size], ['complete', 100]);
+    tr.disconnect();
+  }));
+  run(() => t('history: a count that is always 1 too high does not wedge the sync', async () => {
+    const flash = {}, s = saver();
+    const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 60, flash, mtu: 185, extraCount: 1 });
+    const h = await band.syncHistory({ ...quick, save: s.save });
+    assert.deepStrictEqual([h.result, s.got.size], ['complete', 60]);
+    tr.disconnect();
+  }));
+  run(() => t('history: live heart rate keeps flowing during the sync', async () => {
+    const { tr, band, ev } = await connectSim({ historyLocked: false, historyRecords: 300, mtu: 185 });
+    const n = ev.live.length;
+    await band.syncHistory({ ...quick, save: () => C.sleep(60) });
+    assert.ok(ev.live.length >= n + 4);
+    tr.disconnect();
+  }));
+  run(() => t('packing for upload is lossless and much smaller', async () => {
+    const s = saver();
+    const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 1000, mtu: 512 });
+    await band.syncHistory({ ...quick, save: s.save });
+    const recs = [...s.got.values()], p = await Store.pack(recs);
+    assert.deepStrictEqual(await Store.unpack(p), recs);
+    console.log('    1000 records: ' + recs.length * recs[0].length + ' -> ' + Math.round(p.data.length * 0.75) + ' bytes');
+    tr.disconnect();
+  }));
+  run(() => t('merged data: band records beat live samples for the same seconds', async () => {
+    const s = saver();
+    const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 60, mtu: 512 });
+    await band.syncHistory({ ...quick, save: s.save });
+    const recs = [...s.got.values()], t0 = C.u32(recs[0], 7) * 1000;
+    const live = { source: 'band', start: t0, end: t0 + 200000, hr: [[t0 + 5000, 99], [t0 + 150000, 77]], rr: [[t0 + 5000, 800, 1], [t0 + 150000, 810, 1]] };
+    const m = Store.merge(recs.concat(recs.slice(0, 10)), [live, { ...live, source: 'demo' }], t0, t0 + 1e6);
+    assert.strictEqual(m.hr.length, 61); assert.strictEqual(m.hr[60][1], 77);
+    assert.strictEqual(m.rr.length, 61); assert.strictEqual(m.rr[60][2], 0);
+    assert.ok(m.rr.slice(1, 60).every((x) => x[2] === 1));
+    assert.strictEqual(m.temp.length, 60);
+    tr.disconnect();
+  }));
+  run(() => t('R-R from a WHOOP 5.0 heart rate packet is read as ms', () => {
     const m = C.parseHrsMeasurement(new Uint8Array([0x16, 72, 0xe8, 0x03]), true);
     assert.deepStrictEqual([m.hr, m.rr], [72, [1000]]);
-  });
-  await t('heart rate streams with no pairing and sends the band nothing', async () => {
+  }));
+  run(() => t('heart rate streams with no pairing and sends the band nothing', async () => {
     const { tr, ev, res } = await connectSim({ bond: 'refuse', noPair: true });
     await C.sleep(200);
     assert.strictEqual(res.hr, true);
     assert.ok(ev.live.length >= 2 && ev.live[0].beats.length === 1);
     assert.strictEqual(tr.commandsSeen.length, 0);
     tr.disconnect();
-  });
-  await t('pairing refused: link is held and heart rate keeps flowing', async () => {
+  }));
+  run(() => t('pairing refused: link is held and heart rate keeps flowing', async () => {
     const { tr, ev, res } = await connectSim({ bond: 'refuse', holdMs: 600 });
     assert.deepStrictEqual(res, { ok: false, reason: 'refused' });
     const n = ev.live.length; await C.sleep(200);
     assert.ok(ev.live.length > n);
     tr.disconnect();
-  });
-  await t('pairing prompt takes a while: retries, then pairs', async () => {
+  }));
+  run(() => t('pairing prompt takes a while: retries, then pairs', async () => {
     const { tr, res, ev } = await connectSim({ bond: 'prompt', bondAfterMs: 500 });
     assert.strictEqual(res.ok, true);
     assert.strictEqual(ev.hello.firmware, '50.43.2.0');
     assert.ok(!tr.commandsSeen.includes(C.OP.toggleHr), 'no second heart rate stream');
     tr.disconnect();
-  });
-  await t('band drops the link on the hello: reported at once, no hang', async () => {
+  }));
+  run(() => t('band drops the link on the hello: reported at once, no hang', async () => {
     const t0 = Date.now();
     const { res } = await connectSim({ bond: 'drop', dropMs: 300 });
     assert.deepStrictEqual(res, { ok: false, reason: 'dropped' });
     assert.ok(Date.now() - t0 < 2000);
-  });
-  await t('no standard heart rate: falls back to the private stream', async () => {
+  }));
+  run(() => t('no standard heart rate: falls back to the private stream', async () => {
     const { tr, ev, res } = await connectSim({ hrs: false });
     assert.strictEqual(res.ok, true);
     await C.sleep(200);
     assert.ok(ev.live.length >= 2 && ev.live[0].fromWhoop);
     tr.disconnect();
-  });
+  }));
+  await Promise.all(jobs);
   console.log(passed + ' passed');
 })();

@@ -26,7 +26,7 @@
   const PT = { command: 0x23, response: 0x24, realtime: 0x28, realtimeRaw: 0x2b,
     history: 0x2f, event: 0x30, meta: 0x31, console: 0x32 };
   const OP = { toggleHr: 0x03, setClock: 0x0a, getClock: 0x0b, abortHistory: 0x14,
-    sendHistory: 0x16, getBattery: 0x1a, getDataRange: 0x22, helloGen4: 0x23, hello: 0x91 };
+    sendHistory: 0x16, historyResult: 0x17, getBattery: 0x1a, getDataRange: 0x22, helloGen4: 0x23, hello: 0x91 };
   const META = { start: 1, end: 2, complete: 3 };
   const EV = { battery: 3, chargingOn: 7, chargingOff: 8, wristOn: 9, wristOff: 10, doubleTap: 14 };
   const STATUS = ['failed', 'ok', 'pending', 'unsupported'];
@@ -215,6 +215,39 @@
     return { hr, rr, wearing: contact };
   }
 
+  // ---- stored records ------------------------------------------------------
+  // Packets the band counts towards a history batch (everything but metadata).
+  const COUNTED = new Set([0x2f, 0x30, 0x32, 0x35, 0x36, 0x37]);
+  // Same key for a record that the band sends twice.
+  const recordKey = (r) => u32(r, 7) + '.' + u16(r, 11) + '.' + r[1] + '.' + u32(r, 3);
+  const i16 = (b, o) => (u16(b, o) << 16) >> 16;
+  const f32 = (b, o) => new DataView(b.buffer, b.byteOffset + o, 4).getFloat32(0, true);
+  // One stored record (a history frame's inner bytes). Version 18 is the
+  // once-a-second summary; other versions are raw sensor buffers that we keep
+  // but do not decode. A field that is out of range comes back as null.
+  function parseRecord(b) {
+    if (b[0] !== PT.history || b.length < 13) return null;
+    const unix = u32(b, 7);
+    const r = { version: b[1], index: u32(b, 3), t: Math.round(unix * 1000 + u16(b, 11) / 32.768), ok: plausibleUnix(unix) };
+    if (b[1] !== 18 || b.length < 109) return r;
+    r.hr = b[14] >= 25 && b[14] <= 230 ? b[14] : null;
+    r.rr = [];
+    if (b[15] <= 4) for (let i = 0; i < b[15]; i++) { const v = u16(b, 16 + 2 * i); if (v >= 250 && v <= 2500) r.rr.push(v); }
+    const g = (o) => { const v = f32(b, o); return Number.isFinite(v) && Math.abs(v) <= 16 ? v : null; };
+    const m = g(33), a = [g(37), g(41), g(45)];
+    r.motion = m != null && m >= 0 ? m : null;
+    r.accel = a.includes(null) ? null : a;
+    r.steps = u16(b, 49);
+    r.activity = b[55] <= 2 ? b[55] : null;
+    const st = i16(b, 65);
+    r.skinTemp = st === -5000 ? null : st / 100;
+    r.sleep = (b[73] >> 4) & 3; // 0 wake, 1 still, 2 asleep, 3 up
+    r.spo2Raw = b[74]; // encoding unknown: never shown as a percentage
+    const q = f32(b, 105);
+    r.quality = Number.isFinite(q) ? q : null;
+    return r;
+  }
+
   // ---- HRV -------------------------------------------------------------------
   // beats: [{t: ms arrival, rr: ms, adj: bool (follows the previous beat)}]
   function rmssd(beats) {
@@ -235,7 +268,7 @@
     constructor(transport, hooks) {
       this.t = transport; this.p = transport.profile; this.h = hooks || {};
       this.seq = 0; this.waiters = []; this.state = {}; this.lastBeat = 0;
-      this.historyRun = null;
+      this.sync = null;
       this.asm = {}; this.hrsCount = 0; this.lastHrs = 0; this.gone = false;
     }
     log(m) { if (this.h.log) this.h.log(m); }
@@ -362,6 +395,11 @@
     drop(w) { this.waiters = this.waiters.filter((x) => x !== w); }
 
     onFrame(inner) {
+      const run = this.sync;
+      if (run && (COUNTED.has(inner[0]) || inner[0] === PT.meta)) {
+        run.seen++; run.last = Date.now();
+        if (COUNTED.has(inner[0])) run.traffic++;
+      }
       switch (inner[0]) {
         case PT.response: {
           const r = parseResponse(inner);
@@ -386,15 +424,14 @@
           return;
         }
         case PT.history:
-          if (this.historyRun) { this.historyRun.records++; this.historyRun.last = Date.now(); }
+          if (this.sync && inner.length >= 13) this.sync.recs.set(recordKey(inner), inner);
           return;
         case PT.meta: {
-          const m = parseMeta(inner);
-          if (m && this.historyRun) {
-            this.historyRun.last = Date.now();
-            if (m.sub === META.end) this.historyRun.ended = m;
-            if (m.sub === META.complete) this.historyRun.complete = true;
-          }
+          const m = parseMeta(inner), run = this.sync;
+          if (!m || !run) return;
+          if (m.sub === META.start) run.traffic = 0;
+          if (m.sub === META.end) run.chain = run.chain.then(() => run.onEnd(m));
+          if (m.sub === META.complete) run.chain = run.chain.then(() => run.onComplete());
           return;
         }
         default:
@@ -409,31 +446,114 @@
       this.emit('onLive', { t: now, hr, beats, wearing, fromWhoop });
     }
 
-    // Non-destructive history check: ask what the band holds, ask it to send,
-    // count what arrives, then abort WITHOUT acknowledging, so nothing is
-    // deleted from the band.
-    async checkHistory(waitMs) {
-      const out = { range: null, records: 0, refused: false, status: null };
-      const rr = await this.command(OP.getDataRange, this.p.gen === 5 ? [] : [0x00], 4000);
-      if (rr && rr.status === 1) out.range = parseDataRange(rr.body);
-      this.historyRun = { records: 0, last: Date.now(), ended: null, complete: false };
-      const r = await this.command(OP.sendHistory, this.p.gen === 5 ? [] : [0x00], 4000);
-      out.status = r ? STATUS[r.status] || String(r.status) : 'no reply';
-      if (!r || r.status !== 1) out.refused = true;
-      const deadline = Date.now() + (waitMs || 15000);
-      while (!out.refused && Date.now() < deadline) {
-        const run = this.historyRun;
-        if (run.ended || run.complete) break;
-        if (run.records === 0 && Date.now() - run.last > 6000) break;
-        await sleep(250);
-      }
-      out.records = this.historyRun.records;
-      out.batchDeclared = this.historyRun.ended ? this.historyRun.ended.count : null;
-      out.complete = this.historyRun.complete;
-      this.historyRun = null;
-      await this.command(OP.abortHistory, [0x00], 2000);
-      if (!this.hrsAlive) await this.liveOn(); // some firmware pauses live data during offload
+    // ---- stored history ----
+    // The band sends its oldest unacknowledged records in short batches and waits
+    // for an answer after each. Our "ok" lets the band reuse that memory, so it is
+    // only sent once `save` has stored the whole batch. Anything we do not
+    // acknowledge is offered again next time.
+    // opt.save(records) must resolve only when the records are safely stored.
+    // result: 'complete' | 'empty' | 'withheld' | 'refused' | 'stalled' |
+    //         'dropped' | 'storage' | 'incomplete' | 'stopped'
+    async syncHistory(opt) {
+      const o = Object.assign({ firstMs: 20000, idleMs: 30000, graceMs: 300, maxRefusals: 15 }, opt);
+      const out = { result: null, range: null, status: null, records: 0, batches: 0, refusals: 0, newest: null };
+      if (this.sync) return Object.assign(out, { result: 'stopped' });
+      const run = this.sync = { recs: new Map(), traffic: 0, seen: 0, last: Date.now(), chain: Promise.resolve(),
+        lastToken: null, lastAckAt: 0, lastIndex: null, streak: 0, gapTries: 0, realGaps: 0, done: null };
+      const finish = (r) => { if (!run.done) run.done = r; };
+      const store = async () => {
+        const recs = Array.from(run.recs.values());
+        if (!recs.length) return true;
+        try { await o.save(recs); } catch (e) { this.log('Could not store a batch: ' + errText(e)); finish('storage'); return false; }
+        out.records += recs.length;
+        for (const r of recs) { const t = u32(r, 7); if (plausibleUnix(t) && t > (out.newest || 0)) out.newest = t; }
+        return true;
+      };
+      const answer = async (body) => {
+        for (let k = 0; k < 3 && !this.gone; k++) {
+          try { await this.t.write(buildCommand(this.p, this.nextSeq(), OP.historyResult, body)); return true; }
+          catch (e) { this.log('History answer failed: ' + errText(e)); await sleep(200); }
+        }
+        return false;
+      };
+      run.onEnd = async (m) => {
+        if (run.done || this.gone) return;
+        if (!m.token) return finish('incomplete');
+        const word = u32(m.token, 0), key = m.token.join();
+        if (word === 0xfefefefe || word === 0xfdfdfdfd) return finish('incomplete'); // special modes: never answer
+        if (key === run.lastToken && !run.recs.size) { // the band missed our answer
+          if (Date.now() - run.lastAckAt > 1500) { await answer([1].concat(m.token)); run.lastAckAt = Date.now(); }
+          return;
+        }
+        // Events travel on another characteristic and can trail the marker.
+        const enough = () => m.count == null || run.traffic >= m.count || run.recs.size >= m.count;
+        if (!enough()) await sleep(o.graceMs);
+        if (!enough()) {
+          const short = m.count - run.traffic;
+          // After repeated tries, allow for up to 2 lost non-record packets, but only
+          // when the record numbers prove that no record is missing.
+          if (!(run.streak >= 3 && short <= 2 && this.unbroken(run))) {
+            run.streak++; out.refusals++;
+            this.log('Batch short: got ' + run.traffic + ' of ' + m.count + ', asking again (' + run.streak + ').');
+            run.traffic = 0;
+            if (run.streak >= o.maxRefusals) return finish('incomplete');
+            await answer([0, 0]);
+            return;
+          }
+        }
+        // An unrelated packet can hide a lost record from the count, so a jump in
+        // the record numbers is asked for again too. If it stays, it is real.
+        if (run.realGaps < 2 && !this.unbroken(run)) {
+          if (run.gapTries < 1) {
+            run.gapTries++; out.refusals++; run.traffic = 0;
+            this.log('Record numbers jump in this batch, asking again.');
+            await answer([0, 0]);
+            return;
+          }
+          run.realGaps++;
+        }
+        run.gapTries = 0;
+        if (!(await store())) return;
+        if (this.gone || run.done) return;
+        for (const r of run.recs.values()) run.lastIndex = Math.max(run.lastIndex == null ? 0 : run.lastIndex, u32(r, 3));
+        run.recs = new Map(); run.traffic = 0; run.streak = 0;
+        run.lastToken = key; run.lastAckAt = Date.now();
+        if (await answer([1].concat(m.token))) out.batches++;
+        else if (!this.gone) finish('stalled');
+        run.last = Date.now();
+        if (o.onProgress) o.onProgress(out);
+      };
+      run.onComplete = async () => { if (!run.done && (await store())) { run.recs = new Map(); finish('complete'); } };
+
+      try {
+        const rr = await this.command(OP.getDataRange, this.p.gen === 5 ? [] : [0x00], 4000);
+        if (rr && rr.status === 1) out.range = parseDataRange(rr.body);
+        if (o.onRange && out.range) o.onRange(out.range);
+        run.last = Date.now(); run.recs = new Map(); run.traffic = 0; run.seen = 0;
+        const r = await this.command(OP.sendHistory, this.p.gen === 5 ? [] : [0x00], 5000);
+        out.status = r ? STATUS[r.status] || String(r.status) : 'no reply';
+        if (r && r.status !== 1 && !run.seen) finish('refused');
+        while (!run.done) {
+          if (this.gone) finish('dropped');
+          else if (o.stopped && o.stopped()) finish('stopped');
+          else if (!run.seen && Date.now() - run.last > o.firstMs) finish(out.range && out.range.used <= 6 ? 'empty' : 'withheld');
+          else if (run.seen && Date.now() - run.last > o.idleMs) finish('stalled');
+          else await sleep(50);
+        }
+        await run.chain;
+        if (out.result === null) out.result = run.done;
+        // Stopping is not deleting: whatever was not acknowledged stays on the band.
+        if (run.done !== 'complete' && !this.gone) await this.command(OP.abortHistory, [0x00], 2000);
+      } finally { this.sync = null; }
+      if (!this.gone && !this.hrsAlive && !this.t.quiet) await this.liveOn(); // some firmware pauses live data meanwhile
       return out;
+    }
+    // Record numbers run without a gap, also from the last stored batch.
+    unbroken(run) {
+      const idx = Array.from(run.recs.values(), (r) => u32(r, 3)).sort((a, b) => a - b);
+      if (!idx.length) return true;
+      if ((run.lastIndex != null && idx[0] > run.lastIndex + 1)) return false;
+      return idx.every((v, i) => i === 0 || v - idx[i - 1] <= 1);
     }
   }
   const errText = (e) => ((e && e.name ? e.name + ': ' : '') + (e && (e.message || String(e)) || 'unknown error')).slice(0, 200);
@@ -441,7 +561,7 @@
 
   const api = { GEN5, GEN4, HRS, PT, OP, META, EV, crc8, crc16modbus, crc32, u16, u32, hex,
     buildFrame, buildCommand, Reassembler, parseResponse, parseHello5, parseRealtime,
-    parseEvent, parseMeta, parseDataRange, parseHrsMeasurement, rmssd, Band, errText, sleep };
+    parseEvent, parseMeta, parseDataRange, parseHrsMeasurement, parseRecord, recordKey, rmssd, Band, errText, sleep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.WhoopCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

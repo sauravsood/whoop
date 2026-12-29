@@ -3,6 +3,7 @@
 // how the band behaves; see createSimTransport.
 module.exports = () => {
   let links = 0;
+  window.simFlash = {}; // the band's memory, shared by every link
   const listeners = {};
   let sim = null;
   const drop = () => { dev.gatt.connected = false; if (listeners.gattserverdisconnected) listeners.gattserverdisconnected(); };
@@ -14,7 +15,7 @@ module.exports = () => {
       connect: async () => {
         const o = window.simOpts || {}, opts = Array.isArray(o) ? o[Math.min(links, o.length - 1)] : o;
         links++; window.simLinks = links;
-        sim = window.WhoopSim.createSimTransport(Object.assign({ mtu: 20 }, opts));
+        sim = window.WhoopSim.createSimTransport(Object.assign({ mtu: 20, flash: window.simFlash }, opts));
         sim.onDrop = drop; dev.gatt.connected = true;
         if (opts.dropAfterMs) setTimeout(() => sim && sim.drop(), opts.dropAfterMs);
         window.sim = sim;
@@ -42,5 +43,5 @@ module.exports = () => {
       disconnect: () => { if (sim) sim.disconnect(); if (dev.gatt.connected) drop(); },
     },
   };
-  Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: { requestDevice: async () => dev, getDevices: async () => [] } });
+  Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: { requestDevice: async () => dev, getDevices: async () => (window.known ? [dev] : []) } });
 };

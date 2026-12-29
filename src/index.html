@@ -82,10 +82,10 @@
   <div id="liveBox" class="hidden">
     <div class="row">
       <button class="ghost" id="newSession">New session</button>
-      <button class="ghost" id="history">Check stored history</button>
+      <button class="ghost" id="history">Sync stored history</button>
     </div>
     <div class="row">
-      <button class="ghost" id="pair">Unlock battery and history</button>
+      <button class="ghost" id="pair">Unlock stored history</button>
       <button class="ghost" id="disconnect">Disconnect</button>
     </div>
   </div>
@@ -97,7 +97,7 @@
       <dt>Firmware</dt><dd id="fw">-</dd>
       <dt>Battery</dt><dd id="bat">-</dd>
       <dt>Serial</dt><dd id="serial">-</dd>
-      <dt>Stored history</dt><dd id="hist">not checked</dd>
+      <dt>Stored history</dt><dd id="hist">not synced yet</dd>
     </dl>
   </section>
 
@@ -127,18 +127,19 @@
 </main>
 
 <script>/*CORE*/</script>
+<script>/*STORE*/</script>
 <script>/*SIM*/</script>
 <script>
 (function () {
   'use strict';
   const C = window.WhoopCore;
   const $ = (id) => document.getElementById(id);
-  const STORE = 'strap.sessions.v1';
+  const OLDSTORE = 'strap.sessions.v1', DB = window.StrapStore;
   let band = null, transport = null, device = null, demo = false, wantConnected = false;
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '2';
+  const LOGKEY = 'strap.log.v1', VERSION = '3';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -156,11 +157,26 @@
   function showLive(on) { $('connectBox').classList.toggle('hidden', on); $('liveBox').classList.toggle('hidden', !on); }
 
   // ---------- sessions ----------
-  function loadSessions() { try { return JSON.parse(localStorage.getItem(STORE)) || []; } catch (e) { return []; } }
-  function saveSessions(list) {
-    try { localStorage.setItem(STORE, JSON.stringify(list)); }
-    catch (e) { log('Storage full: ' + e.message); msg('warn', 'Phone storage for this page is full. Export your sessions, then delete old ones.'); }
+  // Sessions live in the phone's database; this is the copy in memory, newest first.
+  let sessionList = [];
+  const loadSessions = () => sessionList;
+  async function saveSession(s) {
+    if (!sessionList.some((x) => x.id === s.id)) { sessionList.unshift(s); sessionList.sort((a, b) => b.id - a.id); }
+    try { await DB.saveSession(s); }
+    catch (e) { log('Could not save the session: ' + C.errText(e)); msg('warn', 'This phone would not save the session. Free up some storage, then reopen this page.'); }
   }
+  // Older versions kept sessions in localStorage: move them over, then let go.
+  const sessionsReady = (async () => {
+    let old = [];
+    try { old = JSON.parse(localStorage.getItem(OLDSTORE)) || []; } catch (e) {}
+    try {
+      for (const s of old) await DB.saveSession(s);
+      if (old.length) { localStorage.removeItem(OLDSTORE); log('Moved ' + old.length + ' session(s) to the new storage.'); }
+      const stored = await DB.sessions(), have = new Set(sessionList.map((x) => x.id));
+      sessionList = sessionList.concat(stored.filter((x) => !have.has(x.id))).sort((a, b) => b.id - a.id);
+    } catch (e) { sessionList = sessionList.concat(old); log('Storage problem: ' + C.errText(e)); }
+    renderSessions();
+  })();
   function newSession() {
     closeSession();
     session = Object.assign({ id: Date.now(), start: Date.now(), end: Date.now(), source: demo ? 'demo' : 'band', hr: [], rr: [], synced: { hr: 0, rr: 0, end: 0 } }, demo ? {} : bandInfo);
@@ -174,9 +190,8 @@
   }
   function persistSession() {
     if (!session || session.hr.length < 2) return;
-    const list = loadSessions().filter((s) => s.id !== session.id);
-    list.unshift(session);
-    saveSessions(list.slice(0, 200));
+    saveSession(session);
+    if (!demo) DB.changed(Math.max(session.start, lastSave - 1000), session.end);
     lastSave = Date.now();
     renderSessions();
   }
@@ -351,6 +366,7 @@
   const PAIRKEY = 'strap.paired.v1';
   const wasPaired = () => { try { return localStorage.getItem(PAIRKEY) === '1'; } catch (e) { return false; } };
   const setPaired = (on) => { try { on ? localStorage.setItem(PAIRKEY, '1') : localStorage.removeItem(PAIRKEY); } catch (e) {} };
+  let pairFails = 0; // since the page opened: after 2, stay on plain heart rate
   let connecting = false, paired = false, pairingNow = false, linkId = 0;
 
   function setMode(isPaired) {
@@ -379,7 +395,7 @@
     }
     if (mine.hrsCount) {
       status(demo ? 'Demo' : 'Live', 'on');
-      if (demo || (wasPaired() && !transport.hrsOnly)) await runPairing(mine, 30000);
+      if (demo || (wasPaired() && pairFails < 2 && !transport.hrsOnly)) await runPairing(mine, 30000);
       return;
     }
     // Heart rate stayed silent: the private channel is the only way left.
@@ -398,16 +414,67 @@
     log('Pairing result: ' + (p.ok ? 'ok' : p.reason));
     if (p.ok) {
       if (!demo) setPaired(true);
-      setMode(true); $('hist').textContent = 'not checked';
+      setMode(true); showHistory(); pairFails = 0;
       if (p.hello && /^50\.43\./.test(p.hello.firmware)) {
-        msg('warn', 'Your band runs firmware ' + p.hello.firmware + '. It may refuse to hand over stored history without a WHOOP membership. Live heart rate and HRV are not affected.');
+        log('Firmware ' + p.hello.firmware + ' may withhold stored history without a WHOOP membership.');
       }
-    } else if (!demo) { setPaired(false); }
+      withheld = false;
+      if (!demo) syncHistory(); // demo records never enter the real store
+    } else { pairFails++; }
     return p;
   }
 
+  // ---------- stored history: the band records by itself, this catches up ----------
+  // A band that withholds history is asked again only on the next connection.
+  let histBusy = false, lastHist = 0, withheld = false;
+  const when = (sec) => new Date(sec * 1000).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  async function showHistory() {
+    try { const t = await DB.newest(); $('hist').textContent = t ? 'synced to ' + when(t) : 'not synced yet'; } catch (e) {}
+  }
+  async function syncHistory() {
+    const b = band;
+    if (histBusy || demo || !b || b.gone || !paired) return null;
+    histBusy = true; $('history').disabled = true;
+    let h = null;
+    try {
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+      $('hist').textContent = 'asking the band…';
+      log('History sync started.');
+      const t0 = Date.now(); let shown = 0;
+      h = await b.syncHistory({
+        save: (recs) => DB.saveRecords(recs),
+        onRange: (r) => log('Band backlog: ' + JSON.stringify(r)),
+        stopped: () => !wantConnected,
+        onProgress: (o) => {
+          if (Date.now() - shown < 500) return;
+          shown = Date.now();
+          $('hist').textContent = o.records + ' records' + (o.newest ? ', up to ' + when(o.newest) : '');
+        },
+      });
+      lastHist = Date.now(); withheld = h.result === 'withheld' || h.result === 'refused';
+      DB.flush();
+      const secs = Math.round((Date.now() - t0) / 1000);
+      log('History sync: ' + JSON.stringify(h) + ' in ' + secs + ' s');
+      cloudPost({ historyCheck: { t: Date.now(), serial: bandInfo.serial, firmware: bandInfo.firmware, records: h.records, used: h.range ? h.range.used : null, status: h.result } }).catch(() => {});
+      await showHistory();
+      if (h.result === 'withheld' || h.result === 'refused') {
+        $('hist').textContent = 'held back by the band';
+        msg('warn', 'The band said yes but sent none of its stored history. Its firmware (' + (bandInfo.firmware || 'unknown') + ') probably wants an active WHOOP membership for that. Live heart rate and HRV still record while this page is open.');
+      } else if (h.result === 'storage') {
+        msg('bad', 'This phone is out of storage, so the sync stopped. Nothing was lost: the band still has the rest. Free up some space, then tap Sync stored history.');
+      } else if (h.records > 60) {
+        msg('good', 'Caught up ' + h.records.toLocaleString() + ' seconds of stored data from the band' + (h.result === 'complete' ? '.' : '. The rest follows on the next sync.'));
+      }
+      uploadLog(); syncNow();
+    } catch (e) { log('History error: ' + C.errText(e)); showHistory(); }
+    histBusy = false; $('history').disabled = false;
+    return h;
+  }
+  // Keep catching up while the page is open.
+  setInterval(() => { if (!document.hidden && !withheld && Date.now() - lastHist > 15 * 60000) syncHistory(); }, 60000);
+
   // Keeps trying by itself until live data flows, then stops.
-  async function run(maxTries) {
+  async function run(maxTries, quiet) {
     if (connecting) return;
     connecting = true;
     const id = ++linkId;
@@ -435,11 +502,11 @@
     if (!wantConnected) return;
     wantConnected = false;
     status('Not connected', 'err'); showLive(false);
-    explain(lastErr || new Error('unknown'));
+    if (quiet) { status('Not connected'); log('The band was not in reach.'); } else explain(lastErr || new Error('unknown'));
     uploadLog();
   }
 
-  async function start(dev) {
+  async function start(dev, auto) {
     msg('', '');
     status('Connecting…');
     demo = dev === 'demo'; wantConnected = true;
@@ -451,7 +518,7 @@
     if (navigator.bluetooth && navigator.bluetooth.setScreenDimEnabled) {
       try { navigator.bluetooth.setScreenDimEnabled(false); } catch (e) {}
     } else if (navigator.wakeLock) { navigator.wakeLock.request('screen').catch(() => {}); }
-    await run(4);
+    await run(auto ? 2 : 4, auto);
   }
   function explain(e) {
     if (e.name === 'NotFoundError') {
@@ -514,6 +581,7 @@
   async function syncNow() {
     if (syncing || !getKey() || location.protocol !== 'https:') return;
     syncing = true;
+    await sessionsReady;
     persistSession();
     let sent = 0, failed = null;
     try {
@@ -529,15 +597,44 @@
         const r = await cloudPost({ session: { id: s.id, start: s.start, end: s.end, source: s.source, serial: s.serial, firmware: s.firmware }, from: { hr: y.hr, rr: y.rr }, hr, rr });
         if (!r.ok) { failed = r.status; break; }
         const done = { hr: y.hr + hr.length, rr: y.rr + rr.length, end: hr.length + y.hr >= s.hr.length ? s.end : y.end };
-        if (session && session.id === s.id) session.synced = done;
-        const fresh = loadSessions(), f = fresh.find((x) => x.id === s.id);
-        if (f) { f.synced = done; saveSessions(fresh); }
+        s.synced = done;
+        await saveSession(s);
         sent++;
+      }
+      // Records from the band's memory, up to an hour per upload.
+      for (let round = 0; round < 500 && !failed; round++) {
+        const blocks = await DB.unsent(80);
+        if (!blocks.length) break;
+        const byLen = new Map();
+        for (const r of [].concat(...blocks.map(DB.split))) { if (!byLen.has(r.length)) byLen.set(r.length, []); byLen.get(r.length).push(r); }
+        for (const [len, recs] of byLen) {
+          const p = await DB.pack(recs);
+          const r = await cloudPost({ records: Object.assign(p, { id: blocks[0].id + '|' + blocks[blocks.length - 1].id + '|' + blocks.length + '|' + len,
+            serial: bandInfo.serial, t0: Math.min(...blocks.map((b) => b.t0)), t1: Math.max(...blocks.map((b) => b.t1)) }) });
+          if (!r.ok) { failed = r.status; break; }
+          sent++;
+        }
+        if (!failed) await DB.markSent(blocks);
       }
       if (failed) { log('Cloud sync failed: ' + failed); await cloudStatus(); }
       else if (sent) { lastSync = new Date(); log('Cloud sync: ' + sent + ' upload(s).'); cloudMsg('Backed up ' + lastSync.toLocaleTimeString()); }
     } catch (e) { log('Cloud sync error: ' + e.message); cloudMsg('Offline. Sessions stay on this phone and upload later.'); }
     syncing = false;
+  }
+  // A new or wiped phone gets the band records back from the cloud.
+  async function restore() {
+    try {
+      if (await DB.count()) return;
+      let after = 0, n = 0;
+      for (;;) {
+        const r = await fetch('/api/records?after=' + after, { headers: { authorization: 'Bearer ' + getKey() } });
+        if (!r.ok) return;
+        const rows = (await r.json()).records;
+        if (!rows.length) break;
+        for (const row of rows) { const recs = await DB.unpack(row); await DB.saveRecords(recs, true); n += recs.length; after = row.seq; }
+      }
+      if (n) { DB.flush(); showHistory(); log('Restored ' + n + ' records from the cloud.'); }
+    } catch (e) { log('Restore: ' + C.errText(e)); }
   }
   // A setup link like https://whoop.sauravsood.com/#key=... saves the key once.
   (function () {
@@ -547,7 +644,7 @@
   $('keySave').onclick = async () => { setKey($('keyIn').value.trim()); $('keyIn').value = ''; await cloudStatus(); syncNow(); };
   $('syncNow').onclick = async () => { await cloudStatus(); await syncNow(); };
   setInterval(syncNow, 60000);
-  cloudStatus().then((s) => { if (s && s.authorized) syncNow(); });
+  cloudStatus().then(async (s) => { if (s && s.authorized) { await restore(); syncNow(); } });
 
   // ---------- buttons ----------
   $('connect').onclick = async () => {
@@ -567,14 +664,14 @@
     if (!band || band.gone || pairingNow || !transport || transport.hrsOnly) return;
     if (!$('pair').dataset.armed) {
       $('pair').dataset.armed = '1'; $('pair').textContent = 'Lights are blue, pair now';
-      msg('warn', 'Optional. Heart rate works without this.\n1. Take the band off and tap the top firmly, 5 to 8 times, until its lights flash blue.\n2. Tap "Lights are blue, pair now".\n3. Tap Pair if the iPhone asks.\nThe link may drop. If it does, heart rate comes back by itself.');
+      msg('warn', 'Do this once. It lets the band hand over what it recorded while Bluefy was closed.\n1. Take the band off and tap the top firmly, 5 to 8 times, until its lights flash blue.\n2. Tap "Lights are blue, pair now".\n3. Tap Pair if the iPhone asks.\nThe link may drop. If it does, heart rate comes back by itself.');
       return;
     }
-    delete $('pair').dataset.armed; $('pair').textContent = 'Unlock battery and history';
+    delete $('pair').dataset.armed; $('pair').textContent = 'Unlock stored history';
     msg('warn', 'Pairing… this can take 30 seconds. Tap Pair if the iPhone asks.');
     log('Pairing asked for by you.');
     const p = await runPairing(band, 30000);
-    if (p.ok) { if (!/firmware/.test($('msg').textContent)) msg('good', 'Unlocked.'); }
+    if (p.ok) msg('good', 'Unlocked for good. The band now catches up by itself every time you open this page.\nKeep the page on screen while it syncs.');
     else msg('warn', 'The band did not accept pairing (' + p.reason + '). Heart rate keeps working without it.');
     uploadLog();
   };
@@ -584,40 +681,33 @@
     else if (navigator.clipboard) navigator.clipboard.writeText(text);
   };
   $('copyLog').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(logLines.join('\n')); };
-  $('history').onclick = async () => {
-    if (!band) return;
-    $('history').disabled = true; $('hist').textContent = 'checking (up to 15 s)…';
-    try {
-      const h = await band.checkHistory(15000);
-      log('History check: ' + JSON.stringify(h));
-      if (!demo) cloudPost({ historyCheck: { t: Date.now(), serial: bandInfo.serial, firmware: bandInfo.firmware, records: h.records, used: h.range ? h.range.used : null, status: h.status } }).catch(() => {});
-      const range = h.range ? (h.range.used + ' records on the band') : 'size unknown';
-      if (h.records > 0) {
-        $('hist').textContent = 'unlocked · ' + range;
-        msg('good', 'Your band is handing over stored history (' + h.records + ' records came through in the test). Nothing was deleted from the band.');
-      } else {
-        $('hist').textContent = 'locked · ' + range;
-        msg('warn', 'The band kept its stored history to itself (0 records came through). This is the firmware lock. Live heart rate and HRV still work, and this page records them while it is open.');
-      }
-    } catch (e) { $('hist').textContent = 'check failed'; log('History error: ' + e.message); }
-    $('history').disabled = false;
-  };
+  $('history').onclick = () => syncHistory();
   // An iPhone pairing prompt usually takes focus from the page: a hint that it appeared.
   ['blur', 'focus'].forEach((k) => window.addEventListener(k, () => { if (pairingNow) log('Page ' + k + ' during pairing.'); }));
   window.addEventListener('pagehide', persistSession);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { persistSession(); syncNow(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { log('App hidden.'); persistSession(); DB.flush(); syncNow(); return; }
+    log('App back on screen.');
+    // iOS pauses the page in the background and the link may have died unnoticed.
+    if (demo || !wantConnected || connecting || !band) return;
+    setTimeout(() => {
+      if (connecting || !wantConnected) return;
+      if (band.gone || !band.hrsAlive) { log('Link went quiet in the background: reconnecting.'); band.linkLost(); if (transport) transport.disconnect(); if (!connecting) { status('Reconnecting…'); run(20); } }
+      else syncHistory();
+    }, 4000);
+  });
 
   // One-tap reconnect to a band this browser already has permission for.
   if (navigator.bluetooth && navigator.bluetooth.getDevices) {
-    navigator.bluetooth.getDevices().then((ds) => {
+    navigator.bluetooth.getDevices().then(async (ds) => {
       const d = ds.find((x) => /whoop/i.test(x.name || '')) || ds[0];
-      if (d) { device = d; $('reconnect').classList.remove('hidden'); $('reconnect').textContent = 'Reconnect ' + (d.name || 'band'); }
+      if (d) { device = d; $('reconnect').classList.remove('hidden'); $('reconnect').textContent = 'Reconnect ' + (d.name || 'band');
+        await sessionsReady; if (!wantConnected) { log('Reconnecting to the known band by itself.'); start(d, true); } }
     }).catch(() => {});
   }
   if (!navigator.bluetooth) {
     msg('warn', 'Open this page in the free Bluefy app to connect your band. Safari on iPhone has no Bluetooth for web pages. You can try the demo here.');
   }
-  renderSessions();
+  showHistory();
   log('Ready. Bluetooth API: ' + (navigator.bluetooth ? 'yes' : 'no'));
 })();
 </script>

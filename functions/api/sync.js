@@ -7,10 +7,34 @@ const okPairs = (a, w) => Array.isArray(a) && a.length <= MAX &&
   a.every((x) => Array.isArray(x) && x.length >= w && x.slice(0, w).every(num));
 
 // POST { session, from: {hr, rr}, hr: [[t,bpm]], rr: [[t,ms,adj]] }
-//   or { historyCheck: {...} }
+//   or { records: {...} } | { historyCheck: {...} } | { journal: {...} } | { diagnostic: {...} }
 export async function onRequestPost({ request, env }) {
   let b;
   try { b = await request.json(); } catch (e) { return json({ error: 'bad json' }, 400); }
+
+  if (b && b.records) {
+    const r = b.records;
+    if (typeof r.id !== 'string' || !r.id || r.id.length > 200 || ![r.t0, r.t1, r.n, r.len].every(num) ||
+        !/^col(\+gz)?$/.test(r.enc) || typeof r.data !== 'string' || !r.data || r.data.length > 1500000) {
+      return json({ error: 'bad records' }, 400);
+    }
+    let bytes;
+    try { bytes = Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0)); } catch (e) { return json({ error: 'bad records' }, 400); }
+    await env.DB.prepare(`INSERT OR IGNORE INTO band_records (id, serial, t_first, t_last, n, rec_len, enc, data, received_ms)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`)
+      .bind(r.id, str(r.serial, 40), r.t0, r.t1, r.n, r.len, r.enc, bytes, Date.now()).run();
+    return json({ ok: true });
+  }
+
+  if (b && b.journal) {
+    const j = b.journal;
+    const answers = j.answers && typeof j.answers === 'object' ? JSON.stringify(j.answers) : null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(j.day) || !answers || answers.length > 20000 || !num(j.updated)) return json({ error: 'bad journal' }, 400);
+    await env.DB.prepare(`INSERT INTO journal (day, answers, updated_ms) VALUES (?1, ?2, ?3)
+      ON CONFLICT(day) DO UPDATE SET answers = excluded.answers, updated_ms = excluded.updated_ms
+      WHERE excluded.updated_ms >= updated_ms`).bind(j.day, answers, j.updated).run();
+    return json({ ok: true });
+  }
 
   if (b && b.historyCheck) {
     const h = b.historyCheck;

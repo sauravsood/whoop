@@ -29,3 +29,14 @@ Setup: create a D1 database, run `schema.sql` on it, bind it to the Pages projec
 - `node build.js` rebuilds `index.html`. `node test/test.js` runs the protocol tests; `node test/api.test.mjs` runs the API against local SQLite; `test/ui-link.js` checks refusals, drops and reconnects; `test/ui.js` drives the page in headless Chrome with a fake Bluetooth stack.
 
 Written from scratch. Protocol knowledge comes from the open-source [OpenStrap](https://github.com/OpenStrap) project. Not affiliated with WHOOP.
+
+## Stored history
+
+The band records one summary per second by itself, whether or not a phone is near. WHOOP says it keeps up to 14 days. After the one-time unlock, the app fetches what it has missed on every connection and every 15 minutes while open.
+
+- A batch is saved to IndexedDB first (`src/store.js`), and only then acknowledged. Acknowledging lets the band reuse that memory, so anything unsaved or incomplete is never acknowledged and is offered again next time.
+- Batches are checked against the band's packet count and against gaps in the record numbers.
+- Raw records go to `band_records` in D1, packed by the hour. A new or wiped phone restores them from there.
+- `StrapData.range(from, to)` merges stored records with live sessions for the screens. The `strap:data` event says which span was added.
+- If the band accepts the request but sends nothing, the app says so. Firmware 50.43 is reported to do that without a WHOOP membership.
+- Tests: `node test/test.js`, `node --no-warnings test/api.test.mjs`, `node test/ui-link.js`, `node test/ui-cloud.js`, `node test/ui.js`.
