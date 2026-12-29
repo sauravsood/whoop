@@ -21,6 +21,15 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: true });
   }
 
+  if (b && b.diagnostic) {
+    const d = b.diagnostic;
+    if (!num(d.t) || typeof d.text !== 'string') return json({ error: 'bad diagnostic' }, 400);
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS diagnostics (t_ms INTEGER PRIMARY KEY, version TEXT, text TEXT NOT NULL)').run();
+    await env.DB.prepare('INSERT OR REPLACE INTO diagnostics (t_ms, version, text) VALUES (?1, ?2, ?3)')
+      .bind(d.t, str(d.version, 20), d.text.slice(0, 60000)).run();
+    return json({ ok: true });
+  }
+
   const s = b && b.session, from = (b && b.from) || {};
   const hr = (b && b.hr) || [], rr = (b && b.rr) || [];
   if (!s || !num(s.id) || !num(s.start) || !num(s.end) || !num(from.hr) || !num(from.rr) ||

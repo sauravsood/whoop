@@ -9,7 +9,12 @@ What it does:
 - "Check stored history" asks the band for its stored data, counts what arrives, then cancels **without acknowledging**, so nothing is deleted from the band.
 - "Try demo" runs against a simulated band.
 
-If the band connects but won't talk, another app (for example Edge) still owns it: close that app, then iPhone Settings > Bluetooth > (i) next to WHOOP > Forget This Device, and connect again.
+## How it connects
+1. It subscribes to the standard Bluetooth heart rate service (`180D`/`2A37`), which the band streams without pairing. Nothing protected is touched, because an unwanted pairing request makes the band drop the link.
+2. If the link drops, it reconnects by itself.
+3. Battery, firmware and stored history need the private WHOOP channel, which needs pairing. That only happens when you tap "Unlock battery and history" with the band in pairing mode (tap it until the lights flash blue), or when heart rate stays silent. A failed attempt falls back to heart rate.
+
+Every step is written to the log at the bottom of the page (Share log).
 
 ## Cloud backup (optional)
 Sessions are kept on the phone and, once a cloud key is set, uploaded every minute to a Cloudflare D1 database through the Pages Functions in `functions/api/`. Nothing can be read or written without the key.
@@ -21,6 +26,6 @@ Setup: create a D1 database, run `schema.sql` on it, bind it to the Pages projec
 ## Files
 - `index.html`: the built single-file app (what Cloudflare Pages serves; every push to `main` deploys).
 - `src/core.js`: wire format, decoders and connection logic. `src/sim.js`: simulated band. `src/index.html`: the UI.
-- `node build.js` rebuilds `index.html`. `node test/test.js` runs the protocol tests; `node test/api.test.mjs` runs the API against local SQLite; `test/ui.js` drives the page in headless Chrome with a fake Bluetooth stack.
+- `node build.js` rebuilds `index.html`. `node test/test.js` runs the protocol tests; `node test/api.test.mjs` runs the API against local SQLite; `test/ui-link.js` checks refusals, drops and reconnects; `test/ui.js` drives the page in headless Chrome with a fake Bluetooth stack.
 
 Written from scratch. Protocol knowledge comes from the open-source [OpenStrap](https://github.com/OpenStrap) project. Not affiliated with WHOOP.

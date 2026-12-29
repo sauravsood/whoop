@@ -8,13 +8,19 @@
 
   // opts: { firmware: [50,43,2,0], historyLocked: bool, historyRecords: n,
   //         mtu: bytes per notification, hrBase: bpm, silent: bool }
+  // hrs: streams the standard heart rate service without pairing (real bands do).
+  // bond: 'ok' accepts the pairing write; 'prompt' refuses it until bondAfterMs
+  //   (the iPhone is still showing its prompt); 'refuse' always refuses;
+  //   'drop' never answers and drops the link after dropMs, like a band that is
+  //   not in pairing mode.
   function createSimTransport(opts) {
     const o = Object.assign({ firmware: [50, 43, 2, 0], historyLocked: true, historyRecords: 40,
-      mtu: 20, hrBase: 62, silent: false, rtcSet: false }, opts || {});
+      mtu: 20, hrBase: 62, silent: false, rtcSet: false, hrs: true, bond: 'ok' }, opts || {});
     const subs = {};
     const asm = new Reassembler(GEN5);
     let liveTimer = null, histTimer = null, seq = 0, bootClock = o.rtcSet ? null : 1000;
-    let phase = 0;
+    let phase = 0, bonded = false, hrsTimer = null, firstWrite = 0, down = false;
+    const authError = () => Object.assign(new Error('Encryption is insufficient.'), { name: 'NetworkError' });
     const log = [];
 
     function notify(uuid, inner) {
@@ -109,9 +115,31 @@
       profile: GEN5,
       simulated: true,
       commandsSeen: log,
-      async subscribe(uuid, cb) { subs[uuid] = cb; },
-      async write(frame) { for (const inner of asm.feed(frame)) onCommand(inner); },
-      disconnect() { clearInterval(liveTimer); clearInterval(histTimer); },
+      hasHrs: o.hrs,
+      onDrop: null,
+      drop() { if (down) return; down = true; this.disconnect(); if (this.onDrop) this.onDrop(); },
+      async subscribe(uuid, cb) {
+        if (uuid === C.HRS.meas) {
+          clearInterval(hrsTimer);
+          hrsTimer = setInterval(() => {
+            phase++;
+            const hr = Math.round(o.hrBase + 6 * Math.sin(phase / 9)), ms = Math.round(60000 / hr + 20 * Math.sin(phase * 1.7));
+            cb(new Uint8Array([0x16, hr, ms & 0xff, ms >> 8])); // R-R in ms, as WHOOP 5.0 sends it
+          }, o.liveMs || 1000);
+          return;
+        }
+        if (!bonded) throw authError();
+        subs[uuid] = cb;
+      },
+      async write(frame) {
+        if (!bonded) {
+          firstWrite = firstWrite || Date.now();
+          if (o.bond === 'drop') { setTimeout(() => this.drop(), o.dropMs || 3160); return new Promise(() => {}); }
+          if (o.bond === 'refuse' || (o.bond === 'prompt' && Date.now() - firstWrite < (o.bondAfterMs || 3000))) throw authError();
+          bonded = true;
+        }
+        for (const inner of asm.feed(frame)) onCommand(inner); },
+      disconnect() { clearInterval(hrsTimer); clearInterval(liveTimer); clearInterval(histTimer); },
       // test hook: inject a battery event
       sendBatteryEvent(pct) {
         const body = [2].concat(le32(pct * 10), le32(3900), [0, 0]);

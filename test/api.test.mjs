@@ -79,6 +79,12 @@ await t('history check is stored', async () => {
   assert.strictEqual(r.status, 200);
   assert.strictEqual(env.DB.raw.prepare('select count(*) c from history_checks').get().c, 1);
 });
+await t('connection log is stored, also when the table is missing', async () => {
+  env.DB.raw.exec('DROP TABLE diagnostics');
+  const r = await call(sync, 'POST', '/api/sync', { env, key: KEY, body: { diagnostic: { t: 5, version: '2', text: 'log' } } });
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(env.DB.raw.prepare('select text from diagnostics').get().text, 'log');
+});
 await t('export returns every sample as CSV', async () => {
   const r = await call(exp, 'GET', '/api/export', { env, key: KEY });
   assert.strictEqual(r.data.trim().split('\n').length, 1 + 61 + 2);

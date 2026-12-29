@@ -84,7 +84,10 @@
       <button class="ghost" id="newSession">New session</button>
       <button class="ghost" id="history">Check stored history</button>
     </div>
-    <div class="row"><button class="ghost" id="disconnect">Disconnect</button></div>
+    <div class="row">
+      <button class="ghost" id="pair">Unlock battery and history</button>
+      <button class="ghost" id="disconnect">Disconnect</button>
+    </div>
   </div>
 
   <section class="card" style="margin-top:12px">
@@ -118,7 +121,7 @@
   <details>
     <summary>Log (send this if something goes wrong)</summary>
     <pre id="log"></pre>
-    <div class="row"><button class="ghost" id="copyLog">Copy log</button></div>
+    <div class="row"><button class="ghost" id="copyLog">Copy log</button><button class="ghost" id="shareLog">Share log</button></div>
   </details>
   <p class="sub" style="font-size:12px">Sessions are kept on this phone and, once you add your cloud key, backed up to your own Cloudflare database. Not affiliated with WHOOP. Protocol knowledge from the open-source OpenStrap project.</p>
 </main>
@@ -135,11 +138,14 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const logLines = [];
+  const LOGKEY = 'strap.log.v1', VERSION = '2';
+  let logLines = [], linkT0 = 0;
+  try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
-    const line = new Date().toLocaleTimeString() + '  ' + m;
+    const line = new Date().toLocaleTimeString() + (linkT0 ? ' +' + ((Date.now() - linkT0) / 1000).toFixed(1) + 's' : '') + '  ' + m;
     logLines.push(line); if (logLines.length > 400) logLines.shift();
     $('log').textContent = logLines.join('\n');
+    try { localStorage.setItem(LOGKEY, JSON.stringify(logLines)); } catch (e) {}
   }
   function msg(kind, text) {
     const el = $('msg');
@@ -289,36 +295,47 @@
   }
 
   // ---------- Web Bluetooth transport ----------
+  // Bluefy can leave a promise pending forever when the link drops, so every
+  // setup call has a time limit.
+  function limit(ms, what, promise) {
+    let t;
+    return Promise.race([promise, new Promise((_, no) => { t = setTimeout(() => no(new Error(what + ' timed out')), ms); })])
+      .finally(() => clearTimeout(t));
+  }
+  // Objects from an old link are dead after a drop: everything is looked up again.
   async function openWebBluetooth(dev) {
-    const server = await dev.gatt.connect();
-    let profile = null, svc = null;
+    const server = await limit(15000, 'Connecting', dev.gatt.connect());
+    linkT0 = Date.now();
+    log('Link up: ' + (dev.name || 'band'));
+    let hrs = null, priv = null, profile = null;
+    try { hrs = await limit(10000, 'Heart rate service', server.getPrimaryService('heart_rate')); } catch (e) { log('No heart rate service: ' + C.errText(e)); }
     for (const p of [C.GEN5, C.GEN4]) {
-      try { svc = await server.getPrimaryService(p.svc); profile = p; break; } catch (e) { /* not this one */ }
+      try { priv = await limit(10000, 'WHOOP service', server.getPrimaryService(p.svc)); profile = p; break; } catch (e) { /* not this one */ }
     }
-    let hrsOnly = false;
-    if (!svc) {
-      svc = await server.getPrimaryService('heart_rate'); hrsOnly = true;
-    }
-    const chars = {};
+    log('Services: heart rate ' + (hrs ? 'yes' : 'no') + ', WHOOP ' + (profile ? profile.gen : 'no'));
+    if (!hrs && !priv) throw new Error('No heart rate or WHOOP service found');
+    const chars = {}, listeners = [];
     async function ch(uuid) {
-      if (!chars[uuid]) chars[uuid] = await svc.getCharacteristic(hrsOnly ? 'heart_rate_measurement' : uuid);
+      if (!chars[uuid]) chars[uuid] = await limit(10000, 'Characteristic', uuid === C.HRS.meas ? hrs.getCharacteristic('heart_rate_measurement') : priv.getCharacteristic(uuid));
       return chars[uuid];
     }
+    let closed = false;
     return {
-      profile: profile || C.GEN5, hrsOnly,
+      profile: profile || C.GEN5, hrsOnly: !priv, hasHrs: !!hrs,
       async subscribe(uuid, cb) {
         const c = await ch(uuid);
-        c.addEventListener('characteristicvaluechanged', (e) => {
-          const v = e.target.value; cb(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
-        });
-        await c.startNotifications();
+        const fn = (e) => { if (closed) return; const v = e.target.value; cb(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)); };
+        c.addEventListener('characteristicvaluechanged', fn);
+        try { await limit(10000, 'Notifications', c.startNotifications()); } catch (e) { c.removeEventListener('characteristicvaluechanged', fn); throw e; }
+        listeners.push([c, fn]);
       },
       async write(bytes) {
         const c = await ch(profile.cmdTo);
         if (c.writeValueWithResponse) return c.writeValueWithResponse(bytes);
         return c.writeValue(bytes);
       },
-      disconnect() { try { dev.gatt.disconnect(); } catch (e) {} },
+      close() { closed = true; listeners.forEach(([c, fn]) => { try { c.removeEventListener('characteristicvaluechanged', fn); } catch (e) {} }); },
+      disconnect() { this.close(); try { dev.gatt.disconnect(); } catch (e) {} },
     };
   }
 
@@ -329,83 +346,135 @@
     });
   }
 
+  // Pairing is remembered only after it has worked. Until then the app stays on
+  // plain heart rate, because an unwanted pairing write makes the band hang up.
+  const PAIRKEY = 'strap.paired.v1';
+  const wasPaired = () => { try { return localStorage.getItem(PAIRKEY) === '1'; } catch (e) { return false; } };
+  const setPaired = (on) => { try { on ? localStorage.setItem(PAIRKEY, '1') : localStorage.removeItem(PAIRKEY); } catch (e) {} };
+  let connecting = false, paired = false, pairingNow = false, linkId = 0;
+
+  function setMode(isPaired) {
+    paired = isPaired;
+    $('history').classList.toggle('hidden', !isPaired);
+    $('pair').classList.toggle('hidden', isPaired);
+    if (!isPaired) { $('fw').textContent = 'needs unlocking'; $('bat').textContent = 'needs unlocking'; $('serial').textContent = '-'; $('hist').textContent = 'needs unlocking'; }
+  }
+
+  // One full attempt. Resolves once live data is flowing; throws otherwise.
+  async function connectOnce(dev, id) {
+    if (transport) transport.close && transport.close();
+    transport = demo ? window.WhoopSim.createSimTransport({ mtu: 20 }) : await openWebBluetooth(dev);
+    if (id !== linkId) { transport.disconnect(); return; }
+    const mine = band = new C.Band(transport, { log, onLive, onHello, onBattery,
+      onWrist: (on) => ($('wear').textContent = on ? '' : 'Band is off your wrist') });
+    $('model').textContent = demo ? 'Simulated band' : transport.hrsOnly ? (dev.name || 'Heart rate band') : transport.profile.name;
+    setMode(false);
+    const r = await mine.start();
+    if (r.hr) {
+      status(demo ? 'Demo' : 'Connected', 'on'); showLive(true);
+      const until = Date.now() + 12000;
+      while (!mine.gone && !mine.hrsCount && Date.now() < until) await C.sleep(200);
+      if (mine.gone) throw new Error('The band dropped the link before any heart rate arrived');
+      log(mine.hrsCount ? 'Heart rate is flowing.' : 'No heart rate after 12 s.');
+    }
+    if (mine.hrsCount) {
+      status(demo ? 'Demo' : 'Live', 'on');
+      if (demo || (wasPaired() && !transport.hrsOnly)) await runPairing(mine, 30000);
+      return;
+    }
+    // Heart rate stayed silent: the private channel is the only way left.
+    if (transport.hrsOnly) throw new Error('The band sent no heart rate');
+    log('Trying the private WHOOP channel instead.');
+    status('Pairing…');
+    const p = await runPairing(mine, 30000);
+    if (!p.ok) throw new Error('No heart rate, and pairing failed (' + p.reason + ')');
+    showLive(true); status(demo ? 'Demo' : 'Live', 'on');
+  }
+
+  async function runPairing(b, holdMs) {
+    pairingNow = true;
+    let p;
+    try { p = await b.pair(holdMs); } finally { pairingNow = false; }
+    log('Pairing result: ' + (p.ok ? 'ok' : p.reason));
+    if (p.ok) {
+      if (!demo) setPaired(true);
+      setMode(true); $('hist').textContent = 'not checked';
+      if (p.hello && /^50\.43\./.test(p.hello.firmware)) {
+        msg('warn', 'Your band runs firmware ' + p.hello.firmware + '. It may refuse to hand over stored history without a WHOOP membership. Live heart rate and HRV are not affected.');
+      }
+    } else if (!demo) { setPaired(false); }
+    return p;
+  }
+
+  // Keeps trying by itself until live data flows, then stops.
+  async function run(maxTries) {
+    if (connecting) return;
+    connecting = true;
+    const id = ++linkId;
+    let lastErr = null;
+    for (let n = 1; n <= maxTries && wantConnected && id === linkId; n++) {
+      try {
+        log('Connect attempt ' + n + ' of ' + maxTries + '.');
+        await connectOnce(device, id);
+        if (id !== linkId) return;
+        // The link can drop while pairing; that ends with working heart rate only after a reconnect.
+        if (band.gone) { lastErr = new Error('Link dropped'); log('Reconnecting on heart rate only.'); status('Reconnecting…'); await C.sleep(1500); continue; }
+        connecting = false;
+        if (!session) newSession();
+        uploadLog();
+        return;
+      } catch (e) {
+        lastErr = e;
+        log('Attempt ' + n + ' failed: ' + C.errText(e));
+        if (transport) transport.disconnect();
+        if (n < maxTries && wantConnected) { status('Trying again…'); await C.sleep(Math.min(15000, 1500 * n)); }
+      }
+    }
+    if (id !== linkId) return;
+    connecting = false;
+    if (!wantConnected) return;
+    wantConnected = false;
+    status('Not connected', 'err'); showLive(false);
+    explain(lastErr || new Error('unknown'));
+    uploadLog();
+  }
+
   async function start(dev) {
     msg('', '');
     status('Connecting…');
-    try {
-      if (dev === 'demo') {
-        demo = true;
-        transport = window.WhoopSim.createSimTransport({ mtu: 20 });
-        $('model').textContent = 'Simulated band';
-      } else {
-        demo = false; device = dev;
-        if (!dev._strapListen) {
-          dev.addEventListener('gattserverdisconnected', onDisconnected);
-          dev._strapListen = true;
-        }
-        transport = await openWebBluetooth(dev);
-        log('GATT connected: ' + (dev.name || 'band') + (transport.hrsOnly ? ' (standard heart rate only)' : ' (' + transport.profile.name + ')'));
-      }
-      band = new C.Band(transport, { log, onLive, onHello, onBattery,
-        onWrist: (on) => ($('wear').textContent = on ? '' : 'Band is off your wrist') });
-      const r = await band.start();
-      wantConnected = true; reconnectTries = 0;
-      status(demo ? 'Demo' : 'Live', 'on');
-      showLive(true);
-      if (r.mode === 'broadcast') {
-        $('model').textContent = dev.name || 'Heart-rate broadcast';
-        $('history').classList.add('hidden');
-        msg('warn', 'Connected through the band\'s plain heart-rate broadcast. Live heart rate works; battery, firmware and stored history need the full WHOOP connection.');
-      } else {
-        $('history').classList.remove('hidden');
-        if (r.hello && /^50\.43\./.test(r.hello.firmware)) {
-          msg('warn', 'Your band runs firmware ' + r.hello.firmware + '. This version may refuse to hand over stored history without a WHOOP membership. Live heart rate and HRV are not affected.');
-        }
-      }
-      if (navigator.bluetooth && navigator.bluetooth.setScreenDimEnabled) {
-        try { navigator.bluetooth.setScreenDimEnabled(false); } catch (e) {}
-      } else if (navigator.wakeLock) { navigator.wakeLock.request('screen').catch(() => {}); }
-      if (!session) newSession();
-    } catch (e) {
-      log('Connect failed: ' + (e.code || e.name || '') + ' ' + e.message);
-      status('Not connected', 'err');
-      if (transport) transport.disconnect();
-      explain(e);
+    demo = dev === 'demo'; wantConnected = true;
+    log('--- New connection, app v' + VERSION + ', ' + navigator.userAgent);
+    if (!demo) {
+      device = dev;
+      if (!dev._strapListen) { dev.addEventListener('gattserverdisconnected', onDisconnected); dev._strapListen = true; }
     }
+    if (navigator.bluetooth && navigator.bluetooth.setScreenDimEnabled) {
+      try { navigator.bluetooth.setScreenDimEnabled(false); } catch (e) {}
+    } else if (navigator.wakeLock) { navigator.wakeLock.request('screen').catch(() => {}); }
+    await run(4);
   }
   function explain(e) {
     if (e.name === 'NotFoundError') {
-      msg('warn', 'No band picked. To make it show up:\n1. Keep the band charged and next to the phone.\n2. Close the Edge app (swipe it away) so it lets go of the band.\n3. Tap Connect band again.');
-    } else if (e.code === 'no-hello' || e.code === 'hello-refused' || /encrypt|auth|insufficient/i.test(e.message)) {
-      msg('bad', 'The band connected but would not talk. Another app (probably Edge) still owns it. Fix it once:\n1. Close Edge, or delete it.\n2. iPhone Settings > Bluetooth > tap (i) next to WHOOP > Forget This Device.\n3. Come back here and tap Connect band. Tap Pair if iPhone asks.');
+      msg('warn', 'No band picked. Keep the band charged and next to the phone, then tap Connect band again.');
     } else if (e.name === 'SecurityError' || e.name === 'NotAllowedError') {
       msg('bad', 'Bluetooth permission was blocked. Allow Bluetooth for Bluefy in iPhone Settings > Bluefy, then try again.');
     } else {
-      msg('bad', 'Could not connect: ' + e.message + '\nMove the band closer and try again. If it keeps failing, open the log below and send it to Claude.');
+      msg('bad', 'The app tried every route and could not get heart rate from the band.\nOpen the log at the bottom, tap Share log, and send it to Claude. It shows exactly where it stopped.');
     }
   }
-  async function onDisconnected() {
-    log('Band disconnected.');
+  function onDisconnected() {
+    const b = band;
+    log('The band link ended' + (b ? ' (' + b.hrsCount + ' heart rate packets' + (pairingNow ? ', during pairing' : '') + ')' : '') + '.');
+    if (b) b.linkLost();
     persistSession();
-    if (!wantConnected || demo) return;
+    if (!wantConnected || demo || connecting) return; // a running attempt handles its own drop
     status('Reconnecting…');
-    while (wantConnected && reconnectTries < 20) {
-      reconnectTries++;
-      await C.sleep(Math.min(30000, 1000 * reconnectTries * 2));
-      if (!wantConnected) return;
-      try {
-        transport = await openWebBluetooth(device);
-        band = new C.Band(transport, { log, onLive, onHello, onBattery });
-        await band.start();
-        status('Live', 'on'); reconnectTries = 0; log('Reconnected.');
-        return;
-      } catch (e) { log('Reconnect ' + reconnectTries + ' failed: ' + e.message); }
-    }
-    status('Not connected', 'err'); showLive(false);
+    run(20);
   }
   async function stop() {
-    wantConnected = false;
-    try { if (band && !transport.hrsOnly) await band.liveOff(); } catch (e) {}
+    wantConnected = false; linkId++; connecting = false;
+    log('Disconnected by you.');
+    try { if (band && paired && !band.gone && !band.hrsAlive) await band.liveOff(); } catch (e) {}
     if (transport) transport.disconnect();
     closeSession();
     syncNow();
@@ -435,6 +504,11 @@
       else cloudMsg(lastSync ? 'Backed up ' + lastSync.toLocaleTimeString() : 'Cloud backup on.');
       return s;
     } catch (e) { cloudMsg('Offline. Sessions stay on this phone and upload later.'); return null; }
+  }
+  // The connection log goes to the same private database, for fault finding.
+  function uploadLog() {
+    if (demo || !getKey() || location.protocol !== 'https:') return;
+    cloudPost({ diagnostic: { t: Date.now(), version: VERSION, text: logLines.slice(-200).join('\n') } }).catch(() => {});
   }
   // Upload whatever each session has that the cloud hasn't seen, in chunks.
   async function syncNow() {
@@ -489,6 +563,26 @@
   $('disconnect').onclick = stop;
   $('newSession').onclick = () => { newSession(); msg('good', 'New session started.'); setTimeout(() => msg('', ''), 2500); };
   $('export').onclick = exportCsv;
+  $('pair').onclick = async () => {
+    if (!band || band.gone || pairingNow || !transport || transport.hrsOnly) return;
+    if (!$('pair').dataset.armed) {
+      $('pair').dataset.armed = '1'; $('pair').textContent = 'Lights are blue, pair now';
+      msg('warn', 'Optional. Heart rate works without this.\n1. Take the band off and tap the top firmly, 5 to 8 times, until its lights flash blue.\n2. Tap "Lights are blue, pair now".\n3. Tap Pair if the iPhone asks.\nThe link may drop. If it does, heart rate comes back by itself.');
+      return;
+    }
+    delete $('pair').dataset.armed; $('pair').textContent = 'Unlock battery and history';
+    msg('warn', 'Pairing… this can take 30 seconds. Tap Pair if the iPhone asks.');
+    log('Pairing asked for by you.');
+    const p = await runPairing(band, 30000);
+    if (p.ok) { if (!/firmware/.test($('msg').textContent)) msg('good', 'Unlocked.'); }
+    else msg('warn', 'The band did not accept pairing (' + p.reason + '). Heart rate keeps working without it.');
+    uploadLog();
+  };
+  $('shareLog').onclick = () => {
+    const text = logLines.join('\n');
+    if (navigator.share) navigator.share({ title: 'Strap log', text }).catch(() => {});
+    else if (navigator.clipboard) navigator.clipboard.writeText(text);
+  };
   $('copyLog').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(logLines.join('\n')); };
   $('history').onclick = async () => {
     if (!band) return;
@@ -508,6 +602,8 @@
     } catch (e) { $('hist').textContent = 'check failed'; log('History error: ' + e.message); }
     $('history').disabled = false;
   };
+  // An iPhone pairing prompt usually takes focus from the page: a hint that it appeared.
+  ['blur', 'focus'].forEach((k) => window.addEventListener(k, () => { if (pairingNow) log('Page ' + k + ' during pairing.'); }));
   window.addEventListener('pagehide', persistSession);
   document.addEventListener('visibilitychange', () => { if (document.hidden) { persistSession(); syncNow(); } });
 

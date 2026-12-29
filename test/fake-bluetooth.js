@@ -1,37 +1,46 @@
 // Runs in the page: a fake Web Bluetooth stack backed by the simulated band.
+// window.simOpts (one object, or an array with one entry per connection) sets
+// how the band behaves; see createSimTransport.
 module.exports = () => {
-    const UUIDS = { 'heart_rate': 1 };
-    function fakeDevice() {
-      const listeners = {};
-      let sim = null;
-      const dev = {
-        name: 'WHOOP 4C1234', id: 'x',
-        addEventListener: (k, f) => (listeners[k] = f),
-        gatt: {
-          connect: async () => {
-            sim = window.WhoopSim.createSimTransport({ mtu: 20 });
-            const subs = {};
-            const service = {
-              getCharacteristic: async (uuid) => ({
-                uuid,
-                _l: null,
-                addEventListener(k, f) { this._l = f; },
-                async startNotifications() {
-                  const self = this;
-                  await sim.subscribe(uuid, (bytes) => {
-                    const buf = new Uint8Array(bytes.length + 3); buf.set(bytes, 3);
-                    self._l({ target: { value: new DataView(buf.buffer, 3, bytes.length) } });
-                  });
-                },
-                async writeValueWithResponse(b) { await sim.write(b); },
-              }),
-            };
-            return { getPrimaryService: async (u) => { if (u === window.WhoopCore.GEN5.svc) return service; throw new Error('nope'); } };
-          },
-          disconnect: () => sim && sim.disconnect(),
-        },
-      };
-      return dev;
-    }
-    navigator.bluetooth = { requestDevice: async () => fakeDevice(), getDevices: async () => [] };
+  let links = 0;
+  const listeners = {};
+  let sim = null;
+  const drop = () => { dev.gatt.connected = false; if (listeners.gattserverdisconnected) listeners.gattserverdisconnected(); };
+  const dev = {
+    name: 'WHOOP TEST', id: 'x',
+    addEventListener: (k, f) => (listeners[k] = f),
+    gatt: {
+      connected: false,
+      connect: async () => {
+        const o = window.simOpts || {}, opts = Array.isArray(o) ? o[Math.min(links, o.length - 1)] : o;
+        links++; window.simLinks = links;
+        sim = window.WhoopSim.createSimTransport(Object.assign({ mtu: 20 }, opts));
+        sim.onDrop = drop; dev.gatt.connected = true;
+        if (opts.dropAfterMs) setTimeout(() => sim && sim.drop(), opts.dropAfterMs);
+        window.sim = sim;
+        const s = sim;
+        const service = { getCharacteristic: async (uuid) => {
+          const fns = [];
+          return {
+            uuid,
+            addEventListener(k, f) { fns.push(f); },
+            removeEventListener(k, f) { const i = fns.indexOf(f); if (i >= 0) fns.splice(i, 1); },
+            async startNotifications() {
+              await s.subscribe(uuid === 'heart_rate_measurement' ? window.WhoopCore.HRS.meas : uuid, (bytes) => {
+                const buf = new Uint8Array(bytes.length + 3); buf.set(bytes, 3);
+                fns.slice().forEach((f) => f({ target: { value: new DataView(buf.buffer, 3, bytes.length) } }));
+              });
+            },
+            writeValueWithResponse: (b) => s.write(b),
+          };
+        } };
+        return { getPrimaryService: async (u) => {
+          if (u === window.WhoopCore.GEN5.svc || (u === 'heart_rate' && opts.hrs !== false)) return service;
+          throw new Error('No service');
+        } };
+      },
+      disconnect: () => { if (sim) sim.disconnect(); if (dev.gatt.connected) drop(); },
+    },
   };
+  Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: { requestDevice: async () => dev, getDevices: async () => [] } });
+};

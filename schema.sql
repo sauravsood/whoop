@@ -32,3 +32,9 @@ CREATE TABLE IF NOT EXISTS history_checks (
   used        INTEGER,
   status      TEXT
 );
+-- Connection logs, for finding out why a band would not connect.
+CREATE TABLE IF NOT EXISTS diagnostics (
+  t_ms        INTEGER PRIMARY KEY,
+  version     TEXT,
+  text        TEXT NOT NULL
+);

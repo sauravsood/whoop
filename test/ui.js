@@ -18,6 +18,7 @@ const { chromium } = require('/opt/node-tools/node_modules/playwright');
     log: document.getElementById('log').textContent,
   }));
   console.log(JSON.stringify(r, null, 1));
+  await page.click('#pair'); await page.click('#pair'); await page.waitForTimeout(3000); // unlock first
   await page.click('#history');
   await page.waitForTimeout(9000);
   console.log('history:', await page.textContent('#hist'), '|', await page.textContent('#msg'));

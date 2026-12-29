@@ -57,7 +57,9 @@ async function t(name, fn) {
       onLive: (x) => ev.live.push(x), onHello: (h) => (ev.hello = h),
       onBattery: (b) => ev.battery.push(b), log: (m) => ev.logs.push(m),
     });
-    const res = await band.start();
+    tr.onDrop = () => band.linkLost();
+    const first = await band.start();
+    const res = opts.noPair ? first : await band.pair(opts.holdMs, 100);
     return { tr, band, ev, res };
   }
 
@@ -100,10 +102,44 @@ async function t(name, fn) {
     assert.ok(!tr.commandsSeen.includes(0x17));
     tr.disconnect();
   });
-  await t('silent band (held by another app) fails with a clear error', async () => {
-    const tr = createSimTransport({ silent: true });
-    const band = new C.Band(tr, {});
-    await assert.rejects(band.start(), (e) => e.code === 'no-hello');
+  await t('R-R from a WHOOP 5.0 heart rate packet is read as ms', () => {
+    const m = C.parseHrsMeasurement(new Uint8Array([0x16, 72, 0xe8, 0x03]), true);
+    assert.deepStrictEqual([m.hr, m.rr], [72, [1000]]);
+  });
+  await t('heart rate streams with no pairing and sends the band nothing', async () => {
+    const { tr, ev, res } = await connectSim({ bond: 'refuse', noPair: true });
+    await C.sleep(200);
+    assert.strictEqual(res.hr, true);
+    assert.ok(ev.live.length >= 2 && ev.live[0].beats.length === 1);
+    assert.strictEqual(tr.commandsSeen.length, 0);
+    tr.disconnect();
+  });
+  await t('pairing refused: link is held and heart rate keeps flowing', async () => {
+    const { tr, ev, res } = await connectSim({ bond: 'refuse', holdMs: 600 });
+    assert.deepStrictEqual(res, { ok: false, reason: 'refused' });
+    const n = ev.live.length; await C.sleep(200);
+    assert.ok(ev.live.length > n);
+    tr.disconnect();
+  });
+  await t('pairing prompt takes a while: retries, then pairs', async () => {
+    const { tr, res, ev } = await connectSim({ bond: 'prompt', bondAfterMs: 500 });
+    assert.strictEqual(res.ok, true);
+    assert.strictEqual(ev.hello.firmware, '50.43.2.0');
+    assert.ok(!tr.commandsSeen.includes(C.OP.toggleHr), 'no second heart rate stream');
+    tr.disconnect();
+  });
+  await t('band drops the link on the hello: reported at once, no hang', async () => {
+    const t0 = Date.now();
+    const { res } = await connectSim({ bond: 'drop', dropMs: 300 });
+    assert.deepStrictEqual(res, { ok: false, reason: 'dropped' });
+    assert.ok(Date.now() - t0 < 2000);
+  });
+  await t('no standard heart rate: falls back to the private stream', async () => {
+    const { tr, ev, res } = await connectSim({ hrs: false });
+    assert.strictEqual(res.ok, true);
+    await C.sleep(200);
+    assert.ok(ev.live.length >= 2 && ev.live[0].fromWhoop);
+    tr.disconnect();
   });
   console.log(passed + ' passed');
 })();

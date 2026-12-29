@@ -34,6 +34,7 @@ const fs = require('fs');
   await page.waitForTimeout(800);
   const first = uploads.filter((u) => u.session).map((u) => [u.from.hr, u.hr.length]);
   await page.waitForTimeout(3000);
+  await page.click('#pair'); await page.click('#pair'); await page.waitForTimeout(3000); // unlock first
   await page.click('#history');
   await page.waitForTimeout(8000);
   await page.click('#disconnect');

@@ -199,7 +199,8 @@
       oldest: plausibleUnix(oldest) ? oldest : null, newest: plausibleUnix(newest) ? newest : null };
   }
   // Standard Bluetooth Heart Rate Measurement (0x2A37), for bands that broadcast.
-  function parseHrsMeasurement(b) {
+  // WHOOP 5.0 sends R-R in plain ms here instead of the spec's 1/1024 s: pass rrInMs.
+  function parseHrsMeasurement(b, rrInMs) {
     const f = b[0];
     let o = 1;
     const hr = f & 1 ? u16(b, o) : b[o];
@@ -208,7 +209,7 @@
     if (f & 0x08) o += 2;
     const rr = [];
     if (f & 0x10) for (; o + 1 < b.length; o += 2) {
-      const v = Math.round(u16(b, o) * 1000 / 1024);
+      const v = rrInMs ? u16(b, o) : Math.round(u16(b, o) * 1000 / 1024);
       if (v >= 250 && v <= 2500) rr.push(v);
     }
     return { hr, rr, wearing: contact };
@@ -235,54 +236,102 @@
       this.t = transport; this.p = transport.profile; this.h = hooks || {};
       this.seq = 0; this.waiters = []; this.state = {}; this.lastBeat = 0;
       this.historyRun = null;
-      this.asm = {};
+      this.asm = {}; this.hrsCount = 0; this.lastHrs = 0; this.gone = false;
     }
     log(m) { if (this.h.log) this.h.log(m); }
     emit(k, v) { if (this.h[k]) this.h[k](v); }
     nextSeq() { this.seq = (this.seq + 1) & 0xff; return this.seq; }
 
+    // Stage 1: live data over the standard heart rate service. The band gives
+    // this to anyone, with no pairing. Nothing here touches a protected
+    // characteristic, because doing so can make the band drop the link.
     async start() {
       const t = this.t;
-      if (t.hrsOnly) {
+      if (t.hasHrs === false) return { hr: false };
+      try {
         await t.subscribe(HRS.meas, (b) => {
-          const m = parseHrsMeasurement(b);
+          const m = parseHrsMeasurement(b, !t.hrsOnly && this.p.gen === 5);
+          this.hrsCount++; this.lastHrs = Date.now();
+          if (this.hrsCount === 1) this.log('First heart rate packet: ' + hex(b));
           this.onLive(m.hr, m.rr, m.wearing, false);
         });
-        this.log('Standard heart-rate broadcast connected.');
-        return { mode: 'broadcast' };
+        this.log('Subscribed to standard heart rate (2A37).');
+        return { hr: true };
+      } catch (e) {
+        this.log('Standard heart rate failed: ' + errText(e));
+        return { hr: false };
       }
-      const p = this.p;
+    }
+    get hrsAlive() { return this.lastHrs > 0 && Date.now() - this.lastHrs < 5000; }
+    linkLost() { this.gone = true; this.waiters.slice().forEach((w) => { clearTimeout(w.timer); w.resolve(null); }); this.waiters = []; }
+
+    // Stage 2: the private WHOOP channel, which needs an encrypted link.
+    // One confirmed write makes iOS pair. While that is refused we hold the link
+    // and retry: disconnecting here would cancel the iPhone's pairing prompt.
+    // The private notifications are only subscribed once that write succeeds.
+    async pair(holdMs, retryMs) {
+      this.pairing = true;
+      try { return await this.runPair(holdMs, retryMs); } finally { this.pairing = false; }
+    }
+    async runPair(holdMs, retryMs) {
+      const p = this.p, t = this.t;
+      const deadline = Date.now() + (holdMs || 30000);
+      const op = p.gen === 5 ? OP.hello : OP.helloGen4, body = p.gen === 5 ? [0x01] : [0x00];
+      let accepted = false, lastErr = null, n = 0;
+      while (!accepted && !this.gone && Date.now() < deadline) {
+        n++;
+        const t0 = Date.now();
+        this.log('Pairing write ' + n + ' sent.');
+        // Never start a second write while one is pending: wait it out.
+        const res = await Promise.race([
+          t.write(buildCommand(p, this.nextSeq(), op, body)).then(() => 'ok', (e) => { lastErr = e; return 'error'; }),
+          this.until(() => this.gone || Date.now() >= deadline),
+        ]);
+        this.log('Pairing write ' + n + ': ' + (res === 'ok' ? 'accepted' : res === 'error' ? errText(lastErr) : this.gone ? 'link dropped' : 'no answer') + ' after ' + (Date.now() - t0) + ' ms');
+        if (res === 'ok') accepted = true;
+        else if (res === 'error') await Promise.race([sleep(retryMs || 5000), this.until(() => this.gone)]);
+      }
+      if (this.gone) return { ok: false, reason: 'dropped' };
+      if (!accepted) return { ok: false, reason: lastErr ? 'refused' : 'no-answer' };
+
       await sleep(p.gen === 5 ? 600 : 0);
-      for (const uuid of [p.cmdFrom, p.events, p.data]) {
+      for (const uuid of [p.cmdFrom, p.data, p.events]) {
         this.asm[uuid] = new Reassembler(p);
-        await t.subscribe(uuid, (chunk) => {
-          for (const inner of this.asm[uuid].feed(chunk)) this.onFrame(inner);
-        });
+        for (let k = 0; ; k++) {
+          if (this.gone) return { ok: false, reason: 'dropped' };
+          try {
+            await t.subscribe(uuid, (chunk) => { for (const inner of this.asm[uuid].feed(chunk)) this.onFrame(inner); });
+            break;
+          } catch (e) {
+            this.log('Subscribe ' + uuid.slice(0, 8) + ' failed: ' + errText(e));
+            if (k >= 3) return { ok: false, reason: 'subscribe-refused' };
+            await sleep(1000);
+          }
+        }
       }
       await sleep(p.gen === 5 ? 500 : 100);
-      let hello = null;
-      if (p.gen === 5) {
-        const r = await this.command(OP.hello, [0x01], 5000);
-        if (!r) throw new BandError('no-hello', 'The band did not answer.');
-        if (r.status !== 1) throw new BandError('hello-refused', 'The band refused the hello (status ' + (STATUS[r.status] || r.status) + ').');
-        hello = parseHello5(r.body);
-        if (hello) {
-          this.state.hello = hello;
-          this.emit('onHello', hello);
-          this.log('Band ' + hello.serial + ', firmware ' + hello.firmware + ', battery ' + hello.battery + '%');
-          const now = Math.floor(Date.now() / 1000);
-          if (!hello.clock || Math.abs(hello.clock - now) > 120) await this.setClock();
-        }
-      } else {
-        await this.command(OP.helloGen4, [0x00], 3000);
+      const r = await this.command(op, body, 5000);
+      if (this.gone) return { ok: false, reason: 'dropped' };
+      if (!r || r.status !== 1) {
+        this.log('Hello reply: ' + (r ? STATUS[r.status] || r.status : 'none'));
+        if (p.gen === 5) return { ok: false, reason: 'no-hello' };
+      }
+      const hello = p.gen === 5 ? parseHello5(r.body) : null;
+      if (hello) {
+        this.state.hello = hello;
+        this.emit('onHello', hello);
+        this.log('Paired. Firmware ' + hello.firmware + ', battery ' + hello.battery + '%');
+        const now = Math.floor(Date.now() / 1000);
+        if (!hello.clock || Math.abs(hello.clock - now) > 120) await this.setClock();
       }
       const bat = await this.command(OP.getBattery, [], 3000);
       if (bat && bat.status === 1 && p.gen === 5 && bat.body.length >= 1 && bat.body[0] <= 100) {
         this.emit('onBattery', { battery: bat.body[0] });
       }
-      await this.liveOn();
-      return { mode: 'whoop', hello };
+      if (!this.hrsAlive) await this.liveOn();
+      return this.gone ? { ok: false, reason: 'dropped' } : { ok: true, hello };
     }
+    async until(test) { while (this.pairing && !test()) await sleep(100); return 'stop'; }
     async setClock() {
       const ms = Date.now();
       const sec = Math.floor(ms / 1000), sub = Math.floor((ms % 1000) * 32768 / 1000);
@@ -325,7 +374,7 @@
         }
         case PT.realtime: {
           const m = parseRealtime(inner);
-          if (m) this.onLive(m.hr, m.rr, m.wearing, true);
+          if (m && !this.hrsAlive) this.onLive(m.hr, m.rr, m.wearing, true); // never count a beat twice
           return;
         }
         case PT.event: {
@@ -383,16 +432,16 @@
       out.complete = this.historyRun.complete;
       this.historyRun = null;
       await this.command(OP.abortHistory, [0x00], 2000);
-      await this.liveOn(); // some firmware pauses live data during offload
+      if (!this.hrsAlive) await this.liveOn(); // some firmware pauses live data during offload
       return out;
     }
   }
-  class BandError extends Error { constructor(code, msg) { super(msg); this.code = code; } }
+  const errText = (e) => ((e && e.name ? e.name + ': ' : '') + (e && (e.message || String(e)) || 'unknown error')).slice(0, 200);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const api = { GEN5, GEN4, HRS, PT, OP, META, EV, crc8, crc16modbus, crc32, u16, u32, hex,
     buildFrame, buildCommand, Reassembler, parseResponse, parseHello5, parseRealtime,
-    parseEvent, parseMeta, parseDataRange, parseHrsMeasurement, rmssd, Band, BandError, sleep };
+    parseEvent, parseMeta, parseDataRange, parseHrsMeasurement, rmssd, Band, errText, sleep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.WhoopCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
