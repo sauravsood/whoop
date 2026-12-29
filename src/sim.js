@@ -126,7 +126,8 @@
           respond(cmd, 2);
           setTimeout(() => respond(cmd, 1, helloBody()), 20);
           break;
-        case OP.setClock: bootClock = null; respond(cmd, 1, [1]); break;
+        case OP.setClock: if (!o.clockStuck) bootClock = null; respond(cmd, 1, [1]); break;
+        case OP.getClock: respond(cmd, 1, le32(bootClock == null ? now() : bootClock).concat([0, 0, 0, 0])); break;
         case OP.getBattery: respond(cmd, 1, [73]); break;
         case OP.toggleHr:
           respond(cmd, 1, [1]);

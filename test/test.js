@@ -57,7 +57,7 @@ async function t(name, fn) {
     const ev = { live: [], hello: null, battery: [], logs: [] };
     const band = new C.Band(tr, {
       onLive: (x) => ev.live.push(x), onHello: (h) => (ev.hello = h),
-      onBattery: (b) => ev.battery.push(b), log: (m) => ev.logs.push(m),
+      onBattery: (b) => ev.battery.push(b), log: (m) => ev.logs.push(m), onClock: (c) => (ev.clock = c),
     });
     tr.onDrop = () => band.linkLost();
     const first = await band.start();
@@ -86,6 +86,17 @@ async function t(name, fn) {
     await C.sleep(200);
     assert.ok(ev.live.length >= 2);
     tr.disconnect();
+  }));
+  run(() => t('clock: a wrong clock is set and read back; one that will not take is reported', async () => {
+    const a = await connectSim({ mtu: 185 });
+    assert.ok(a.ev.clock.ok && a.ev.clock.was < -1e6 && a.ev.logs.some((x) => /was off by .* now right/.test(x)), JSON.stringify(a.ev.clock));
+    a.tr.disconnect();
+    const b = await connectSim({ mtu: 185, clockStuck: true });
+    assert.deepStrictEqual([b.ev.clock.ok, b.ev.clock.known], [false, true]); assert.ok(b.res.ok);
+    b.tr.disconnect();
+    const c = await connectSim({ mtu: 185, rtcSet: true });
+    assert.deepStrictEqual(c.ev.clock, { ok: true, known: true, was: 0 });
+    c.tr.disconnect();
   }));
   // ---- stored history ----
   const quick = { firstMs: 1200, idleMs: 1500, graceMs: 30 };

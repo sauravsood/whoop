@@ -98,7 +98,7 @@ const assert = require('assert');
     }),
     scene('old sessions move to the new storage', { hrs: true }, async (page) => {
       await page.evaluate(() => localStorage.setItem('strap.sessions.v1', JSON.stringify([{ id: 5, start: 5, end: 65005, source: 'band', hr: [[5, 60], [1005, 61]], rr: [] }])));
-      await page.reload(); await page.waitForTimeout(500);
+      await page.reload(); await page.waitForFunction(() => localStorage.getItem('strap.sessions.v1') === null);
       const r = await page.evaluate(async () => [(await StrapStore.sessions()).some((s) => s.id === 5 && s.hr.length === 2), localStorage.getItem('strap.sessions.v1')]);
       assert.deepStrictEqual(r, [true, null]);
     }),
@@ -108,6 +108,9 @@ const assert = require('assert');
       await hide(true); await page.waitForTimeout(3000); await hide(false); await page.waitForTimeout(300);
       const m = /background for (\d+) s: (\d+) heart rate packets/.exec(await txt('log'));
       assert.ok(m && +m[1] === 3 && +m[2] >= 2, String(m)); await live(txt);
+    }),
+    scene('a clock that will not take the time: the page warns', { clockStuck: true }, async (page, txt) => {
+      await page.waitForTimeout(2000); await page.click('#pair'); await page.click('#pair'); await page.waitForFunction(() => /clock is wrong/.test(document.getElementById('msg').textContent), null, { timeout: 25000 }); await live(txt);
     }),
     scene('disconnect button stops it for good', {}, async (page, txt) => {
       await page.waitForTimeout(3000); await page.click('#disconnect'); await page.waitForTimeout(5000);

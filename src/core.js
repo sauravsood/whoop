@@ -396,8 +396,7 @@
         this.state.hello = hello;
         this.emit('onHello', hello);
         this.log('Paired. Firmware ' + hello.firmware + ', battery ' + hello.battery + '%');
-        const now = Math.floor(Date.now() / 1000);
-        if (!hello.clock || Math.abs(hello.clock - now) > 120) await this.setClock();
+        await this.checkClock(hello.clock);
       }
       const bat = await this.command(OP.getBattery, [], 3000);
       if (bat && bat.status === 1 && p.gen === 5 && bat.body.length >= 1 && bat.body[0] <= 100) {
@@ -407,6 +406,23 @@
       return this.gone ? { ok: false, reason: 'dropped' } : { ok: true, hello };
     }
     async until(test) { while (this.pairing && !test()) await sleep(100); return 'stop'; }
+    // A band with a wrong clock keeps no health data at all (its own log says "RTC
+    // timestamp is invalid; not saving data to flash"), so this is read on every
+    // connection, set when wrong, and read back: a set can be accepted and not take.
+    async checkClock(known) {
+      const read = async () => {
+        const r = await this.command(OP.getClock, [], 3000);
+        return r && r.status === 1 && r.body.length >= 4 ? u32(r.body, 0) : null;
+      };
+      const off = (t) => t - Math.floor(Date.now() / 1000), right = (t) => t != null && Math.abs(off(t)) <= 5;
+      let t = await read();
+      if (t == null) { t = known || null; this.log('The band did not answer the clock question.'); }
+      let was = t;
+      for (let k = 0; k < 2 && !right(t) && !this.gone; k++) { await this.setClock(); await sleep(200); t = await read(); }
+      if (this.gone) return;
+      this.log('Band clock: ' + (right(was) ? 'right' : was ? 'was off by ' + off(was) + ' s' : 'was unknown') + (right(was) ? '' : right(t) ? ', now right' : t == null ? ', could not check it' : ', still off by ' + off(t) + ' s'));
+      this.emit('onClock', { ok: right(t), known: t != null, was: right(was) ? 0 : was ? off(was) : null });
+    }
     async setClock() {
       const ms = Date.now();
       const sec = Math.floor(ms / 1000), sub = Math.floor((ms % 1000) * 32768 / 1000);
@@ -465,6 +481,7 @@
           const e = parseEvent(inner);
           if (!e) return;
           if (e.battery != null) this.emit('onBattery', { battery: e.battery, charging: e.charging });
+          if (e.id === 13 && !this.sync && this.state.hello) this.checkClock(null); // clock lost
           if (e.id === EV.wristOn || e.id === EV.wristOff) this.emit('onWrist', e.id === EV.wristOn);
           if (e.id === EV.chargingOn || e.id === EV.chargingOff) this.emit('onBattery', { charging: e.id === EV.chargingOn });
           return;

@@ -148,7 +148,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '5';
+  const LOGKEY = 'strap.log.v1', VERSION = '6';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -332,6 +332,9 @@
     $('model').textContent = h.optical < 38 ? 'WHOOP MG' : 'WHOOP 5.0';
     if (!h.onWrist) $('wear').textContent = 'Band is off your wrist';
   }
+  // With a wrong clock the band records nothing by itself, so say it plainly.
+  let clockBad = false;
+  const clockWarn = () => msg('warn', 'The band\'s clock is wrong and would not take the right time, so the band is not saving health data by itself. Put it on its charger for a minute, then open this page again.');
   function onBattery(b) {
     const cur = $('bat').textContent;
     const pct = b.battery != null ? b.battery + '%' : cur.replace(/ \(charging\)/, '');
@@ -411,6 +414,7 @@
     transport = demo ? window.WhoopSim.createSimTransport({ mtu: 20 }) : await openWebBluetooth(dev);
     if (id !== linkId) { transport.disconnect(); return; }
     const mine = band = new C.Band(transport, { log, onLive, onHello, onBattery,
+      onClock: (c) => { clockBad = c.known && !c.ok; if (clockBad) clockWarn(); },
       onWrist: (on) => ($('wear').textContent = on ? '' : 'Band is off your wrist') });
     $('model').textContent = demo ? 'Simulated band' : transport.hrsOnly ? (dev.name || 'Heart rate band') : transport.profile.name;
     setMode(false);
@@ -484,7 +488,7 @@
     try {
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
       $('hist').textContent = 'asking the band…';
-      if (!probe) msg('good', 'Syncing the band\'s stored history. The first time can take about 20 minutes. Keep this page on screen until it says it is caught up. If it stops, open it again and it carries on.');
+      if (!probe) msg('good', 'Syncing the band\'s stored history. The first time can take 10 to 20 minutes. Keep this page on screen until it says it is caught up. If it stops, open it again and it carries on.');
       log('History ' + (probe ? 'read-only check' : 'sync') + ' started.');
       const t0 = Date.now(); let shown = 0;
       h = await b.syncHistory({
@@ -519,6 +523,7 @@
       } else if (h.records > 60) {
         msg('good', 'Caught up ' + h.records.toLocaleString() + ' stored records from the band' + (h.result === 'complete' ? '.' : '. The rest follows on the next sync.'));
       }
+      if (clockBad) clockWarn();
       uploadLog(); syncNow(); uploadSurvey();
     } catch (e) { log('History error: ' + C.errText(e)); showHistory(); }
     histBusy = false; $('history').disabled = false;

@@ -687,8 +687,7 @@
         this.state.hello = hello;
         this.emit('onHello', hello);
         this.log('Paired. Firmware ' + hello.firmware + ', battery ' + hello.battery + '%');
-        const now = Math.floor(Date.now() / 1000);
-        if (!hello.clock || Math.abs(hello.clock - now) > 120) await this.setClock();
+        await this.checkClock(hello.clock);
       }
       const bat = await this.command(OP.getBattery, [], 3000);
       if (bat && bat.status === 1 && p.gen === 5 && bat.body.length >= 1 && bat.body[0] <= 100) {
@@ -698,6 +697,23 @@
       return this.gone ? { ok: false, reason: 'dropped' } : { ok: true, hello };
     }
     async until(test) { while (this.pairing && !test()) await sleep(100); return 'stop'; }
+    // A band with a wrong clock keeps no health data at all (its own log says "RTC
+    // timestamp is invalid; not saving data to flash"), so this is read on every
+    // connection, set when wrong, and read back: a set can be accepted and not take.
+    async checkClock(known) {
+      const read = async () => {
+        const r = await this.command(OP.getClock, [], 3000);
+        return r && r.status === 1 && r.body.length >= 4 ? u32(r.body, 0) : null;
+      };
+      const off = (t) => t - Math.floor(Date.now() / 1000), right = (t) => t != null && Math.abs(off(t)) <= 5;
+      let t = await read();
+      if (t == null) { t = known || null; this.log('The band did not answer the clock question.'); }
+      let was = t;
+      for (let k = 0; k < 2 && !right(t) && !this.gone; k++) { await this.setClock(); await sleep(200); t = await read(); }
+      if (this.gone) return;
+      this.log('Band clock: ' + (right(was) ? 'right' : was ? 'was off by ' + off(was) + ' s' : 'was unknown') + (right(was) ? '' : right(t) ? ', now right' : t == null ? ', could not check it' : ', still off by ' + off(t) + ' s'));
+      this.emit('onClock', { ok: right(t), known: t != null, was: right(was) ? 0 : was ? off(was) : null });
+    }
     async setClock() {
       const ms = Date.now();
       const sec = Math.floor(ms / 1000), sub = Math.floor((ms % 1000) * 32768 / 1000);
@@ -756,6 +772,7 @@
           const e = parseEvent(inner);
           if (!e) return;
           if (e.battery != null) this.emit('onBattery', { battery: e.battery, charging: e.charging });
+          if (e.id === 13 && !this.sync && this.state.hello) this.checkClock(null); // clock lost
           if (e.id === EV.wristOn || e.id === EV.wristOff) this.emit('onWrist', e.id === EV.wristOn);
           if (e.id === EV.chargingOn || e.id === EV.chargingOff) this.emit('onBattery', { charging: e.id === EV.chargingOn });
           return;
@@ -1288,7 +1305,8 @@
           respond(cmd, 2);
           setTimeout(() => respond(cmd, 1, helloBody()), 20);
           break;
-        case OP.setClock: bootClock = null; respond(cmd, 1, [1]); break;
+        case OP.setClock: if (!o.clockStuck) bootClock = null; respond(cmd, 1, [1]); break;
+        case OP.getClock: respond(cmd, 1, le32(bootClock == null ? now() : bootClock).concat([0, 0, 0, 0])); break;
         case OP.getBattery: respond(cmd, 1, [73]); break;
         case OP.toggleHr:
           respond(cmd, 1, [1]);
@@ -1369,7 +1387,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '5';
+  const LOGKEY = 'strap.log.v1', VERSION = '6';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -1553,6 +1571,9 @@
     $('model').textContent = h.optical < 38 ? 'WHOOP MG' : 'WHOOP 5.0';
     if (!h.onWrist) $('wear').textContent = 'Band is off your wrist';
   }
+  // With a wrong clock the band records nothing by itself, so say it plainly.
+  let clockBad = false;
+  const clockWarn = () => msg('warn', 'The band\'s clock is wrong and would not take the right time, so the band is not saving health data by itself. Put it on its charger for a minute, then open this page again.');
   function onBattery(b) {
     const cur = $('bat').textContent;
     const pct = b.battery != null ? b.battery + '%' : cur.replace(/ \(charging\)/, '');
@@ -1632,6 +1653,7 @@
     transport = demo ? window.WhoopSim.createSimTransport({ mtu: 20 }) : await openWebBluetooth(dev);
     if (id !== linkId) { transport.disconnect(); return; }
     const mine = band = new C.Band(transport, { log, onLive, onHello, onBattery,
+      onClock: (c) => { clockBad = c.known && !c.ok; if (clockBad) clockWarn(); },
       onWrist: (on) => ($('wear').textContent = on ? '' : 'Band is off your wrist') });
     $('model').textContent = demo ? 'Simulated band' : transport.hrsOnly ? (dev.name || 'Heart rate band') : transport.profile.name;
     setMode(false);
@@ -1705,7 +1727,7 @@
     try {
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
       $('hist').textContent = 'asking the band…';
-      if (!probe) msg('good', 'Syncing the band\'s stored history. The first time can take about 20 minutes. Keep this page on screen until it says it is caught up. If it stops, open it again and it carries on.');
+      if (!probe) msg('good', 'Syncing the band\'s stored history. The first time can take 10 to 20 minutes. Keep this page on screen until it says it is caught up. If it stops, open it again and it carries on.');
       log('History ' + (probe ? 'read-only check' : 'sync') + ' started.');
       const t0 = Date.now(); let shown = 0;
       h = await b.syncHistory({
@@ -1740,6 +1762,7 @@
       } else if (h.records > 60) {
         msg('good', 'Caught up ' + h.records.toLocaleString() + ' stored records from the band' + (h.result === 'complete' ? '.' : '. The rest follows on the next sync.'));
       }
+      if (clockBad) clockWarn();
       uploadLog(); syncNow(); uploadSurvey();
     } catch (e) { log('History error: ' + C.errText(e)); showHistory(); }
     histBusy = false; $('history').disabled = false;
