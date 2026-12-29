@@ -52,3 +52,24 @@
   table { border-collapse:collapse; width:100%; font-size:13px; color:var(--txt); }
   th, td { text-align:right; padding:6px 5px; border-top:1px solid var(--line); white-space:nowrap; font-variant-numeric:tabular-nums; }
   th { color:var(--dim); font-weight:500; } th:first-child, td:first-child { text-align:left; }
+  #nav button[data-tab="plus"] svg { width:34px; height:34px; margin:-7px auto -2px; padding:6px; border-radius:50%; background:var(--acc); color:#04140e; stroke-width:2.6; }
+  #nav button[data-tab="more"] svg { stroke-width:3; }
+  .streak { text-align:center; font-size:13px; color:var(--dim); margin:-8px 0 10px; }
+  h2.out { margin:18px 2px 8px; }
+  .split { display:flex; justify-content:space-between; }
+  .item { display:flex; justify-content:space-between; align-items:center; gap:10px; background:none; color:var(--txt); border-radius:0; padding:10px 0; font-size:15px; font-weight:400; text-align:left; border-top:1px solid var(--line); }
+  .item:first-of-type { border-top:0; }
+  .item:disabled { cursor:default; }
+  .item > b { white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .item span b { font-weight:500; } .item em { display:block; font-style:normal; font-size:13px; color:var(--dim); }
+  .rng { position:relative; height:8px; border-radius:4px; background:#262d38; margin:9px 0 5px; }
+  .rng i { position:absolute; left:25%; right:25%; top:0; bottom:0; background:#4a586c; }
+  .rng u { position:absolute; top:-3px; width:4px; height:14px; margin-left:-2px; border-radius:2px; background:var(--txt); }
+  .line .rng + div { display:flex; justify-content:space-between; }
+  .sports { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .sports button { padding:14px 4px; font-size:14px; }
+  .breath { height:210px; display:grid; place-items:center; }
+  .breath i { width:180px; height:180px; border-radius:50%; background:#1f5f48; border:3px solid var(--acc); animation:breath 10.9s ease-in-out infinite; }
+  @keyframes breath { 0%,100% { transform:scale(.4); } 50% { transform:scale(1); } }
+  .trust { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 14px; margin:0 0 12px; font-size:14px; }
+  .trust em { display:block; font-style:normal; font-size:13px; color:var(--dim); }

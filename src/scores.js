@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 1; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 2; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -59,7 +59,7 @@
 
   // ---------- sleep window ----------
   // labels: per minute true (asleep) / false (awake) / null (no data)
-  function mainBlock(labels, minBlock, maxGap) {
+  function mainBlock(labels, minBlock, maxGap, all) {
     const runs = [];
     let start = -1, last = -1;
     for (let i = 0; i <= labels.length; i++) {
@@ -72,7 +72,7 @@
       const p = merged[merged.length - 1];
       if (p && r[0] - p[1] <= maxGap) p[1] = r[1]; else merged.push(r.slice());
     }
-    return merged.sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0] || null;
+    return all ? merged : merged.sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0] || null;
   }
   function smooth5(labels) {
     return labels.map((v, i) => {
@@ -98,7 +98,9 @@
       const i = Math.floor((t - from) / MIN);
       if (i >= 0 && i < n) awake[i][s === 0 || s === 3 ? 0 : 1]++;
     }
-    return { a: blk[0], b: blk[1], labels: awake.map(([w, r]) => (w + r ? r >= w : null)), how: 'band' };
+    return { a: blk[0], b: blk[1], labels: awake.map(([w, r]) => (w + r ? r >= w : null)), how: 'band',
+      // other stretches of band-reported sleep are naps
+      naps: mainBlock(labels, 20, 15, true).filter((x) => x[1] <= blk[0] || x[0] >= blk[1]) };
   }
   // Heart-rate-only method after Perez-Pozuelo et al. 2022 (Sci Rep 12:7956):
   // a personal quantile threshold, 5-minute smoothing, 20-minute minimum
@@ -108,6 +110,8 @@
     const fullDay = have >= 16 * 60;
     // window starts 18:00, so 21:00 to 11:00 is minutes 180 to 1020
     const lo = fullDay ? 0 : 180, hi = fullDay ? b.n : Math.min(b.n, 1020);
+    // part-day data must cover most of midnight to 6 am, or an evening could pass for a night
+    if (!fullDay && b.m.slice(360, 720).filter((x) => x != null).length < 180) return null;
     const pool = b.m.slice(lo, hi).filter((x) => x != null);
     if (pool.length < 180) return null;
     const thr = quantile(pool, fullDay ? 0.325 : 0.8);
@@ -135,13 +139,22 @@
   // ---------- HRV ----------
   // rr rows: [t, ms, adjacentToPrevious]. A beat is rejected when it is outside
   // 300 to 2000 ms or more than 20% off the median of the five beats around it.
+  const cleaned = new WeakMap(); // the same window is read for HRV and for breathing
   function cleanBeats(rows) {
-    return rows.map((r, i) => {
+    if (cleaned.has(rows)) return cleaned.get(rows);
+    const res = rows.map((r, i) => {
       if (!(r[1] >= 300 && r[1] <= 2000)) return false;
       const w = [];
-      for (let k = Math.max(0, i - 2); k <= Math.min(rows.length - 1, i + 2); k++) w.push(rows[k][1]);
-      return Math.abs(r[1] - median(w)) <= 0.2 * median(w);
+      for (let k = Math.max(0, i - 2); k <= Math.min(rows.length - 1, i + 2); k++) { // insertion sort: this runs for every beat
+        const v = rows[k][1]; let j = w.length;
+        while (j > 0 && w[j - 1] > v) { w[j] = w[j - 1]; j--; }
+        w[j] = v;
+      }
+      const h = w.length >> 1, m = w.length % 2 ? w[h] : (w[h - 1] + w[h]) / 2;
+      return Math.abs(r[1] - m) <= 0.2 * m;
     });
+    cleaned.set(rows, res);
+    return res;
   }
   function windowRmssd(rows) {
     if (rows.length < 60) return null;
@@ -234,7 +247,8 @@
   // ---------- one day ----------
   // data: { hr, rr, motion?, temp?, steps?, sleep? } covering dayWindow(key)
   // fix: { bed, wake } in ms when the user set the times, or { none: true }
-  function analyzeDay(key, data, profile, fix) {
+  // acts: [{ id, start, end, type }] started or logged by the user
+  function analyzeDay(key, data, profile, fix, acts) {
     const w = dayWindow(key), ds = dayStart(key), de = w.to;
     const hr = data.hr || [], rr = data.rr || [];
     const out = { day: key, v: VERSION, hrMin: 0 };
@@ -284,18 +298,13 @@
       const temp = (data.temp || []).filter((x) => x[0] >= s.bed && x[0] < s.wake && x[1] > 25 && x[1] < 42).map((x) => x[1]);
       if (temp.length >= 600) s.temp = median(temp);
       out.sleep = s;
+      if (blk.naps && blk.naps.length) out.naps = blk.naps.map((x) => ({ start: w.from + x[0] * MIN, end: w.from + x[1] * MIN }));
     }
 
     // the calendar day: seconds spent at each heart rate, so load can be
     // recomputed when the profile or resting rate changes
-    const hist = {}, day = hr.filter((x) => x[0] >= ds && x[0] < de && x[1] >= 25 && x[1] <= 230);
-    let secs = 0, max = 0, min = 999;
-    for (let i = 0; i < day.length; i++) {
-      const dt = i + 1 < day.length ? Math.min(10, Math.max(0, (day[i + 1][0] - day[i][0]) / 1000)) : 1;
-      hist[day[i][1]] = Math.round(((hist[day[i][1]] || 0) + dt) * 10) / 10; secs += dt;
-      if (day[i][1] > max) max = day[i][1];
-      if (day[i][1] < min) min = day[i][1];
-    }
+    const day = hr.filter((x) => x[0] >= ds && x[0] < de && x[1] >= 25 && x[1] <= 230);
+    const { hist, secs, max, min } = histOf(day);
     out.hrMin = Math.round(secs / 60);
     if (day.length) {
       out.hist = hist; out.max = max; out.min = min;
@@ -310,11 +319,35 @@
       out.low5 = lowest5(d, 0, d.n);
       out.curve = [];
       for (let i = 0; i < d.n; i += 5) { const v = d.m.slice(i, i + 5).filter((x) => x != null); out.curve.push(v.length ? Math.round(mean(v)) : null); }
-      out.workouts = workouts(d, ds, profile, out.low5);
+      // five-minute HRV through the day, for the stress view, and the windows
+      // spent walking or running, which are left out of it
+      const by = {};
+      for (const x of rr) if (x[0] >= ds && x[0] < de) { const i = Math.floor((x[0] - ds) / (5 * MIN)); (by[i] = by[i] || []).push(x); }
+      out.ln5 = out.curve.map((_, i) => { const v = by[i] ? windowRmssd(by[i]) : null; return v ? Math.round(Math.log(v) * 1000) / 1000 : null; });
+      const mv = {};
+      for (const [t, a] of data.activity || []) if (t >= ds && t < de) { const i = Math.floor((t - ds) / (5 * MIN)); mv[i] = mv[i] || [0, 0]; mv[i][1]++; if (a) mv[i][0]++; }
+      out.busy = Object.keys(mv).filter((i) => mv[i][0] > 0.3 * mv[i][1]).map(Number);
+      const own = (acts || []).filter((a) => a.end > a.start && a.start < de && a.end > ds);
+      const found = workouts(d, ds, profile, out.low5).filter((f) => !own.some((a) => a.start < f.end && a.end > f.start));
+      out.workouts = own.concat(found).sort((a, b) => a.start - b.start).map((a) => {
+        const h = histOf(day.filter((x) => x[0] >= a.start && x[0] < a.end));
+        return Object.assign({}, a, { hist: h.hist, secs: Math.round(h.secs), avg: h.avg, max: h.max });
+      });
     }
     const st = (data.steps || []).filter((x) => x[0] >= ds && x[0] < de);
     if (st.length > 1) { let n = 0; for (let i = 1; i < st.length; i++) { const x = (st[i][1] - st[i - 1][1] + 65536) % 65536; if (x < 1000) n += x; } out.steps = n; }
     return out;
+  }
+  function histOf(rows) { // seconds at each heart rate; one sample stands for 3 s at most
+    const hist = {};
+    let secs = 0, max = 0, min = 999, sum = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const v = Math.round(rows[i][1]), dt = i + 1 < rows.length ? Math.min(3, Math.max(0, (rows[i + 1][0] - rows[i][0]) / 1000)) : 1;
+      hist[v] = Math.round(((hist[v] || 0) + dt) * 10) / 10; secs += dt; sum += v;
+      if (v > max) max = v;
+      if (v < min) min = v;
+    }
+    return { hist, secs, max: rows.length ? max : null, min: rows.length ? min : null, avg: rows.length ? Math.round(sum / rows.length) : null };
   }
   // At least ten minutes at half of heart rate reserve or more, allowing
   // three-minute breaks.
@@ -328,10 +361,7 @@
       if (v == null || v < thr) return;
       if (cur && i - cur[1] <= 3) cur[1] = i; else blocks.push(cur = [i, i]);
     });
-    return blocks.filter((x) => x[1] - x[0] >= 9).map(([a, b]) => {
-      const v = d.m.slice(a, b + 1).filter((x) => x != null);
-      return { start: ds + a * MIN, end: ds + (b + 1) * MIN, avg: Math.round(mean(v)), max: Math.round(Math.max.apply(null, v)) };
-    });
+    return blocks.filter((x) => x[1] - x[0] >= 9).map(([a, b]) => ({ start: ds + a * MIN, end: ds + (b + 1) * MIN, auto: true }));
   }
 
   // ---------- load ----------
@@ -380,6 +410,39 @@
     const spread = Math.sqrt(v + 2 * W.hrv * W.rhr * R) / w;
     return { score: Math.round(clamp(100 * normCdf(sum / w / spread), 1, 99)), z };
   }
+  // ---------- stress, 0 to 3 ----------
+  // Heart rate above and HRV below your own waking, resting level of the last
+  // 14 days. 1.5 is a usual moment for you. Exercise, walking and sleep are left out.
+  function restingWindows(o, next) {
+    if (!o.curve || o.rest == null) return [];
+    const ds = dayStart(o.day), busy = new Set(o.busy || []), top = o.hrMax || 190;
+    const asleep = (t) => [o.sleep, next && next.sleep].some((s) => s && t + 5 * MIN > s.bed && t < s.wake) || (o.naps || []).some((n) => t + 5 * MIN > n.start && t < n.end);
+    const inAct = (t) => (o.workouts || []).some((a) => t + 5 * MIN > a.start && t < a.end + 10 * MIN);
+    const res = [];
+    o.curve.forEach((hr, i) => {
+      const t = ds + i * 5 * MIN;
+      if (hr == null || busy.has(i) || asleep(t) || inAct(t) || (hr - o.rest) / (top - o.rest) >= 0.3) return;
+      res.push({ i, hr, ln: o.ln5 ? o.ln5[i] : null });
+    });
+    return res;
+  }
+  function stressOf(wins, past) {
+    const hrs = past.map((x) => x.hr), lns = past.map((x) => x.ln).filter((x) => x != null);
+    if (hrs.length < 36) return null; // three hours of ordinary waking time
+    const h = baseline(hrs, 7), l = lns.length >= 24 ? baseline(lns, 0.3) : null;
+    const curve = new Array(288).fill(null);
+    wins.forEach((x) => {
+      const a = (x.hr - h.mean) / h.sd;
+      const z = l && x.ln != null ? (a + (l.mean - x.ln) / l.sd) / 2 / Math.sqrt(0.75) : a; // 0.75: spread of the mean of two z at r = 0.5
+      curve[x.i] = Math.round(30 * normCdf(z)) / 10;
+    });
+    const v = curve.filter((x) => x != null);
+    return v.length ? { curve, avg: mean(v), last: v[v.length - 1], high: v.filter((x) => x >= 2).length * 5, hrvShare: wins.filter((x) => x.ln != null).length / wins.length } : null;
+  }
+
+  // Strain range for the day from recovery. Our own rule of thumb.
+  function targetOf(recovery) { const mid = 7 + recovery * 0.09; return { lo: Math.round((mid - 1.5) * 10) / 10, hi: Math.round((mid + 1.5) * 10) / 10 }; }
+
   const band = (score) => (score >= 67 ? 'good' : score >= 34 ? 'mid' : 'low');
 
   // days: analyzeDay results, oldest first. Adds everything that depends on
@@ -404,6 +467,7 @@
         Object.assign(o, strainOf(d.hist, o.rest, top, p.sex));
         o.kcal = caloriesOf(d.hist, o.rest, top, p);
         o.partial = d.hrMin < 600; // under 10 hours of heart rate
+        o.workouts = (d.workouts || []).map((a) => (a.secs ? Object.assign({}, a, strainOf(a.hist, o.rest, top, p.sex), { kcal: caloriesOf(a.hist, o.rest, top, p) }) : a));
       }
       if (o.restKnown && rhr14.length >= 4 && top) o.vo2 = 15.3 * top / o.rest; // Uth 2004
 
@@ -411,8 +475,13 @@
       const y = prev.find((x) => x.day === ago(d, 1));
       const short = within(7).filter((x) => x.sleep && x.sleep.asleep != null).map((x) => base0 - x.sleep.asleep);
       const debt = short.length ? clamp(mean(short), 0, 60) : 0;
-      const extra = y && y.strain != null ? clamp((y.strain - 10) * 4, 0, 40) : 0;
-      o.need = { total: base0 + debt + extra, base: base0, debt, extra };
+      const extraOf = (x) => (x && x.strain != null ? clamp((x.strain - 10) * 4, 0, 40) : 0);
+      const napOf = (x) => (x && x.naps ? Math.min(90, x.naps.filter((n) => n.start >= dayStart(x.day)).reduce((a, n) => a + (n.end - n.start) / MIN, 0)) : 0);
+      const extra = extraOf(y), nap = napOf(y);
+      o.need = { total: base0 + debt + extra - nap, base: base0, debt, extra, nap };
+      const short2 = short.concat(d.sleep && d.sleep.asleep != null ? [base0 - d.sleep.asleep] : []).slice(-7), debt2 = short2.length ? clamp(mean(short2), 0, 60) : 0;
+      o.tonight = { total: base0 + debt2 + extraOf(o) - napOf(o), base: base0, debt: debt2, extra: extraOf(o), nap: napOf(o) };
+      if (d.sleep && d.sleep.asleep != null && d.sleep.how !== 'you') o.efficiency = Math.round(100 * d.sleep.asleep / ((d.sleep.wake - d.sleep.bed) / MIN));
       if (d.sleep && d.sleep.asleep != null) o.sleepPct = Math.round(clamp(100 * d.sleep.asleep / o.need.total, 0, 100));
       const beds = within(7).concat(d).filter((x) => x.sleep).map((x) => [(x.sleep.bed - dayStart(x.day)) / MIN, (x.sleep.wake - dayStart(x.day)) / MIN]);
       if (beds.length >= 4) o.regular = Math.round((sd(beds.map((x) => x[0])) + sd(beds.map((x) => x[1]))) / 2);
@@ -422,9 +491,13 @@
         const bl = { hrv: baseline(nights.map((x) => x.sleep.lnrmssd), 0.15), rhr: baseline(nights.map((x) => x.sleep.rhr), 2.5) };
         o.base = bl;
         const r = recoveryOf(d.sleep, bl, o.need.total);
-        o.recovery = r.score; o.z = r.z; o.band = band(r.score); o.calibrating = nights.length < 14;
+        o.recovery = r.score; o.z = r.z; o.band = band(r.score); o.calibrating = nights.length < 14; o.target = targetOf(r.score);
       }
       // vitals against your own normal range
+      if (d.sleep) { // how far to trust the night
+        const q = d.sleep, full = q.windows / Math.max(1, (q.wake - q.bed) / (5 * MIN));
+        o.trust = q.asleep == null || q.lnrmssd == null ? 'low' : q.coverage >= 0.9 && full >= 0.5 && q.how !== 'hr' ? 'high' : 'medium';
+      }
       o.vitals = {};
       [['hrv', 'lnrmssd', 0.15], ['rhr', 'rhr', 2.5], ['resp', 'resp', 0.6], ['temp', 'temp', 0.3]].forEach(([k, f, prior]) => {
         const now = d.sleep ? d.sleep[f] : null;
@@ -440,7 +513,36 @@
       });
       res.push(o);
     });
+    const calm = {};
+    res.forEach((o, i) => { calm[o.day] = restingWindows(o, res[i + 1]); });
+    res.forEach((o) => {
+      if (!calm[o.day].length) return;
+      const past = [];
+      for (let n = 1; n <= 14; n++) past.push.apply(past, calm[addDays(o.day, -n)] || []);
+      o.stress = stressOf(calm[o.day], past);
+      if (!o.stress) o.stressWait = past.length;
+    });
     return res;
+  }
+
+  // Averages of the seven days ending on key, and of the seven before.
+  function week(days, key) {
+    const one = (end) => {
+      const ds = days.filter((d) => d.day <= end && d.day > addDays(end, -7));
+      const avg = (f) => { const v = ds.map(f).filter((x) => x != null); return v.length ? { v: mean(v), n: v.length } : null; };
+      const zones = [0, 0, 0, 0, 0];
+      ds.forEach((d) => (d.zones || []).forEach((m, i) => { zones[i] += m; }));
+      return { recovery: avg((d) => d.recovery), strain: avg((d) => (d.partial ? null : d.strain)), asleep: avg((d) => d.sleep && d.sleep.asleep), hrv: avg((d) => d.sleep && d.sleep.hrv), rhr: avg((d) => d.sleep && d.sleep.rhr), steps: avg((d) => d.steps), stress: avg((d) => d.stress && d.stress.avg),
+        zones, acts: ds.reduce((a, d) => a + (d.workouts || []).length, 0), hrDays: ds.filter((d) => d.hrMin >= 600).length };
+    };
+    return { now: one(key), before: one(addDays(key, -7)) };
+  }
+  // Days in a row with at least an hour of data; today counts once it has it.
+  function streak(days, today) {
+    const has = {}; days.forEach((d) => { has[d.day] = d.hrMin >= 60; });
+    let n = 0, k = has[today] ? today : addDays(today, -1);
+    while (has[k]) { n++; k = addDays(k, -1); }
+    return n;
   }
 
   // Journal: recovery the morning after "yes" days against "no" days. Needs
@@ -451,11 +553,13 @@
       const j = journal[addDays(d.day, -1)], a = j && j.answers ? j.answers[id] : undefined;
       if (d.recovery != null && a != null) (a ? yes : no).push(d.recovery);
     });
-    return { yes: yes.length, no: no.length, diff: yes.length >= 5 && no.length >= 5 ? Math.round(mean(yes) - mean(no)) : null };
+    if (yes.length < 5 || no.length < 5) return { yes: yes.length, no: no.length, diff: null };
+    const diff = mean(yes) - mean(no), se = Math.sqrt(sd(yes) ** 2 / yes.length + sd(no) ** 2 / no.length);
+    return { yes: yes.length, no: no.length, diff: Math.round(diff), clear: Math.abs(diff) > 2 * se }; // within two standard errors is noise
   }
 
   const api = { VERSION, dayKey, dayStart, addDays, dayWindow, analyzeDay, finalize, impact, hrMaxOf, strainOf, caloriesOf,
-    recoveryOf, baseline, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
+    recoveryOf, baseline, stressOf, targetOf, week, streak, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StrapScores = api;
 })(typeof window !== 'undefined' ? window : globalThis);

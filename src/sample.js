@@ -10,7 +10,7 @@
   function day(key, o, seed) {
     const r = rng(seed || 1), ds = S.dayStart(key), hr = [], rr = [];
     const bed = ds + o.bed * HOUR, wake = ds + o.wake * HOUR, end = S.dayStart(S.addDays(key, 1));
-    for (let t = ds - 6 * HOUR; t < end; t += 5000) {
+    for (let t = ds - 6 * HOUR; t < end; t += 3000) {
       let v;
       if (t >= bed && t < wake) {
         const x = (t - bed) / (wake - bed);
@@ -24,7 +24,11 @@
     }
     let t = bed, first = true;
     const f = o.resp / 60, amp = o.rmssd / (2 * Math.sin(Math.PI * f * 60 / o.sleepHr)); // RMSSD of a sine
-    while (t < wake) {
+    while (t < end) {
+      if (t >= wake || t < bed) {
+        const j = Math.min(hr.length - 1, Math.floor((t - ds + 6 * HOUR) / 3000)), b = hr[j][1], ms2 = Math.round(60000 / b + (r() - 0.5) * (b > 100 ? 20 : 90));
+        t += ms2; rr.push([Math.round(t), ms2, 1]); continue;
+      }
       const x = (t - bed) / (wake - bed), mid = 60000 / (o.sleepHr + 6 * (1 - x) * (1 - x));
       const ms = Math.round(mid + 0.97 * amp * Math.SQRT2 * Math.sin(2 * Math.PI * f * (t - bed) / 1000) + (r() - 0.5) * 12);
       t += ms; rr.push([Math.round(t), ms, first ? 0 : 1]); first = false;

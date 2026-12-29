@@ -13,7 +13,7 @@ t('finds the night from heart rate alone, within 30 minutes', () => {
 t('HRV, breathing and resting rate match the generated night', () => { near(one.sleep.hrv, 60, 6); near(one.sleep.resp, 14.4, 0.5); near(one.sleep.rhr, 52, 2.5); });
 t('RMSSD equals a hand calculation and ignores a missed beat', () => {
   const rows = Array.from({ length: 200 }, (_, i) => [i * 1000, i % 2 ? 1000 : 1040, 1]);
-  near(S.windowRmssd(rows), 40, 1e-9); rows[100][1] = 2000; near(S.windowRmssd(rows), 40, 1e-9);
+  near(S.windowRmssd(rows), 40, 1e-9); const miss = rows.map((r, i) => (i === 100 ? [r[0], 2000, 1] : r)); near(S.windowRmssd(miss), 40, 1e-9);
   assert.strictEqual(S.windowRmssd(rows.map((r, i) => (i % 5 ? r : [r[0], 1900, 1]))), null);
 });
 t('noise has no breathing rate', () => {
@@ -29,6 +29,18 @@ t('the 45 minute workout is found', () => { assert.strictEqual(one.workouts.leng
 t('an evening on the sofa is not a night', () => {
   const d = { hr: full.hr.filter((x) => x[0] > S.dayStart(K) - 5 * H && x[0] < S.dayStart(K) - 2.2 * H), rr: [] };
   assert.strictEqual(S.analyzeDay(K, d, P).sleep, undefined);
+});
+t('an evening awake plus a late morning is not a night', () => {
+  const d = { hr: full.hr.filter((x) => x[0] < S.dayStart(K) - 1 * H || (x[0] > S.dayStart(K) + 7 * H && x[0] < S.dayStart(K) + 11 * H)), rr: [] };
+  assert.strictEqual(S.analyzeDay(K, d, P).sleep, undefined);
+});
+t('a dropout does not stretch the last heart rate', () => {
+  const t0 = S.dayStart(K) + 12 * H, d = S.analyzeDay(K, { hr: [[t0, 170], [t0 + 60000, 80], [t0 + 61000, 80]], rr: [] }, P); assert.strictEqual(d.hist[170], 3);
+});
+t('a journal difference inside the noise is not called clear', () => {
+  const mk = (a) => a.map((x, i) => ({ day: S.addDays(K, i), recovery: x })), j = (n) => Object.fromEntries(Array.from({ length: 12 }, (_, i) => [S.addDays(K, i - 1), { answers: { q: i % 2 === n } }]));
+  assert.strictEqual(S.impact(mk([20, 80, 70, 30, 50, 60, 90, 20, 40, 75, 35, 60]), j(0), 'q').clear, false);
+  assert.strictEqual(S.impact(mk([20, 80, 25, 75, 22, 78, 30, 70, 18, 85, 24, 79]), j(0), 'q').clear, true);
 });
 t('a night with a two hour hole gives no sleep time or score', () => {
   const cut = (a) => a.filter((x) => x[0] < S.dayStart(K) + 1 * H || x[0] > S.dayStart(K) + 3 * H);
@@ -55,11 +67,29 @@ t('recovery: hidden for 4 nights, centred on 50, full spread, right direction', 
   let c = [0, 0, 0]; for (let i = 0; i < 6000; i++) { const a = g(), e = 0.5 * a + Math.sqrt(0.75) * g(); const x = go(4 + 0.15 * a, 55 - 2 * e); c[x >= 67 ? 0 : x >= 34 ? 1 : 2]++; }
   c.forEach((x) => near(x / 6000, 1 / 3, 0.03));
 });
+t('stress: usual is near 1.5, tense is high, exercise and sleep are blank', () => {
+  const past = Array.from({ length: 200 }, (_, i) => ({ hr: 70 + (i % 11), ln: 3.4 + (i % 7) * 0.05 }));
+  const at = (hr, ln) => S.stressOf([{ i: 0, hr, ln }], past).last;
+  near(at(75, 3.55), 1.5, 0.1); assert.ok(at(92, 3.0) > 2.7); assert.ok(at(62, 4.1) < 0.4); assert.ok(at(92, null) > 2.5);
+  assert.strictEqual(S.stressOf([{ i: 0, hr: 70, ln: 3 }], past.slice(0, 20)), null);
+});
+t('naps come off the next night and only from the band', () => {
+  const ds = S.dayStart(K), sleep = [];
+  for (let x = ds - 3 * H; x < ds + 18 * H; x += 1000) sleep.push([x, (x >= ds && x < ds + 7 * H) || (x >= ds + 14 * H && x < ds + 14.5 * H) ? 2 : 0]);
+  const d = S.analyzeDay(K, Object.assign({}, full, { sleep }), P); assert.strictEqual(d.naps.length, 1); near((d.naps[0].end - d.naps[0].start) / 60000, 30, 2);
+  near(S.finalize([d], P)[0].tonight.nap, 30, 2); assert.strictEqual(one.naps, undefined);
+});
+t('a logged activity gets its own strain and replaces the one found', () => {
+  const a = one.workouts[0], d = S.finalize([S.analyzeDay(K, full, P, null, [{ id: 1, type: 'Run', start: a.start, end: a.end }])], P)[0];
+  assert.strictEqual(d.workouts.length, 1); assert.strictEqual(d.workouts[0].type, 'Run'); assert.ok(d.workouts[0].strain > 5 && d.workouts[0].strain <= d.strain);
+});
+t('strain target rises with recovery and stays on the scale', () => { assert.ok(S.targetOf(10).hi < S.targetOf(90).lo); assert.ok(S.targetOf(100).hi < 21); });
 t('a month of sample data scores end to end', () => {
   const m = M.month(K, 30), t0 = Date.now();
   const days = S.finalize(Object.keys(m.days).map((k) => S.analyzeDay(k, m.days[k](), P)), P);
   assert.strictEqual(days[3].recovery, undefined); assert.ok(days[4].recovery != null);
   const rec = days.slice(5).map((d) => d.recovery); assert.ok(Math.max(...rec) - Math.min(...rec) > 40, rec.join());
-  assert.ok(S.impact(days, m.journal, 'alcohol').diff < -10); console.log('    31 days in ' + (Date.now() - t0) + ' ms; recovery ' + rec.join(' '));
+  assert.ok(S.impact(days, m.journal, 'alcohol').diff < -10); const last = days[29]; assert.ok(last.stress && last.stress.avg > 0.8 && last.stress.avg < 2.2, 'stress ' + JSON.stringify(last.stress && last.stress.avg)); const at3 = last.stress.curve[36]; assert.strictEqual(at3, null, 'asleep at 3 am'); assert.ok(S.week(days, K).now.recovery.n === 7); assert.strictEqual(S.streak(days, K), 31);
+  console.log('    31 days in ' + (Date.now() - t0) + ' ms; recovery ' + rec.join(' '));
 });
 console.log(n + ' passed');

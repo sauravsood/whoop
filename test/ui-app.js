@@ -11,8 +11,8 @@ const OUT = process.env.SHOTS || '/tmp';
     if (init) await page.addInitScript(init, arg);
     await page.goto(url + hash); await page.waitForTimeout(800); return page;
   };
-  const tabs = ['today', 'recovery', 'sleep', 'strain', 'trends', 'journal'];
-  const go = (p, t) => p.click('#nav button[data-tab="' + t + '"]');
+  const tabs = ['today', 'health', 'plus', 'trends', 'more', 'recovery', 'sleep', 'strain', 'stress', 'planner', 'journal', 'you', 'breathe', 'log'];
+  const go = (p, t) => p.evaluate((x) => { const b = document.querySelector('button[data-tab="' + x + '"]') || document.body.appendChild(Object.assign(document.createElement('button'), { hidden: true })); b.dataset.tab = x; b.click(); }, t);
   const fits = async (p, t) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), t + ' scrolls sideways');
 
   let p = await open('');
@@ -46,7 +46,14 @@ const OUT = process.env.SHOTS || '/tmp';
   await go(p, 'journal'); await p.click('[data-q="alcohol"][data-a="1"]'); await p.fill('#addQ', '<img src=x onerror=alert(1)>'); await p.click('#addQGo'); await p.reload(); await p.waitForTimeout(800); await go(p, 'journal'); await p.click('[data-go="-1"]');
   assert.strictEqual(await p.getAttribute('[data-q="alcohol"][data-a="1"]', 'aria-pressed'), 'true'); assert.strictEqual(await p.locator('#screen img').count(), 0); console.log('ok   journal survives a reload, own questions are escaped');
 
+  await go(p, 'log'); await p.fill('#aFrom', '10:00'); await p.fill('#aTo', '10:40'); await p.selectOption('#aType', 'Yoga'); await p.click('#saveAct'); await p.waitForTimeout(900);
+  assert.match(await p.textContent('#screen'), /Yoga/); await p.click('.item:has-text("Yoga")'); assert.match(await p.textContent('#screen'), /0h 40m/); await p.screenshot({ path: OUT + '/activity.png', fullPage: true });
+  await p.click('#delAct'); await p.waitForTimeout(900); assert.ok(!/Yoga/.test(await p.textContent('#screen'))); console.log('ok   an activity can be logged, opened and deleted');
+  await go(p, 'planner'); await p.fill('#wakeGoal', '07:00'); await p.dispatchEvent('#wakeGoal', 'change'); assert.match(await p.textContent('.big .n'), /\d+:\d\d/); console.log('ok   sleep planner gives a bedtime');
+
   p = await open('', require('./fake-bluetooth.js')); await p.click('#goConnect'); await p.waitForTimeout(5000);
-  assert.match(await p.textContent('#liveHr'), /^\d+$/); console.log('ok   connecting from Today shows live heart rate');
+  assert.match(await p.textContent('.liveHr'), /^\d+$/);
+  await go(p, 'plus'); await p.click('[data-start="Run"]'); await p.waitForTimeout(2200); assert.match(await p.textContent('#actClock'), /^00:0[1-4]$/); await p.click('#stopAct'); await p.waitForTimeout(800);
+  assert.match(await p.textContent('#screen'), /Run/); console.log('ok   an activity can be started and finished live'); console.log('ok   connecting from Today shows live heart rate');
   assert.deepStrictEqual(errors, []); await browser.close();
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

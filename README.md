@@ -24,7 +24,7 @@ Setup: create a D1 database, run `schema.sql` on it, bind it to the Pages projec
 `GET /api/sessions` lists what arrived and `GET /api/export` returns every sample as CSV (header `Authorization: Bearer <key>`).
 
 ## Scores
-Today, Recovery, Sleep, Strain, Trends and Journal are worked out on the phone. Methods and limits: [docs/scores.md](docs/scores.md). Add `#sample` to the address to see the app with invented data.
+Today, Recovery, Sleep, Strain, Trends and Journal are worked out on the phone. Methods and limits: [docs/scores.md](docs/scores.md). Feature list: [docs/features.md](docs/features.md). Add `#sample` to the address to see the app with invented data.
 
 ## Files
 - `index.html`: the built single-file app (what Cloudflare Pages serves; every push to `main` deploys).
