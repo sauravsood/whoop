@@ -38,9 +38,11 @@ Written from scratch. Protocol knowledge comes from the open-source [OpenStrap](
 
 The band records one summary per second by itself, whether or not a phone is near. WHOOP says it keeps up to 14 days. After the one-time unlock, the app fetches what it has missed on every connection and every 15 minutes while open.
 
-- A batch is saved to IndexedDB first (`src/store.js`), and only then acknowledged. Acknowledging lets the band reuse that memory, so anything unsaved or incomplete is never acknowledged and is offered again next time.
-- Batches are checked against the band's packet count and against gaps in the record numbers.
-- Raw records go to `band_records` in D1, packed by the hour. A new or wiped phone restores them from there.
+- Rule: every packet of a batch is stored raw, whatever its type, and confirmed on the phone and in D1 before the band is told it may erase the batch. Nothing stored, no acknowledgement. Version 3 broke this rule by skipping packet types it did not know.
+- `HISTORY_MODE` in `src/index.html` is `probe` for now: it stores the first batch and gives the band no answer, so nothing is erased. `sync` turns the full transfer on.
+- Batches are checked against the band's packet count, damaged packets, and gaps in the record numbers.
+- The page compares itself with `version.json` before it talks to the band. An old copy reloads itself, and history stays off if the check fails.
+- Raw packets go to `band_records` in D1. A new or wiped phone restores them from there.
 - `StrapData.range(from, to)` merges stored records with live sessions for the screens. The `strap:data` event says which span was added.
 - If the band accepts the request but sends nothing, the app says so. Firmware 50.43 is reported to do that without a WHOOP membership.
-- Tests: `node test/test.js`, `node --no-warnings test/api.test.mjs`, `node test/ui-link.js`, `node test/ui-cloud.js`, `node test/ui.js`.
+- Tests: `node test/test.js`, `node --no-warnings test/api.test.mjs`, `node test/ui-link.js`, `node test/ui-cloud.js`, `node test/ui-version.js`, `node test/ui.js`.

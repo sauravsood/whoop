@@ -15,7 +15,7 @@ export async function onRequestPost({ request, env }) {
   if (b && b.records) {
     const r = b.records;
     if (typeof r.id !== 'string' || !r.id || r.id.length > 200 || ![r.t0, r.t1, r.n, r.len].every(num) ||
-        !/^col(\+gz)?$/.test(r.enc) || typeof r.data !== 'string' || !r.data || r.data.length > 1500000) {
+        !/^(col|seq)(\+gz)?$/.test(r.enc) || typeof r.data !== 'string' || !r.data || r.data.length > 1500000) {
       return json({ error: 'bad records' }, 400);
     }
     let bytes;
@@ -23,7 +23,11 @@ export async function onRequestPost({ request, env }) {
     await env.DB.prepare(`INSERT OR IGNORE INTO band_records (id, serial, t_first, t_last, n, rec_len, enc, data, received_ms)
       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`)
       .bind(r.id, str(r.serial, 40), r.t0, r.t1, r.n, r.len, r.enc, bytes, Date.now()).run();
-    return json({ ok: true });
+    // Read it back: the band may erase its copy on the strength of this answer.
+    const { results } = await env.DB.prepare('SELECT n, length(data) AS bytes FROM band_records WHERE id = ?1').bind(r.id).all();
+    const row = results[0];
+    if (!row || row.n !== r.n || row.bytes !== bytes.length) return json({ error: 'not stored' }, 500);
+    return json({ ok: true, stored: { n: row.n, bytes: row.bytes } });
   }
 
   if (b && b.journal) {

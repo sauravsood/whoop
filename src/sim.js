@@ -64,8 +64,12 @@
       le32(now()).forEach((v, i) => (b[57 + i] = v));
       return b;
     }
+    flash.erased = flash.erased || [];
     // A version 18 record: one second of a slow, quiet, plausible night.
     function record(i) {
+      // opts.kind(i) can turn a stored item into another packet type: a type number.
+      const kind = o.kind && o.kind(i);
+      if (kind) return [kind, i & 0xff, 1, 0].concat(le32(flash.start + i), [0, 0, 8, 0], le32(i), [1, 2, 3, 4]);
       const b = new Uint8Array(112), v = new DataView(b.buffer);
       const hr = Math.round(o.hrBase - 6 + 5 * Math.sin(i / 700) + 2 * Math.sin(i / 11));
       b[0] = PT.history; b[1] = 18; b[2] = 0x80;
@@ -85,13 +89,14 @@
       if (from >= flash.count) { notify(GEN5.data, [PT.meta, 0, META.complete]); return; }
       notify(GEN5.data, [PT.meta, 0, META.start]);
       for (let i = from; i < end; i++) {
+        if (o.hideAll) continue; // the band counts them, the phone never sees them
         if (o.loseRecord === i && flash.lost < (o.loseTimes || 1)) { flash.lost++; continue; }
         notify(GEN5.data, record(i));
       }
       flash.open = { end };
       const mark = (n) => {
         if (dead || !flash.open || flash.open.end !== end) return;
-        notify(GEN5.data, [PT.meta, 0, META.end].concat(le32(now()), [0, 0], le32(end - from + (o.extraCount || 0)), le32(end), [0, 0, 0, 0]));
+        notify(GEN5.data, [PT.meta, 0, META.end].concat(le32(now()), [0, 0], le32(o.hideAll === 'zero' ? 0 : end - from + (o.extraCount || 0)), le32(end), [0, 0, 0, 0]));
         if (n < 4) histTimer = setTimeout(() => mark(n + 1), o.endWaitMs || 2000);
       };
       mark(0);
@@ -136,7 +141,9 @@
           clearTimeout(histTimer);
           if (!flash.open) break;
           if (cmd.body[0] === 1) {
+            flash.sentOks = (flash.sentOks || 0) + 1;
             if (u16(cmd.body, 1) + u16(cmd.body, 3) * 65536 !== flash.open.end) { flash.badAcks++; break; }
+            for (let i = flash.trim; i < flash.open.end; i++) flash.erased.push(record(i)); // gone for good
             flash.trim = flash.open.end; flash.acks++;
           }
           flash.open = null;

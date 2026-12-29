@@ -106,7 +106,7 @@
 
   // Joins notification chunks into whole frames; resyncs on garbage.
   class Reassembler {
-    constructor(p) { this.p = p; this.buf = new Uint8Array(0); this.bad = 0; }
+    constructor(p) { this.p = p; this.buf = new Uint8Array(0); this.bad = 0; this.damaged = 0; }
     feed(chunk) {
       const p = this.p;
       const nb = new Uint8Array(this.buf.length + chunk.length);
@@ -120,7 +120,7 @@
         const total = p.headerLen + declared;
         if (b.length - s < total) break;
         const inner = b.slice(s + p.headerLen, s + total - 4);
-        if (u32(b, s + total - 4) !== crc32(inner)) { s++; this.bad++; continue; }
+        if (u32(b, s + total - 4) !== crc32(inner)) { s++; this.bad++; this.damaged++; continue; }
         out.push(inner);
         s += total;
       }
@@ -195,8 +195,10 @@
   function parseDataRange(body) {
     if (body.length < 61 || body[0] !== 1) return null;
     const oldest = u32(body, 33), newest = u32(body, 57);
-    return { used: u32(body, 25), totalPages: u32(body, 21),
-      oldest: plausibleUnix(oldest) ? oldest : null, newest: plausibleUnix(newest) ? newest : null };
+    const cursor = { a: u32(body, 1), read: u32(body, 5), write: u32(body, 9), trim: u32(body, 13), wrap: u32(body, 17) };
+    return { used: u32(body, 25), totalPages: u32(body, 21), cursor,
+      oldest: plausibleUnix(oldest) ? oldest : null, newest: plausibleUnix(newest) ? newest : null,
+      nextUp: plausibleUnix(u32(body, 41)) ? u32(body, 41) : null }; // time at the acknowledged boundary
   }
   // Standard Bluetooth Heart Rate Measurement (0x2A37), for bands that broadcast.
   // WHOOP 5.0 sends R-R in plain ms here instead of the spec's 1/1024 s: pass rrInMs.
@@ -218,6 +220,8 @@
   // ---- stored records ------------------------------------------------------
   // Packets the band counts towards a history batch (everything but metadata).
   const COUNTED = new Set([0x2f, 0x30, 0x32, 0x35, 0x36, 0x37]);
+  // Not part of a batch: command replies and the live stream. All else is stored.
+  const NOT_STORED = new Set([0x24, 0x26, 0x28]);
   // Same key for a record that the band sends twice.
   const recordKey = (r) => u32(r, 7) + '.' + u16(r, 11) + '.' + r[1] + '.' + u32(r, 3);
   const i16 = (b, o) => (u16(b, o) << 16) >> 16;
@@ -396,9 +400,12 @@
 
     onFrame(inner) {
       const run = this.sync;
-      if (run && (COUNTED.has(inner[0]) || inner[0] === PT.meta)) {
+      if (run && !NOT_STORED.has(inner[0])) {
         run.seen++; run.last = Date.now();
-        if (COUNTED.has(inner[0])) run.traffic++;
+        if (inner[0] !== PT.meta) {
+          if (COUNTED.has(inner[0])) run.traffic++;
+          run.recs.set(inner.length + '.' + crc32(inner) + '.' + inner[1], inner); // keep it first, decode later
+        }
       }
       switch (inner[0]) {
         case PT.response: {
@@ -423,12 +430,12 @@
           if (e.id === EV.chargingOn || e.id === EV.chargingOff) this.emit('onBattery', { charging: e.id === EV.chargingOn });
           return;
         }
-        case PT.history:
-          if (this.sync && inner.length >= 13) this.sync.recs.set(recordKey(inner), inner);
-          return;
         case PT.meta: {
           const m = parseMeta(inner), run = this.sync;
           if (!m || !run) return;
+          m.raw = hex(inner);
+          if (m.sub === META.end && !run.markers) this.log('First batch marker: ' + m.raw);
+          if (m.sub === META.end) run.markers = (run.markers || 0) + 1;
           if (m.sub === META.start) run.traffic = 0;
           if (m.sub === META.end) run.chain = run.chain.then(() => run.onEnd(m));
           if (m.sub === META.complete) run.chain = run.chain.then(() => run.onComplete());
@@ -451,28 +458,42 @@
     // for an answer after each. Our "ok" lets the band reuse that memory, so it is
     // only sent once `save` has stored the whole batch. Anything we do not
     // acknowledge is offered again next time.
-    // opt.save(records) must resolve only when the records are safely stored.
+    //
+    // THE RULE: every packet of a batch is stored raw, whatever its type, before
+    // anything is decoded. No packet stored, no acknowledgement. (v3 broke this: it
+    // kept only the record type it knew and acknowledged batches of other types.)
+    //
+    // opt.save(packets) resolves with the number of packets it has confirmed stored.
     // result: 'complete' | 'empty' | 'withheld' | 'refused' | 'stalled' |
-    //         'dropped' | 'storage' | 'incomplete' | 'stopped'
+    // opt.probe: read-only. Stores the first batch and stops without any answer, so
+    //         the band gives nothing up. result 'probed'.
+    //         'dropped' | 'storage' | 'incomplete' | 'unsaved' | 'stopped'
     async syncHistory(opt) {
       const o = Object.assign({ firstMs: 20000, idleMs: 30000, graceMs: 300, maxRefusals: 15 }, opt);
-      const out = { result: null, range: null, status: null, records: 0, batches: 0, refusals: 0, newest: null };
-      // SAFETY STOP 2026-12-29: v3 acknowledged batches it had not saved. Nothing may
-      // request or acknowledge history until every packet is stored first.
-      if (!o.allowUnsafeForTests) return Object.assign(out, { result: 'paused' });
+      const out = { result: null, range: null, status: null, packets: 0, records: 0, kinds: {}, batches: 0, refusals: 0, newest: null };
       if (this.sync) return Object.assign(out, { result: 'stopped' });
       const run = this.sync = { recs: new Map(), traffic: 0, seen: 0, last: Date.now(), chain: Promise.resolve(),
-        lastToken: null, lastAckAt: 0, lastIndex: null, streak: 0, gapTries: 0, realGaps: 0, done: null };
+        lastToken: null, lastAckAt: 0, damaged: this.damaged(), lastIndex: null, streak: 0, gapTries: 0, realGaps: 0, done: null };
       const finish = (r) => { if (!run.done) run.done = r; };
       const store = async () => {
-        const recs = Array.from(run.recs.values());
-        if (!recs.length) return true;
-        try { await o.save(recs); } catch (e) { this.log('Could not store a batch: ' + errText(e)); finish('storage'); return false; }
-        out.records += recs.length;
-        for (const r of recs) { const t = u32(r, 7); if (plausibleUnix(t) && t > (out.newest || 0)) out.newest = t; }
-        return true;
+        const all = Array.from(run.recs.values());
+        if (!all.length) return 0;
+        let n = 0;
+        try { n = await o.save(all); } catch (e) { this.log('Could not store a batch: ' + errText(e)); }
+        if (n !== all.length) { this.log('Stored ' + n + ' of ' + all.length + ' packets.'); finish('storage'); return 0; }
+        out.packets += n;
+        for (const r of all) {
+          const k = '0x' + r[0].toString(16) + (r[0] === PT.history ? ' v' + r[1] : '') + ' ' + r.length + 'B';
+          if (!out.kinds[k]) this.log('First packet of kind ' + k + ': ' + hex(r.subarray(0, 140)));
+          out.kinds[k] = (out.kinds[k] || 0) + 1;
+          if (r[0] !== PT.history || r.length < 13) continue;
+          out.records++;
+          const t = u32(r, 7); if (plausibleUnix(t) && t > (out.newest || 0)) out.newest = t;
+        }
+        return n;
       };
       const answer = async (body) => {
+        if (o.probe) return false; // read-only: never answers the band
         for (let k = 0; k < 3 && !this.gone; k++) {
           try { await this.t.write(buildCommand(this.p, this.nextSeq(), OP.historyResult, body)); return true; }
           catch (e) { this.log('History answer failed: ' + errText(e)); await sleep(200); }
@@ -482,6 +503,12 @@
       run.onEnd = async (m) => {
         if (run.done || this.gone) return;
         if (!m.token) return finish('incomplete');
+        if (o.probe) {
+          await sleep(o.graceMs);
+          this.log('Batch marker says ' + m.count + ', got ' + run.recs.size + ' packets (' + run.traffic + ' counted). Read-only, no answer sent.');
+          await store();
+          return finish('probed');
+        }
         const word = u32(m.token, 0), key = m.token.join();
         if (word === 0xfefefefe || word === 0xfdfdfdfd) return finish('incomplete'); // special modes: never answer
         if (key === run.lastToken && !run.recs.size) { // the band missed our answer
@@ -491,6 +518,14 @@
         // Events travel on another characteristic and can trail the marker.
         const enough = () => m.count == null || run.traffic >= m.count || run.recs.size >= m.count;
         if (!enough()) await sleep(o.graceMs);
+        const damaged = this.damaged();
+        if (damaged > run.damaged) {
+          this.log((damaged - run.damaged) + ' damaged packet(s) in this batch, asking again.');
+          run.damaged = damaged; run.streak++; out.refusals++; run.traffic = 0;
+          if (run.streak >= o.maxRefusals) return finish('incomplete');
+          await answer([0, 0]);
+          return;
+        }
         if (!enough()) {
           const short = m.count - run.traffic;
           // After repeated tries, allow for up to 2 lost non-record packets, but only
@@ -516,9 +551,13 @@
           run.realGaps++;
         }
         run.gapTries = 0;
-        if (!(await store())) return;
+        const saved = await store();
         if (this.gone || run.done) return;
-        for (const r of run.recs.values()) run.lastIndex = Math.max(run.lastIndex == null ? 0 : run.lastIndex, u32(r, 3));
+        if (!saved) {
+          this.log('A batch of ' + m.count + ' arrived with nothing to store. Not acknowledged. Marker: ' + (m.raw || ''));
+          return finish('unsaved');
+        }
+        for (const r of run.recs.values()) if (r[0] === PT.history) run.lastIndex = Math.max(run.lastIndex == null ? 0 : run.lastIndex, u32(r, 3));
         run.recs = new Map(); run.traffic = 0; run.streak = 0;
         run.lastToken = key; run.lastAckAt = Date.now();
         if (await answer([1].concat(m.token))) out.batches++;
@@ -526,7 +565,12 @@
         run.last = Date.now();
         if (o.onProgress) o.onProgress(out);
       };
-      run.onComplete = async () => { if (!run.done && (await store())) { run.recs = new Map(); finish('complete'); } };
+      // The end of the stream is never acknowledged; leftovers are still stored.
+      run.onComplete = async () => {
+        if (run.done) return;
+        if (run.recs.size) await store();
+        run.recs = new Map(); finish('complete');
+      };
 
       try {
         const rr = await this.command(OP.getDataRange, this.p.gen === 5 ? [] : [0x00], 4000);
@@ -551,9 +595,10 @@
       if (!this.gone && !this.hrsAlive && !this.t.quiet) await this.liveOn(); // some firmware pauses live data meanwhile
       return out;
     }
+    damaged() { return Object.values(this.asm).reduce((a, x) => a + x.damaged, 0); }
     // Record numbers run without a gap, also from the last stored batch.
     unbroken(run) {
-      const idx = Array.from(run.recs.values(), (r) => u32(r, 3)).sort((a, b) => a - b);
+      const idx = Array.from(run.recs.values()).filter((r) => r[0] === PT.history && r.length >= 13).map((r) => u32(r, 3)).sort((a, b) => a - b);
       if (!idx.length) return true;
       if ((run.lastIndex != null && idx[0] > run.lastIndex + 1)) return false;
       return idx.every((v, i) => i === 0 || v - idx[i - 1] <= 1);

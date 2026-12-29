@@ -21,7 +21,22 @@
     return btoa(s);
   }
   const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  // Packets of mixed length are stored one after another, each behind its length.
+  function join(recs) {
+    const out = new Uint8Array(recs.reduce((a, r) => a + 2 + r.length, 0));
+    let o = 0; for (const r of recs) { out[o] = r.length & 255; out[o + 1] = r.length >> 8; out.set(r, o + 2); o += 2 + r.length; }
+    return out;
+  }
+  function unjoin(b) {
+    const out = [];
+    for (let o = 0; o < b.length;) { const n = b[o] | (b[o + 1] << 8); out.push(b.slice(o + 2, o + 2 + n)); o += 2 + n; }
+    return out;
+  }
   async function pack(recs) {
+    if (recs.some((r) => r.length !== recs[0].length)) {
+      const j = join(recs), gz = typeof CompressionStream !== 'undefined';
+      return { enc: gz ? 'seq+gz' : 'seq', len: 0, n: recs.length, data: toB64(gz ? await pipe(j, new CompressionStream('gzip')) : j) };
+    }
     const len = recs[0].length, all = new Uint8Array(len * recs.length);
     recs.forEach((r, i) => all.set(r, i * len));
     const t = transpose(all, recs.length, len);
@@ -30,7 +45,8 @@
   }
   async function unpack(p) {
     let b = fromB64(p.data);
-    if (p.enc === 'col+gz') b = await pipe(b, new DecompressionStream('gzip'));
+    if (/\+gz$/.test(p.enc)) b = await pipe(b, new DecompressionStream('gzip'));
+    if (/^seq/.test(p.enc)) { const r = unjoin(b); if (r.length !== p.n) throw new Error('damaged records'); return r; }
     if (b.length !== p.len * p.n) throw new Error('damaged records');
     const rows = transpose(b, p.len, p.n);
     return Array.from({ length: p.n }, (_, i) => rows.slice(i * p.len, (i + 1) * p.len));
@@ -115,6 +131,11 @@
   const all = (store, index, range, limit) => tx(store, 'readonly', (s, ret) => {
     const q = (index ? s.index(index) : s).getAll(range, limit); q.onsuccess = () => ret(q.result);
   });
+  // The same packets always get the same id, and different ones never do.
+  async function contentId(recs) {
+    const h = new Uint8Array(await crypto.subtle.digest('SHA-256', join(recs)));
+    return 'b' + Array.from(h.slice(0, 16), (x) => x.toString(16).padStart(2, '0')).join('');
+  }
   const split = (b) => { let o = 0; return Array.from(b.lens, (n) => b.data.slice(o, (o += n))); };
   // Tell the screens what was added: at most once a minute, or now with flush().
   let pend = null, timer = null;
@@ -132,14 +153,18 @@
 
   const Store = {
     async saveRecords(recs, up) {
-      const times = recs.map((r) => C.u32(r, 7)).filter((t) => t > 1577836800 && t < 4102444800);
+      const times = recs.filter((r) => r[0] === 0x2f && r.length >= 13).map((r) => C.u32(r, 7)).filter((t) => t > 1577836800 && t < 4102444800);
       const data = new Uint8Array(recs.reduce((a, r) => a + r.length, 0));
       let o = 0; recs.forEach((r) => { data.set(r, o); o += r.length; });
       const t0 = times.length ? times.reduce((a, b) => Math.min(a, b)) : 0, t1 = times.length ? times.reduce((a, b) => Math.max(a, b)) : 0;
-      const b = { id: C.recordKey(recs[0]) + '_' + C.recordKey(recs[recs.length - 1]) + '_' + recs.length,
+      const b = { id: await contentId(recs),
         t0, t1, n: recs.length, lens: Uint16Array.from(recs, (r) => r.length), data, up: up ? 1 : 0 };
       await tx('blocks', 'readwrite', (s) => s.put(b));
+      // Read it back: only what is really there counts as stored.
+      const back = await tx('blocks', 'readonly', (s, ret) => { const q = s.get(b.id); q.onsuccess = () => ret(q.result); });
+      if (!back || back.n !== recs.length || back.data.length !== data.length || C.crc32(back.data) !== C.crc32(data)) throw new Error('the phone did not keep the data');
       changed(t0 * 1000, t1 * 1000);
+      return b;
     },
     async records(from, to) { // ms
       const a = Math.floor(from / 1000), b = Math.ceil(to / 1000);

@@ -8,3 +8,7 @@ for (const [slot, file] of [['APPCSS', 'app.css'], ['SCORES', 'scores.js'], ['SA
 
 fs.writeFileSync(__dirname + '/index.html', html);
 console.log('index.html', html.length, 'bytes');
+
+// The page compares itself with this file before it talks to the band.
+const version = /VERSION = '([^']+)'/.exec(read('index.html'))[1];
+fs.writeFileSync(__dirname + '/version.json', JSON.stringify({ version }) + '\n');

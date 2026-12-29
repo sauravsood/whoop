@@ -154,7 +154,8 @@
   </section>
 
   <div id="connectBox">
-    <button class="primary" id="connect">Connect band</button>
+    <button class="primary" id="connect" disabled>Checking version…</button>
+    <div class="sub" id="version" style="text-align:center"></div>
     <div class="row"><button class="ghost hidden" id="reconnect">Reconnect last band</button></div>
     <div class="row"><button class="ghost" id="demo">Try demo (no band)</button></div>
   </div>
@@ -315,7 +316,7 @@
 
   // Joins notification chunks into whole frames; resyncs on garbage.
   class Reassembler {
-    constructor(p) { this.p = p; this.buf = new Uint8Array(0); this.bad = 0; }
+    constructor(p) { this.p = p; this.buf = new Uint8Array(0); this.bad = 0; this.damaged = 0; }
     feed(chunk) {
       const p = this.p;
       const nb = new Uint8Array(this.buf.length + chunk.length);
@@ -329,7 +330,7 @@
         const total = p.headerLen + declared;
         if (b.length - s < total) break;
         const inner = b.slice(s + p.headerLen, s + total - 4);
-        if (u32(b, s + total - 4) !== crc32(inner)) { s++; this.bad++; continue; }
+        if (u32(b, s + total - 4) !== crc32(inner)) { s++; this.bad++; this.damaged++; continue; }
         out.push(inner);
         s += total;
       }
@@ -404,8 +405,10 @@
   function parseDataRange(body) {
     if (body.length < 61 || body[0] !== 1) return null;
     const oldest = u32(body, 33), newest = u32(body, 57);
-    return { used: u32(body, 25), totalPages: u32(body, 21),
-      oldest: plausibleUnix(oldest) ? oldest : null, newest: plausibleUnix(newest) ? newest : null };
+    const cursor = { a: u32(body, 1), read: u32(body, 5), write: u32(body, 9), trim: u32(body, 13), wrap: u32(body, 17) };
+    return { used: u32(body, 25), totalPages: u32(body, 21), cursor,
+      oldest: plausibleUnix(oldest) ? oldest : null, newest: plausibleUnix(newest) ? newest : null,
+      nextUp: plausibleUnix(u32(body, 41)) ? u32(body, 41) : null }; // time at the acknowledged boundary
   }
   // Standard Bluetooth Heart Rate Measurement (0x2A37), for bands that broadcast.
   // WHOOP 5.0 sends R-R in plain ms here instead of the spec's 1/1024 s: pass rrInMs.
@@ -427,6 +430,8 @@
   // ---- stored records ------------------------------------------------------
   // Packets the band counts towards a history batch (everything but metadata).
   const COUNTED = new Set([0x2f, 0x30, 0x32, 0x35, 0x36, 0x37]);
+  // Not part of a batch: command replies and the live stream. All else is stored.
+  const NOT_STORED = new Set([0x24, 0x26, 0x28]);
   // Same key for a record that the band sends twice.
   const recordKey = (r) => u32(r, 7) + '.' + u16(r, 11) + '.' + r[1] + '.' + u32(r, 3);
   const i16 = (b, o) => (u16(b, o) << 16) >> 16;
@@ -605,9 +610,12 @@
 
     onFrame(inner) {
       const run = this.sync;
-      if (run && (COUNTED.has(inner[0]) || inner[0] === PT.meta)) {
+      if (run && !NOT_STORED.has(inner[0])) {
         run.seen++; run.last = Date.now();
-        if (COUNTED.has(inner[0])) run.traffic++;
+        if (inner[0] !== PT.meta) {
+          if (COUNTED.has(inner[0])) run.traffic++;
+          run.recs.set(inner.length + '.' + crc32(inner) + '.' + inner[1], inner); // keep it first, decode later
+        }
       }
       switch (inner[0]) {
         case PT.response: {
@@ -632,12 +640,12 @@
           if (e.id === EV.chargingOn || e.id === EV.chargingOff) this.emit('onBattery', { charging: e.id === EV.chargingOn });
           return;
         }
-        case PT.history:
-          if (this.sync && inner.length >= 13) this.sync.recs.set(recordKey(inner), inner);
-          return;
         case PT.meta: {
           const m = parseMeta(inner), run = this.sync;
           if (!m || !run) return;
+          m.raw = hex(inner);
+          if (m.sub === META.end && !run.markers) this.log('First batch marker: ' + m.raw);
+          if (m.sub === META.end) run.markers = (run.markers || 0) + 1;
           if (m.sub === META.start) run.traffic = 0;
           if (m.sub === META.end) run.chain = run.chain.then(() => run.onEnd(m));
           if (m.sub === META.complete) run.chain = run.chain.then(() => run.onComplete());
@@ -660,28 +668,42 @@
     // for an answer after each. Our "ok" lets the band reuse that memory, so it is
     // only sent once `save` has stored the whole batch. Anything we do not
     // acknowledge is offered again next time.
-    // opt.save(records) must resolve only when the records are safely stored.
+    //
+    // THE RULE: every packet of a batch is stored raw, whatever its type, before
+    // anything is decoded. No packet stored, no acknowledgement. (v3 broke this: it
+    // kept only the record type it knew and acknowledged batches of other types.)
+    //
+    // opt.save(packets) resolves with the number of packets it has confirmed stored.
     // result: 'complete' | 'empty' | 'withheld' | 'refused' | 'stalled' |
-    //         'dropped' | 'storage' | 'incomplete' | 'stopped'
+    // opt.probe: read-only. Stores the first batch and stops without any answer, so
+    //         the band gives nothing up. result 'probed'.
+    //         'dropped' | 'storage' | 'incomplete' | 'unsaved' | 'stopped'
     async syncHistory(opt) {
       const o = Object.assign({ firstMs: 20000, idleMs: 30000, graceMs: 300, maxRefusals: 15 }, opt);
-      const out = { result: null, range: null, status: null, records: 0, batches: 0, refusals: 0, newest: null };
-      // SAFETY STOP 2026-12-29: v3 acknowledged batches it had not saved. Nothing may
-      // request or acknowledge history until every packet is stored first.
-      if (!o.allowUnsafeForTests) return Object.assign(out, { result: 'paused' });
+      const out = { result: null, range: null, status: null, packets: 0, records: 0, kinds: {}, batches: 0, refusals: 0, newest: null };
       if (this.sync) return Object.assign(out, { result: 'stopped' });
       const run = this.sync = { recs: new Map(), traffic: 0, seen: 0, last: Date.now(), chain: Promise.resolve(),
-        lastToken: null, lastAckAt: 0, lastIndex: null, streak: 0, gapTries: 0, realGaps: 0, done: null };
+        lastToken: null, lastAckAt: 0, damaged: this.damaged(), lastIndex: null, streak: 0, gapTries: 0, realGaps: 0, done: null };
       const finish = (r) => { if (!run.done) run.done = r; };
       const store = async () => {
-        const recs = Array.from(run.recs.values());
-        if (!recs.length) return true;
-        try { await o.save(recs); } catch (e) { this.log('Could not store a batch: ' + errText(e)); finish('storage'); return false; }
-        out.records += recs.length;
-        for (const r of recs) { const t = u32(r, 7); if (plausibleUnix(t) && t > (out.newest || 0)) out.newest = t; }
-        return true;
+        const all = Array.from(run.recs.values());
+        if (!all.length) return 0;
+        let n = 0;
+        try { n = await o.save(all); } catch (e) { this.log('Could not store a batch: ' + errText(e)); }
+        if (n !== all.length) { this.log('Stored ' + n + ' of ' + all.length + ' packets.'); finish('storage'); return 0; }
+        out.packets += n;
+        for (const r of all) {
+          const k = '0x' + r[0].toString(16) + (r[0] === PT.history ? ' v' + r[1] : '') + ' ' + r.length + 'B';
+          if (!out.kinds[k]) this.log('First packet of kind ' + k + ': ' + hex(r.subarray(0, 140)));
+          out.kinds[k] = (out.kinds[k] || 0) + 1;
+          if (r[0] !== PT.history || r.length < 13) continue;
+          out.records++;
+          const t = u32(r, 7); if (plausibleUnix(t) && t > (out.newest || 0)) out.newest = t;
+        }
+        return n;
       };
       const answer = async (body) => {
+        if (o.probe) return false; // read-only: never answers the band
         for (let k = 0; k < 3 && !this.gone; k++) {
           try { await this.t.write(buildCommand(this.p, this.nextSeq(), OP.historyResult, body)); return true; }
           catch (e) { this.log('History answer failed: ' + errText(e)); await sleep(200); }
@@ -691,6 +713,12 @@
       run.onEnd = async (m) => {
         if (run.done || this.gone) return;
         if (!m.token) return finish('incomplete');
+        if (o.probe) {
+          await sleep(o.graceMs);
+          this.log('Batch marker says ' + m.count + ', got ' + run.recs.size + ' packets (' + run.traffic + ' counted). Read-only, no answer sent.');
+          await store();
+          return finish('probed');
+        }
         const word = u32(m.token, 0), key = m.token.join();
         if (word === 0xfefefefe || word === 0xfdfdfdfd) return finish('incomplete'); // special modes: never answer
         if (key === run.lastToken && !run.recs.size) { // the band missed our answer
@@ -700,6 +728,14 @@
         // Events travel on another characteristic and can trail the marker.
         const enough = () => m.count == null || run.traffic >= m.count || run.recs.size >= m.count;
         if (!enough()) await sleep(o.graceMs);
+        const damaged = this.damaged();
+        if (damaged > run.damaged) {
+          this.log((damaged - run.damaged) + ' damaged packet(s) in this batch, asking again.');
+          run.damaged = damaged; run.streak++; out.refusals++; run.traffic = 0;
+          if (run.streak >= o.maxRefusals) return finish('incomplete');
+          await answer([0, 0]);
+          return;
+        }
         if (!enough()) {
           const short = m.count - run.traffic;
           // After repeated tries, allow for up to 2 lost non-record packets, but only
@@ -725,9 +761,13 @@
           run.realGaps++;
         }
         run.gapTries = 0;
-        if (!(await store())) return;
+        const saved = await store();
         if (this.gone || run.done) return;
-        for (const r of run.recs.values()) run.lastIndex = Math.max(run.lastIndex == null ? 0 : run.lastIndex, u32(r, 3));
+        if (!saved) {
+          this.log('A batch of ' + m.count + ' arrived with nothing to store. Not acknowledged. Marker: ' + (m.raw || ''));
+          return finish('unsaved');
+        }
+        for (const r of run.recs.values()) if (r[0] === PT.history) run.lastIndex = Math.max(run.lastIndex == null ? 0 : run.lastIndex, u32(r, 3));
         run.recs = new Map(); run.traffic = 0; run.streak = 0;
         run.lastToken = key; run.lastAckAt = Date.now();
         if (await answer([1].concat(m.token))) out.batches++;
@@ -735,7 +775,12 @@
         run.last = Date.now();
         if (o.onProgress) o.onProgress(out);
       };
-      run.onComplete = async () => { if (!run.done && (await store())) { run.recs = new Map(); finish('complete'); } };
+      // The end of the stream is never acknowledged; leftovers are still stored.
+      run.onComplete = async () => {
+        if (run.done) return;
+        if (run.recs.size) await store();
+        run.recs = new Map(); finish('complete');
+      };
 
       try {
         const rr = await this.command(OP.getDataRange, this.p.gen === 5 ? [] : [0x00], 4000);
@@ -760,9 +805,10 @@
       if (!this.gone && !this.hrsAlive && !this.t.quiet) await this.liveOn(); // some firmware pauses live data meanwhile
       return out;
     }
+    damaged() { return Object.values(this.asm).reduce((a, x) => a + x.damaged, 0); }
     // Record numbers run without a gap, also from the last stored batch.
     unbroken(run) {
-      const idx = Array.from(run.recs.values(), (r) => u32(r, 3)).sort((a, b) => a - b);
+      const idx = Array.from(run.recs.values()).filter((r) => r[0] === PT.history && r.length >= 13).map((r) => u32(r, 3)).sort((a, b) => a - b);
       if (!idx.length) return true;
       if ((run.lastIndex != null && idx[0] > run.lastIndex + 1)) return false;
       return idx.every((v, i) => i === 0 || v - idx[i - 1] <= 1);
@@ -801,7 +847,22 @@
     return btoa(s);
   }
   const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  // Packets of mixed length are stored one after another, each behind its length.
+  function join(recs) {
+    const out = new Uint8Array(recs.reduce((a, r) => a + 2 + r.length, 0));
+    let o = 0; for (const r of recs) { out[o] = r.length & 255; out[o + 1] = r.length >> 8; out.set(r, o + 2); o += 2 + r.length; }
+    return out;
+  }
+  function unjoin(b) {
+    const out = [];
+    for (let o = 0; o < b.length;) { const n = b[o] | (b[o + 1] << 8); out.push(b.slice(o + 2, o + 2 + n)); o += 2 + n; }
+    return out;
+  }
   async function pack(recs) {
+    if (recs.some((r) => r.length !== recs[0].length)) {
+      const j = join(recs), gz = typeof CompressionStream !== 'undefined';
+      return { enc: gz ? 'seq+gz' : 'seq', len: 0, n: recs.length, data: toB64(gz ? await pipe(j, new CompressionStream('gzip')) : j) };
+    }
     const len = recs[0].length, all = new Uint8Array(len * recs.length);
     recs.forEach((r, i) => all.set(r, i * len));
     const t = transpose(all, recs.length, len);
@@ -810,7 +871,8 @@
   }
   async function unpack(p) {
     let b = fromB64(p.data);
-    if (p.enc === 'col+gz') b = await pipe(b, new DecompressionStream('gzip'));
+    if (/\+gz$/.test(p.enc)) b = await pipe(b, new DecompressionStream('gzip'));
+    if (/^seq/.test(p.enc)) { const r = unjoin(b); if (r.length !== p.n) throw new Error('damaged records'); return r; }
     if (b.length !== p.len * p.n) throw new Error('damaged records');
     const rows = transpose(b, p.len, p.n);
     return Array.from({ length: p.n }, (_, i) => rows.slice(i * p.len, (i + 1) * p.len));
@@ -895,6 +957,11 @@
   const all = (store, index, range, limit) => tx(store, 'readonly', (s, ret) => {
     const q = (index ? s.index(index) : s).getAll(range, limit); q.onsuccess = () => ret(q.result);
   });
+  // The same packets always get the same id, and different ones never do.
+  async function contentId(recs) {
+    const h = new Uint8Array(await crypto.subtle.digest('SHA-256', join(recs)));
+    return 'b' + Array.from(h.slice(0, 16), (x) => x.toString(16).padStart(2, '0')).join('');
+  }
   const split = (b) => { let o = 0; return Array.from(b.lens, (n) => b.data.slice(o, (o += n))); };
   // Tell the screens what was added: at most once a minute, or now with flush().
   let pend = null, timer = null;
@@ -912,14 +979,18 @@
 
   const Store = {
     async saveRecords(recs, up) {
-      const times = recs.map((r) => C.u32(r, 7)).filter((t) => t > 1577836800 && t < 4102444800);
+      const times = recs.filter((r) => r[0] === 0x2f && r.length >= 13).map((r) => C.u32(r, 7)).filter((t) => t > 1577836800 && t < 4102444800);
       const data = new Uint8Array(recs.reduce((a, r) => a + r.length, 0));
       let o = 0; recs.forEach((r) => { data.set(r, o); o += r.length; });
       const t0 = times.length ? times.reduce((a, b) => Math.min(a, b)) : 0, t1 = times.length ? times.reduce((a, b) => Math.max(a, b)) : 0;
-      const b = { id: C.recordKey(recs[0]) + '_' + C.recordKey(recs[recs.length - 1]) + '_' + recs.length,
+      const b = { id: await contentId(recs),
         t0, t1, n: recs.length, lens: Uint16Array.from(recs, (r) => r.length), data, up: up ? 1 : 0 };
       await tx('blocks', 'readwrite', (s) => s.put(b));
+      // Read it back: only what is really there counts as stored.
+      const back = await tx('blocks', 'readonly', (s, ret) => { const q = s.get(b.id); q.onsuccess = () => ret(q.result); });
+      if (!back || back.n !== recs.length || back.data.length !== data.length || C.crc32(back.data) !== C.crc32(data)) throw new Error('the phone did not keep the data');
       changed(t0 * 1000, t1 * 1000);
+      return b;
     },
     async records(from, to) { // ms
       const a = Math.floor(from / 1000), b = Math.ceil(to / 1000);
@@ -1021,8 +1092,12 @@
       le32(now()).forEach((v, i) => (b[57 + i] = v));
       return b;
     }
+    flash.erased = flash.erased || [];
     // A version 18 record: one second of a slow, quiet, plausible night.
     function record(i) {
+      // opts.kind(i) can turn a stored item into another packet type: a type number.
+      const kind = o.kind && o.kind(i);
+      if (kind) return [kind, i & 0xff, 1, 0].concat(le32(flash.start + i), [0, 0, 8, 0], le32(i), [1, 2, 3, 4]);
       const b = new Uint8Array(112), v = new DataView(b.buffer);
       const hr = Math.round(o.hrBase - 6 + 5 * Math.sin(i / 700) + 2 * Math.sin(i / 11));
       b[0] = PT.history; b[1] = 18; b[2] = 0x80;
@@ -1042,13 +1117,14 @@
       if (from >= flash.count) { notify(GEN5.data, [PT.meta, 0, META.complete]); return; }
       notify(GEN5.data, [PT.meta, 0, META.start]);
       for (let i = from; i < end; i++) {
+        if (o.hideAll) continue; // the band counts them, the phone never sees them
         if (o.loseRecord === i && flash.lost < (o.loseTimes || 1)) { flash.lost++; continue; }
         notify(GEN5.data, record(i));
       }
       flash.open = { end };
       const mark = (n) => {
         if (dead || !flash.open || flash.open.end !== end) return;
-        notify(GEN5.data, [PT.meta, 0, META.end].concat(le32(now()), [0, 0], le32(end - from + (o.extraCount || 0)), le32(end), [0, 0, 0, 0]));
+        notify(GEN5.data, [PT.meta, 0, META.end].concat(le32(now()), [0, 0], le32(o.hideAll === 'zero' ? 0 : end - from + (o.extraCount || 0)), le32(end), [0, 0, 0, 0]));
         if (n < 4) histTimer = setTimeout(() => mark(n + 1), o.endWaitMs || 2000);
       };
       mark(0);
@@ -1093,7 +1169,9 @@
           clearTimeout(histTimer);
           if (!flash.open) break;
           if (cmd.body[0] === 1) {
+            flash.sentOks = (flash.sentOks || 0) + 1;
             if (u16(cmd.body, 1) + u16(cmd.body, 3) * 65536 !== flash.open.end) { flash.badAcks++; break; }
+            for (let i = flash.trim; i < flash.open.end; i++) flash.erased.push(record(i)); // gone for good
             flash.trim = flash.open.end; flash.acks++;
           }
           flash.open = null;
@@ -1155,7 +1233,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '3-safe';
+  const LOGKEY = 'strap.log.v1', VERSION = '4';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -1171,6 +1249,24 @@
   }
   function status(text, cls) { const s = $('status'); s.textContent = text; s.className = 'pill ' + (cls || ''); }
   function showLive(on) { $('connectBox').classList.toggle('hidden', on); $('liveBox').classList.toggle('hidden', !on); }
+
+  // ---------- version: an old copy of this page must never talk to the band ----------
+  $('version').textContent = 'Version ' + VERSION;
+  async function checkVersion() {
+    if (location.protocol !== 'https:') return true;
+    try {
+      const r = await fetch('/version.json?' + Date.now(), { cache: 'no-store', signal: AbortSignal.timeout(6000) });
+      if (!r.ok) return false;
+      const v = (await r.json()).version;
+      if (v === VERSION) return true;
+      log('This page is version ' + VERSION + ', the newest is ' + v + '. Reloading.');
+      if (!new URLSearchParams(location.search).has('v' + v)) location.replace('/?v' + v + location.hash);
+      return new Promise(() => {}); // leaving this page
+    } catch (e) { return false; }
+  }
+  let versionReady = checkVersion();
+  versionReady.then((ok) => { $('connect').disabled = false; $('connect').textContent = 'Connect band'; if (!ok) log('Could not check for a newer version.'); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) versionReady = checkVersion(); });
 
   // ---------- sessions ----------
   // Sessions live in the phone's database; this is the copy in memory, newest first.
@@ -1430,7 +1526,7 @@
     log('Pairing result: ' + (p.ok ? 'ok' : p.reason));
     if (p.ok) {
       if (!demo) setPaired(true);
-      setMode(true); showHistory(); pairFails = 0;
+      setMode(true); await showHistory(); pairFails = 0;
       if (p.hello && /^50\.43\./.test(p.hello.firmware)) {
         log('Firmware ' + p.hello.firmware + ' may withhold stored history without a WHOOP membership.');
       }
@@ -1447,47 +1543,66 @@
   async function showHistory() {
     try { const t = await DB.newest(); $('hist').textContent = t ? 'synced to ' + when(t) : 'not synced yet'; } catch (e) {}
   }
+  // 'probe' only reads: it stores the first batch and gives the band no answer, so
+  // the band erases nothing. 'sync' acknowledges, and only after every packet is
+  // confirmed on this phone AND in the cloud database.
+  const HISTORY_MODE = window.strapHistoryMode || 'probe';
+  let probed = false;
+  async function keep(packets) {
+    const b = await DB.saveRecords(packets);
+    await uploadBlock(b);
+    return b.n;
+  }
   async function syncHistory() {
-    const b = band;
-    $('hist').textContent = 'paused for a safety fix';
-    return null; // SAFETY STOP: no history request, no acknowledgement
-    if (histBusy || demo || !b || b.gone || !paired) return null;
+    const b = band, probe = HISTORY_MODE !== 'sync';
+    if (histBusy || demo || !b || b.gone || !paired || (probe && probed)) return null;
+    if (!(await versionReady)) { $('hist').textContent = 'waiting for a version check'; log('History not started: could not confirm that this is the newest version.'); return null; }
+    if (location.protocol === 'https:' && !(await cloudStatus() || {}).authorized) {
+      $('hist').textContent = 'needs the cloud key';
+      msg('warn', 'Stored history stays on the band until your cloud backup works. Open your private link once in Bluefy.');
+      return null;
+    }
     histBusy = true; $('history').disabled = true;
     let h = null;
     try {
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
       $('hist').textContent = 'asking the band…';
-      log('History sync started.');
+      log('History ' + (probe ? 'read-only check' : 'sync') + ' started.');
       const t0 = Date.now(); let shown = 0;
       h = await b.syncHistory({
-        save: (recs) => DB.saveRecords(recs),
-        onRange: (r) => log('Band backlog: ' + JSON.stringify(r)),
+        probe, save: keep,
+        onRange: (r) => { log('Band backlog: ' + JSON.stringify(r)); uploadLog(); },
         stopped: () => !wantConnected,
         onProgress: (o) => {
           if (Date.now() - shown < 500) return;
           shown = Date.now();
-          $('hist').textContent = o.records + ' records' + (o.newest ? ', up to ' + when(o.newest) : '');
+          $('hist').textContent = o.records.toLocaleString() + ' records' + (o.newest ? ', up to ' + when(o.newest) : ', reading older entries');
         },
       });
-      lastHist = Date.now(); withheld = h.result === 'withheld' || h.result === 'refused';
+      if (h.result === 'probed') probed = true;
+      lastHist = Date.now(); withheld = h.result === 'withheld' || h.result === 'refused' || h.result === 'unsaved';
       DB.flush();
       const secs = Math.round((Date.now() - t0) / 1000);
-      log('History sync: ' + JSON.stringify(h) + ' in ' + secs + ' s');
+      log('History result: ' + JSON.stringify(h) + ' in ' + secs + ' s');
       cloudPost({ historyCheck: { t: Date.now(), serial: bandInfo.serial, firmware: bandInfo.firmware, records: h.records, used: h.range ? h.range.used : null, status: h.result } }).catch(() => {});
       await showHistory();
-      if (h.result === 'withheld' || h.result === 'refused') {
+      if (h.result === 'probed') {
+        $('hist').textContent = 'check done, nothing erased';
+        msg('good', 'Check done. The band kept everything, and the result is in your database. You can close this page.');
+      } else if (h.result === 'withheld' || h.result === 'refused') {
         $('hist').textContent = 'held back by the band';
-        msg('warn', 'The band said yes but sent none of its stored history. Its firmware (' + (bandInfo.firmware || 'unknown') + ') probably wants an active WHOOP membership for that. Live heart rate and HRV still record while this page is open.');
-      } else if (h.result === 'storage') {
-        msg('bad', 'This phone is out of storage, so the sync stopped. Nothing was lost: the band still has the rest. Free up some space, then tap Sync stored history.');
+        msg('warn', 'The band said yes but sent none of its stored history. Live heart rate and HRV still record while this page is open.');
+      } else if (h.result === 'storage' || h.result === 'unsaved') {
+        $('hist').textContent = 'stopped, band kept its data';
+        msg('warn', 'The sync stopped because a batch could not be stored safely. The band was not told to erase it, so it will be offered again.');
       } else if (h.records > 60) {
-        msg('good', 'Caught up ' + h.records.toLocaleString() + ' seconds of stored data from the band' + (h.result === 'complete' ? '.' : '. The rest follows on the next sync.'));
+        msg('good', 'Caught up ' + h.records.toLocaleString() + ' stored records from the band' + (h.result === 'complete' ? '.' : '. The rest follows on the next sync.'));
       }
       uploadLog(); syncNow();
     } catch (e) { log('History error: ' + C.errText(e)); showHistory(); }
     histBusy = false; $('history').disabled = false;
     // The band can call it done, or pause, with more still waiting: go again until little comes.
-    if (h && h.records > 300 && (h.result === 'complete' || h.result === 'stalled')) setTimeout(syncHistory, 1000);
+    if (h && !probe && h.packets > 300 && (h.result === 'complete' || h.result === 'stalled')) setTimeout(syncHistory, 1000);
     return h;
   }
   // Keep catching up while the page is open.
@@ -1595,7 +1710,17 @@
   // The connection log goes to the same private database, for fault finding.
   function uploadLog() {
     if (demo || !getKey() || location.protocol !== 'https:') return;
-    cloudPost({ diagnostic: { t: Date.now(), version: VERSION, text: logLines.slice(-200).join('\n') } }).catch(() => {});
+    cloudPost({ diagnostic: { t: Date.now(), version: VERSION, text: logLines.join('\n') } }).catch(() => {});
+  }
+  // Resolves only when the database says it holds exactly this block.
+  async function uploadBlock(b) {
+    if (location.protocol !== 'https:') return; // tests without a server
+    const p = await DB.pack(DB.split(b));
+    const r = await cloudPost({ records: Object.assign(p, { id: b.id, serial: bandInfo.serial, t0: b.t0, t1: b.t1 }) });
+    if (!r.ok) throw new Error('cloud answered ' + r.status);
+    const a = await r.json();
+    if (!a.stored || a.stored.n !== b.n) throw new Error('cloud did not confirm the data');
+    await DB.markSent([b]);
   }
   // Upload whatever each session has that the cloud hasn't seen, in chunks.
   async function syncNow() {
@@ -1621,20 +1746,11 @@
         await saveSession(s);
         sent++;
       }
-      // Records from the band's memory, up to an hour per upload.
-      for (let round = 0; round < 500 && !failed; round++) {
-        const blocks = await DB.unsent(80);
+      // Band packets that are on the phone but not in the cloud yet.
+      for (let round = 0; round < 500 && !failed && !histBusy; round++) {
+        const blocks = await DB.unsent(20);
         if (!blocks.length) break;
-        const byLen = new Map();
-        for (const r of [].concat(...blocks.map(DB.split))) { if (!byLen.has(r.length)) byLen.set(r.length, []); byLen.get(r.length).push(r); }
-        for (const [len, recs] of byLen) {
-          const p = await DB.pack(recs);
-          const r = await cloudPost({ records: Object.assign(p, { id: blocks[0].id + '|' + blocks[blocks.length - 1].id + '|' + blocks.length + '|' + len,
-            serial: bandInfo.serial, t0: Math.min(...blocks.map((b) => b.t0)), t1: Math.max(...blocks.map((b) => b.t1)) }) });
-          if (!r.ok) { failed = r.status; break; }
-          sent++;
-        }
-        if (!failed) await DB.markSent(blocks);
+        for (const b of blocks) { await uploadBlock(b); sent++; }
       }
       if (failed) { log('Cloud sync failed: ' + failed); await cloudStatus(); }
       else if (sent) { lastSync = new Date(); log('Cloud sync: ' + sent + ' upload(s).'); cloudMsg('Backed up ' + lastSync.toLocaleTimeString()); }
@@ -1664,7 +1780,7 @@
   $('keySave').onclick = async () => { setKey($('keyIn').value.trim()); $('keyIn').value = ''; await cloudStatus(); syncNow(); };
   $('syncNow').onclick = async () => { await cloudStatus(); await syncNow(); };
   setInterval(syncNow, 60000);
-  cloudStatus().then(async (s) => { if (s && s.authorized) { await restore(); syncNow(); } });
+  cloudStatus().then(async (s) => { if (s && s.authorized) { uploadLog(); await restore(); syncNow(); } });
 
   // ---------- buttons ----------
   $('connect').onclick = async () => {
@@ -1691,8 +1807,8 @@
     msg('warn', 'Pairing… this can take 30 seconds. Tap Pair if the iPhone asks.');
     log('Pairing asked for by you.');
     const p = await runPairing(band, 30000);
-    if (p.ok) msg('good', 'Unlocked for good. The band now catches up by itself every time you open this page.\nKeep the page on screen while it syncs.');
-    else msg('warn', 'The band did not accept pairing (' + p.reason + '). Heart rate keeps working without it.');
+    if (p.ok && !$('msg').textContent.startsWith('Check done')) msg('good', 'Unlocked. This is needed only once.');
+    else if (!p.ok) msg('warn', 'The band did not accept pairing (' + p.reason + '). Heart rate keeps working without it.');
     uploadLog();
   };
   $('shareLog').onclick = () => {
@@ -1707,6 +1823,7 @@
   window.addEventListener('pagehide', persistSession);
   document.addEventListener('visibilitychange', () => { if (document.hidden) { log('App hidden.'); persistSession(); DB.flush(); syncNow(); return; }
     log('App back on screen.');
+    versionReady = checkVersion();
     // iOS pauses the page in the background and the link may have died unnoticed.
     if (demo || !wantConnected || connecting || !band) return;
     setTimeout(() => {
@@ -1721,14 +1838,14 @@
     navigator.bluetooth.getDevices().then(async (ds) => {
       const d = ds.find((x) => /whoop/i.test(x.name || '')) || ds[0];
       if (d) { device = d; $('reconnect').classList.remove('hidden'); $('reconnect').textContent = 'Reconnect ' + (d.name || 'band');
-        await sessionsReady; if (!wantConnected) { log('Reconnecting to the known band by itself.'); start(d, true); } }
+        await sessionsReady; await versionReady; if (!wantConnected) { log('Reconnecting to the known band by itself.'); start(d, true); } }
     }).catch(() => {});
   }
   if (!navigator.bluetooth) {
     msg('warn', 'Open this page in the free Bluefy app to connect your band. Safari on iPhone has no Bluetooth for web pages. You can try the demo here.');
   }
   showHistory();
-  log('Ready. Bluetooth API: ' + (navigator.bluetooth ? 'yes' : 'no'));
+  log('Ready, version ' + VERSION + '. Bluetooth: ' + (navigator.bluetooth ? 'yes' : 'no') + ', known-band list: ' + (navigator.bluetooth && navigator.bluetooth.getDevices ? 'yes' : 'no') + ', screen lock: ' + ('wakeLock' in navigator ? 'yes' : 'no') + '. ' + navigator.userAgent);
 })();
 </script>
 <script>// scores.js: daily scores from heart rate and beat-to-beat intervals. Pure

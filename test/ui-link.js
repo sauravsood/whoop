@@ -7,7 +7,7 @@ const assert = require('assert');
   async function scene(name, simOpts, fn) {
     const ctx = await browser.newContext(); const page = await ctx.newPage();
     const errors = []; page.on('pageerror', (e) => errors.push(e.message));
-    await page.addInitScript((o) => { window.simOpts = o; }, simOpts);
+    await page.addInitScript(([o, mode]) => { window.simOpts = o; window.strapHistoryMode = mode; }, [simOpts, /read-only/.test(name) ? undefined : 'sync']);
     await page.addInitScript(require('./fake-bluetooth.js'));
     await page.goto('file://' + __dirname + '/../index.html#band');
     await page.click('#connect');
@@ -54,7 +54,7 @@ const assert = require('assert');
     scene('history syncs after unlocking, survives a drop, nothing lost', { historyLocked: false, historyRecords: 700, mtu: 185 }, async (page, txt) => {
       await page.waitForTimeout(2000);
       // Drop the link in the middle of the sync, right after a batch was saved.
-      await page.evaluate(() => { const f = StrapStore.saveRecords; let n = 0; StrapStore.saveRecords = async (r, u) => { await f(r, u); if (++n === 4) window.sim.drop(); }; });
+      await page.evaluate(() => { const f = StrapStore.saveRecords; let n = 0; StrapStore.saveRecords = async (r, u) => { const b = await f(r, u); if (++n === 4) window.sim.drop(); return b; }; });
       await page.click('#pair'); await page.click('#pair');
       await page.waitForTimeout(12000); await live(txt);
       const got = await page.evaluate(async () => {
@@ -76,12 +76,18 @@ const assert = require('assert');
       await page.reload(); await page.waitForTimeout(5000); await live(txt);
       assert.strictEqual(await page.evaluate(() => window.simFlash.trim), 100);
     }),
+    scene('history is read-only by default: the band gives nothing up', { historyLocked: false, historyRecords: 200, mtu: 185 }, async (page, txt) => {
+      await page.waitForTimeout(1500); await page.click('#pair'); await page.click('#pair'); await page.waitForTimeout(4000); await live(txt);
+      assert.deepStrictEqual(await page.evaluate(() => [window.simFlash.trim, window.sim.commandsSeen.includes(0x17)]), [0, false]);
+      assert.match(await txt('hist'), /nothing erased/);
+      assert.strictEqual(await page.evaluate(() => StrapStore.count()), 1);
+    }),
     scene('storage fails: sync stops, the band keeps its records', { historyLocked: false, historyRecords: 200, mtu: 185 }, async (page, txt) => {
       await page.waitForTimeout(1500);
       await page.evaluate(() => { StrapStore.saveRecords = async () => { throw new Error('full'); }; });
       await page.click('#pair'); await page.click('#pair'); await page.waitForTimeout(3000); await live(txt);
       assert.strictEqual(await page.evaluate(() => window.simFlash.trim), 0);
-      assert.match(await txt('msg'), /Nothing was lost/);
+      assert.match(await txt('msg'), /not told to erase/);
     }),
     scene('old sessions move to the new storage', { hrs: true }, async (page) => {
       await page.evaluate(() => localStorage.setItem('strap.sessions.v1', JSON.stringify([{ id: 5, start: 5, end: 65005, source: 'band', hr: [[5, 60], [1005, 61]], rr: [] }])));

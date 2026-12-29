@@ -7,8 +7,11 @@ const fs = require('fs');
   const page = await browser.newPage();
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(require('./fake-bluetooth.js'));
-  await page.addInitScript(() => { window.simOpts = { historyLocked: false, historyRecords: 9000, mtu: 512 }; });
-  const uploads = []; let configured = true;
+  await page.addInitScript(() => { window.strapHistoryMode = 'sync'; window.simOpts = { historyLocked: false, historyRecords: 9000, mtu: 512 }; });
+  const uploads = [];
+  // The cloud refuses one batch on the way: the band must keep it.
+  let refused = false;
+  const failOnce = () => { if (refused || uploads.filter((x) => x.records).length !== 40) return false; return (refused = true); }; let configured = true;
   await page.route('https://whoop.test/**', async (route) => {
     const req = route.request(), url = new URL(req.url());
     if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(__dirname + '/../index.html') });
@@ -19,10 +22,13 @@ const fs = require('fs');
       const rows = uploads.filter((u) => u.records).map((u, i) => ({ seq: i + 1, ...u.records }));
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ records: rows.filter((r) => r.seq > after).slice(0, 5) }) });
     }
+    if (url.pathname === '/version.json') return route.fulfill({ contentType: 'application/json', body: fs.readFileSync(__dirname + '/../version.json') });
     if (url.pathname === '/api/sync') {
       if (!auth) return route.fulfill({ status: 401, body: '{}' });
       uploads.push(JSON.parse(req.postData()));
-      return route.fulfill({ contentType: 'application/json', body: '{"ok":true}' });
+      const last = uploads[uploads.length - 1].records;
+      if (last && failOnce()) { uploads.pop(); return route.fulfill({ status: 500, body: '{}' }); }
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, stored: last ? { n: last.n } : undefined }) });
     }
     route.fulfill({ status: 404, body: '' });
   });
@@ -34,7 +40,7 @@ const fs = require('fs');
   await page.waitForTimeout(3000);
   await page.click('#disconnect');
   await page.waitForTimeout(500);
-  console.log('demo uploads (must be 0):', uploads.length);
+  const demoUp = uploads.filter((u) => !u.diagnostic).length; console.log('demo uploads (must be 0):', demoUp); if (demoUp) process.exitCode = 1;
   await page.click('#connect');
   await page.waitForTimeout(5000);
   await page.click('#syncNow');
@@ -54,7 +60,7 @@ const fs = require('fs');
   console.log('first sync chunks:', JSON.stringify(first));
   console.log('uploads:', all.length, 'contiguous:', ok, 'uploaded hr:', next, 'stored hr:', stored.hr.length, 'synced:', JSON.stringify(stored.synced));
   console.log('history check uploaded:', uploads.some((u) => u.historyCheck), '| cloud:', await page.textContent('#cloud'));
-  const recs = uploads.filter((u) => u.records);
+  const recs = [...new Map(uploads.filter((u) => u.records).map((u) => [u.records.id, u])).values()]; // the server keeps one row per id
   const total = recs.reduce((a, u) => a + u.records.n, 0), kb = recs.reduce((a, u) => a + u.records.data.length, 0) / 1024;
   console.log('band records uploaded:', total, 'of 9000 in', recs.length, 'uploads,', Math.round(kb), 'KB');
   // a wiped phone gets them back from the cloud

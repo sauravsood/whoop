@@ -88,9 +88,12 @@ async function t(name, fn) {
     tr.disconnect();
   }));
   // ---- stored history ----
-  const quick = { allowUnsafeForTests: true, firstMs: 1200, idleMs: 1500, graceMs: 30 };
+  const quick = { firstMs: 1200, idleMs: 1500, graceMs: 30 };
   const saver = () => { const got = new Map(); let dup = 0; return { got, dups: () => dup,
-    save: async (recs) => { for (const r of recs) { const k = C.recordKey(r); if (got.has(k)) dup++; got.set(k, r); } } }; };
+    save: async (recs) => { for (const r of recs) { const k = C.hex(r); if (got.has(k)) dup++; got.set(k, r); } return recs.length; } }; };
+  // The rule that v3 broke: whatever the band erased must have been stored first.
+  const nothingLost = (flash, s) => { for (const e of flash.erased) assert.ok(s.got.has(C.hex(pad4(e))), 'erased but never stored: ' + C.hex(e)); };
+  const pad4 = (a) => { const b = Array.from(a); while (b.length % 4) b.push(0); return b; };
   run(() => t('history: a locked band is reported as withheld, nothing acknowledged', async () => {
     const { tr, band } = await connectSim({ historyLocked: true });
     const h = await band.syncHistory({ ...quick, save: async () => assert.fail('nothing to save') });
@@ -112,14 +115,14 @@ async function t(name, fn) {
   run(() => t('history: the band is told "ok" only after the save has finished', async () => {
     const flash = {}; let saving = 0;
     const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 120, flash, mtu: 185 });
-    const h = await band.syncHistory({ ...quick, save: async () => { const before = flash.trim; await C.sleep(150); assert.strictEqual(flash.trim, before); saving++; } });
+    const h = await band.syncHistory({ ...quick, save: async (r) => { const before = flash.trim; await C.sleep(150); assert.strictEqual(flash.trim, before); saving++; return r.length; } });
     assert.strictEqual(saving, 3); assert.strictEqual(h.result, 'complete');
     tr.disconnect();
   }));
   run(() => t('history: storage failure stops the sync and the band keeps the data', async () => {
     const flash = {}; let n = 0;
     const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 200, flash, mtu: 185 });
-    const h = await band.syncHistory({ ...quick, save: async () => { if (++n === 3) throw new Error('disk full'); } });
+    const h = await band.syncHistory({ ...quick, save: async (r) => { if (++n === 3) throw new Error('disk full'); return r.length; } });
     assert.deepStrictEqual([h.result, flash.trim], ['storage', 100]);
     tr.disconnect();
   }));
@@ -127,7 +130,7 @@ async function t(name, fn) {
     const flash = {}, s = saver();
     const one = await connectSim({ historyLocked: false, historyRecords: 400, flash, mtu: 185 });
     let n = 0;
-    const h1 = await one.band.syncHistory({ ...quick, save: async (r) => { await s.save(r); if (++n === 3) one.tr.drop(); } });
+    const h1 = await one.band.syncHistory({ ...quick, save: async (r) => { await s.save(r); if (++n === 3) one.tr.drop(); return r.length; } });
     assert.strictEqual(h1.result, 'dropped'); assert.strictEqual(flash.trim, 100); // batch 3 was saved, not acknowledged
     const two = await connectSim({ historyLocked: false, flash, mtu: 185 });
     const h2 = await two.band.syncHistory({ ...quick, save: s.save });
@@ -165,9 +168,50 @@ async function t(name, fn) {
   run(() => t('history: live heart rate keeps flowing during the sync', async () => {
     const { tr, band, ev } = await connectSim({ historyLocked: false, historyRecords: 300, mtu: 185 });
     const n = ev.live.length;
-    await band.syncHistory({ ...quick, save: () => C.sleep(60) });
+    await band.syncHistory({ ...quick, save: async (r) => { await C.sleep(60); return r.length; } });
     assert.ok(ev.live.length >= n + 4);
     tr.disconnect();
+  }));
+  for (const [name, opts] of Object.entries({
+    'only unknown packet types': { kind: () => 0x39 }, 'only console packets': { kind: () => 0x32 },
+    'only event packets': { kind: () => 0x30 }, 'a mix of all types': { kind: (i) => [0, 0x30, 0x32, 0x39, 0x36][i % 5] },
+  })) run(() => t('SAFETY: ' + name + ': nothing is erased that was not stored', async () => {
+    const flash = {}, s = saver();
+    const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 180, flash, mtu: 185, ...opts });
+    const h = await band.syncHistory({ ...quick, save: s.save });
+    nothingLost(flash, s);
+    if (!/unknown/.test(name)) assert.ok(h.result === 'complete' && flash.erased.length === 180, h.result + ' ' + flash.erased.length);
+    tr.disconnect();
+  }));
+  for (const [name, opts] of Object.entries({ 'counted but never received': { hideAll: true }, 'an empty batch': { hideAll: 'zero' } }))
+    run(() => t('SAFETY: ' + name + ': no OK is ever sent', async () => {
+      const flash = {}, s = saver();
+      const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 100, flash, mtu: 185, ...opts });
+      const h = await band.syncHistory({ ...quick, save: s.save });
+      assert.deepStrictEqual([flash.sentOks || 0, flash.erased.length, h.batches], [0, 0, 0]);
+      assert.ok(['unsaved', 'incomplete'].includes(h.result), h.result);
+      tr.disconnect();
+    }));
+  run(() => t('SAFETY: a save that confirms fewer packets than it got stops the sync', async () => {
+    const flash = {};
+    for (const bad of [(r) => r.length - 1, () => undefined, () => true, () => 0]) {
+      const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 60, flash, mtu: 185 });
+      const h = await band.syncHistory({ ...quick, save: async (r) => bad(r) });
+      assert.deepStrictEqual([h.result, flash.sentOks || 0], ['storage', 0]);
+      tr.disconnect();
+    }
+  }));
+  run(() => t('SAFETY: the read-only check stores a batch and answers nothing', async () => {
+    const flash = {}, s = saver();
+    const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 120, flash, mtu: 185, kind: (i) => (i % 2 ? 0x32 : 0) });
+    const h = await band.syncHistory({ ...quick, probe: true, save: s.save });
+    assert.deepStrictEqual([h.result, h.packets, h.records, flash.trim], ['probed', 50, 25, 0]);
+    assert.ok(!tr.commandsSeen.includes(C.OP.historyResult));
+    tr.disconnect();
+  }));
+  run(() => t('packets of mixed length pack without loss', async () => {
+    const recs = [3, 500, 16, 2140, 1].map((n, i) => Uint8Array.from({ length: n }, (_, j) => (i * 7 + j) & 255));
+    assert.deepStrictEqual(await Store.unpack(await Store.pack(recs)), recs);
   }));
   run(() => t('packing for upload is lossless and much smaller', async () => {
     const s = saver();
@@ -232,4 +276,5 @@ async function t(name, fn) {
   }));
   await Promise.all(jobs);
   console.log(passed + ' passed');
+  process.exit(); // a failed test can leave a simulated band running
 })();

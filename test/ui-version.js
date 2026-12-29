@@ -1,0 +1,24 @@
+// An old copy of the page must move to the new version before it can connect.
+const { chromium } = require('/opt/node-tools/node_modules/playwright');
+const fs = require('fs'), assert = require('assert');
+(async () => {
+  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const page = await browser.newPage();
+  const html = fs.readFileSync(__dirname + '/../index.html', 'utf8'), cur = JSON.parse(fs.readFileSync(__dirname + '/../version.json')).version;
+  let mode = 'old';
+  await page.addInitScript(require('./fake-bluetooth.js'));
+  await page.route('https://whoop.test/**', (route) => {
+    const u = new URL(route.request().url());
+    if (u.pathname === '/version.json') return mode === 'down' ? route.fulfill({ status: 503, body: '' }) : route.fulfill({ contentType: 'application/json', body: JSON.stringify({ version: cur }) });
+    if (u.pathname === '/') return route.fulfill({ contentType: 'text/html', body: mode === 'old' && !u.search ? html.replace("VERSION = '" + cur + "'", "VERSION = '0'") : html });
+    if (u.pathname === '/api/status') return route.fulfill({ contentType: 'application/json', body: '{"configured":true,"authorized":true}' });
+    route.fulfill({ contentType: 'application/json', body: '{"ok":true,"records":[]}' });
+  });
+  await page.goto('https://whoop.test/#band'); await page.waitForTimeout(1200);
+  assert.strictEqual(await page.textContent('#version'), 'Version ' + cur); console.log('ok  old copy moved to version ' + cur);
+  mode = 'down'; await page.goto('https://whoop.test/?x#band'); await page.waitForTimeout(800);
+  await page.click('#connect'); await page.waitForTimeout(1500); await page.click('#pair'); await page.click('#pair'); await page.waitForTimeout(3000);
+  assert.match(await page.textContent('#hist'), /version check/);
+  assert.strictEqual(await page.evaluate(() => window.sim.commandsSeen.includes(0x16)), false); console.log('ok  version unknown: live heart rate only, history untouched');
+  await browser.close();
+})().catch((e) => { console.log('FAIL ' + e.message); process.exit(1); });
