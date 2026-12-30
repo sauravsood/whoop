@@ -9,7 +9,7 @@ let pw; try { pw = require('playwright'); } catch (e) { pw = require('/opt/node-
 const d = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), all = {};
 for (const k of ['hr', 'rr', 'motion', 'accel', 'temp', 'steps', 'sleep', 'activity', 'quality']) all[k] = (d[k] || []).sort((a, b) => a[0] - b[0]);
 const last = all.hr[all.hr.length - 1][0], now = arg('now') ? Date.parse(arg('now')) : last + 60000, shots = arg('shots'), age = Number(arg('age', 0));
-const SCREENS = ['today', 'outlook', 'sleep', 'sleepMore', 'recovery', 'recoveryMore', 'strain', 'strainMore', 'health', 'monitor', 'stress', 'healthspan', 'planner', 'trends', 'journal', 'activity'];
+const SCREENS = ['today', 'outlook', 'sleep', 'sleepMore', 'recovery', 'recoveryMore', 'strain', 'strainMore', 'health', 'monitor', 'stress', 'healthspan', 'planner', 'trends', 'journal', 'insights', 'heart', 'streaks', 'highlights', 'month', 'report', 'habits', 'editPlan', 'activity'];
 (async () => {
   const exe = ['/opt/pw-browsers/chromium', '/usr/bin/google-chrome'].find((x) => fs.existsSync(x) && fs.statSync(x).isFile());
   const b = await pw.chromium.launch(exe ? { executablePath: exe, args: ['--no-sandbox'] } : {});

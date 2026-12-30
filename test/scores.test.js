@@ -192,4 +192,8 @@ t('a found activity can be ruled out, and stays out', () => {
   const f = one.workouts[0]; assert.ok(f); const r = S.analyzeDay(K, full, P, null, [{ id: 1, hide: true, start: f.start, end: f.end }]);
   assert.strictEqual(r.workouts.length, one.workouts.length - 1);
 });
+t('steps are counted for each activity', () => {
+  const a = one.workouts[0], st = []; for (let q = S.dayStart(K), k = 0; q < S.dayStart(K) + 23 * H; q += 6e4) { if (q > a.start && q <= a.end) k += 100; st.push([q, k]); }
+  const d = S.analyzeDay(K, Object.assign({}, full, { steps: st }), P, null, [{ id: 1, type: 'Walk', start: a.start, end: a.end }]); near(d.workouts[0].steps, (a.end - a.start) / 600, 100); assert.strictEqual(d.workouts[0].steps, d.steps);
+});
 console.log(n + ' passed');
