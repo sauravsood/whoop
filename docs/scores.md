@@ -36,11 +36,11 @@ One curve serves the whole day and each activity. It changed three times on 30 D
 | Activities | not measured on these 93 | 2.7, 1.9 low | 1.4, 0.7 low |
 | Activities under 30% of reserve | not measured | 4.4, 4.3 low | 1.7, 1.0 low |
 
-**Checked against a full year.** A member's own export (381 days, 287 activities; private, only the fitted constants are used here) again has no day under 4.0 and no real activity under 4.1. It has many hard sessions, which the three open exports lack, so the curve was refitted to it and tested on sessions kept out of the fit. Typical miss (median) on activities other than lifting: 0.3, was 0.55 to 0.6. Days with such activities: 0.6, was 0.7. Quiet days: 1.0, was 1.3. On the three other members it does slightly worse than before (days 2.9, was 2.5, root mean square), and the member's own year won.
+**Checked against a member's private year.** Only the fitted constants are used here. The floor of 4 holds there too. The curve was refitted to it and tested on sessions kept out of the fit. Typical miss (median) on activities other than lifting: 0.3, was about 0.6. Days without activities: 1.0, was 1.3. On the three open exports it does slightly worse than before (days 2.9, was 2.5, root mean square), and the private year won.
 
 **Lifting.** Heart rate alone read those sessions 4 to 5 points low, because WHOOP adds a muscle load. An average amount per minute of lifting brings the typical miss to 1.1. It can't tell a heavy session from a light one.
 
-**Invented examples** (resting 55, maximum 180): asleep only about 2, a quiet day 8.1, with a 45 minute walk 9.7, with a hard hour 17.2, a marathon day 20.3. An hour's stroll at 90 bpm scores 4.5 by itself.
+**Invented examples** (resting 55, maximum 180): asleep only about 2, a really quiet day 5.9, an ordinary day without an activity 8.1, that day with a 45 minute walk 9.7, with a hard hour 17.2, a marathon day 20.3. An hour's stroll at 90 bpm scores 4.5 by itself.
 
 **How it is personal.** Only through your own resting rate (nights of the last 14 days) and your own maximum. 110 bpm costs more with a lower maximum. The patent also names age, sex and anaerobic threshold; WHOOP doesn't publish how it uses them, so we don't guess. Age sets the first maximum. A higher one replaces it once two days have reached it, or when an imported WHOOP history has one on record. A single higher reading in an import is left alone, as it can be a misread.
 
