@@ -630,6 +630,21 @@
       oldest: plausibleUnix(oldest) ? oldest : null, newest: plausibleUnix(newest) ? newest : null,
       nextUp: plausibleUnix(u32(body, 41)) ? u32(body, 41) : null }; // time at the acknowledged boundary
   }
+  // When will the band start to overwrite what it hasn't handed over? m: { up: when all was
+  // last caught up (ms), reads: [[ms, page it writes to, pages in all]] from earlier connections }.
+  // The filling speed is the middle one seen between connections. Never later than 14 days,
+  // which is what WHOOP's staff mention, and which also serves until a speed is known.
+  function memoryPlan(m) {
+    if (!m || !m.up) return null;
+    const speeds = [], reads = m.reads || [];
+    for (let i = 1; i < reads.length; i++) {
+      const [t0, a, cap] = reads[i - 1], [t1, b, cap1] = reads[i], pages = (b - a + cap) % cap;
+      if (cap && cap === cap1 && t1 - t0 >= 2 * 3600000 && pages && pages < cap / 2) speeds.push(cap / pages * (t1 - t0)); // ms to fill it all
+    }
+    speeds.sort((x, y) => x - y);
+    const full = Math.min(14 * 86400000, speeds.length ? speeds[(speeds.length - 1) >> 1] : Infinity);
+    return { up: m.up, warnAt: Math.round(m.up + full * 0.65), fullAt: Math.round(m.up + full), measured: speeds.length > 0 };
+  }
   // Standard Bluetooth Heart Rate Measurement (0x2A37), for bands that broadcast.
   // WHOOP 5.0 sends R-R in plain ms here instead of the spec's 1/1024 s: pass rrInMs.
   function parseHrsMeasurement(b, rrInMs) {
@@ -1154,7 +1169,7 @@
 
   const api = { GEN5, GEN4, HRS, PT, OP, META, EV, crc8, crc16modbus, crc32, u16, u32, hex,
     buildFrame, buildCommand, Reassembler, parseResponse, parseHello5, parseRealtime,
-    parseEvent, parseMeta, parseDataRange, parseHrsMeasurement, parseRecord, recordKey, oxygenOf, surveyor, rmssd, Band, errText, sleep };
+    parseEvent, parseMeta, parseDataRange, parseHrsMeasurement, parseRecord, recordKey, oxygenOf, memoryPlan, surveyor, rmssd, Band, errText, sleep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.WhoopCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -1591,7 +1606,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '18';
+  const LOGKEY = 'strap.log.v1', VERSION = '19';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -2026,6 +2041,15 @@
   // A band that withholds history is asked again only on the next connection.
   let lastHist = 0, withheld = false;
   const ACKKEY = 'strap.acked';
+  // How fast the band fills up and when all was last handed over: see memoryPlan in core.js.
+  const MEMORY = 'strap.band.memory.v1';
+  function memory(change) {
+    try {
+      let m = JSON.parse(localStorage.getItem(MEMORY) || 'null'); const s = String(bandInfo.serial);
+      if (!m || m.serial !== s) m = { serial: s, up: 0, reads: [] };
+      change(m); localStorage.setItem(MEMORY, JSON.stringify(m));
+    } catch (e) {}
+  }
   const when = (sec) => new Date(sec * 1000).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   async function showHistory() {
     try { const t = await DB.newest(); $('hist').textContent = t ? 'synced to ' + when(t) : 'not synced yet'; } catch (e) {}
@@ -2096,6 +2120,8 @@
           log('Band backlog: ' + JSON.stringify(r));
           // If the band's release point is not where we left it, someone else moved it.
           try { const [s, page] = (localStorage.getItem(ACKKEY) || '').split('|'); if (page && s === String(bandInfo.serial)) log('Our last OK was page ' + page + ', the band starts at ' + r.cursor.trim + (+page === r.cursor.trim ? ': the same.' : ': DIFFERENT.')); } catch (e) {}
+          memory((m) => { const l = m.reads[m.reads.length - 1]; if (!l || Date.now() - l[0] >= 2 * 3600000) { m.reads.push([Date.now(), r.cursor.write, r.totalPages]); m.reads = m.reads.slice(-30); } });
+          if (r.totalPages && r.used > r.totalPages * 0.65) msg('warn', 'The band\'s memory is ' + Math.min(100, Math.round(r.used / r.totalPages * 100)) + '% full. Keep this open until it says "caught up", or the oldest days get overwritten.', 'memory');
           uploadLog();
         },
         stopped: () => !wantConnected,
@@ -2122,6 +2148,10 @@
       synced += h.records || 0;
       syncStatus(more ? 'Syncing…' : h.result === 'complete' || h.result === 'empty' ? 'caught up' : h.result === 'probed' ? '' : 'Sync stopped');
       if (h.result === 'complete' && h.packets <= 300) caughtUpAt = Date.now();
+      if (!probe && ((h.result === 'complete' && !more) || h.result === 'empty')) {
+        memory((m) => { m.up = Date.now(); }); unmsg('memory');
+        window.dispatchEvent(new Event('strap:memory'));
+      }
       lastHist = Date.now(); withheld = h.result === 'withheld' || h.result === 'refused';
       DB.flush();
       const secs = Math.round((Date.now() - t0) / 1000);
@@ -4157,13 +4187,17 @@
   const api = (path, body) => fetch('/api/' + path, { method: body ? 'POST' : 'GET', keepalive: document.hidden && !!body, headers: Object.assign({ authorization: 'Bearer ' + key() }, body ? { 'content-type': 'application/json' } : {}), body: body && JSON.stringify(body), signal: AbortSignal.timeout(20000) });
   const live = () => location.protocol === 'https:' && !!key();
   let latest = null, timer = null, busy = false, batt = null;
+  const band = () => {
+    let p = null; try { p = StrapCore.memoryPlan(JSON.parse(localStorage.getItem('strap.band.memory.v1'))); } catch (e) {}
+    return batt || p ? Object.assign({}, batt, p) : null;
+  };
   async function send() {
     if (busy || !latest || !live()) return;
     busy = true;
     try {
       let sent = {}; try { sent = JSON.parse(localStorage.getItem(SENT)) || {}; } catch (e) {}
       const now = Date.now(), last = latest[latest.length - 1];
-      const todo = latest.filter((d) => d.hrMin || d.sleep).map((d) => { const data = summary(d, latest, now, d === last ? batt : null); return { day: d.day, data, m: mark(JSON.stringify(data)) }; }).filter((x) => sent[x.day] !== x.m);
+      const todo = latest.filter((d) => d.hrMin || d.sleep).map((d) => { const data = summary(d, latest, now, d === last ? band() : null); return { day: d.day, data, m: mark(JSON.stringify(data)) }; }).filter((x) => sent[x.day] !== x.m);
       for (let i = 0; i < todo.length; i += 20) {
         const part = todo.slice(i, i + 20), r = await api('summary', { days: part.map((x) => ({ day: x.day, data: x.data })) });
         if (!r.ok) break;
@@ -4173,7 +4207,9 @@
     } catch (e) {} finally { busy = false; }
   }
   // New days come in bursts during a sync: wait for a quiet moment.
-  root.addEventListener('strap:days', (e) => { latest = e.detail; clearTimeout(timer); timer = setTimeout(() => { timer = null; send(); }, 3000); });
+  const soon = () => { clearTimeout(timer); timer = setTimeout(() => { timer = null; send(); }, 3000); };
+  root.addEventListener('strap:days', (e) => { latest = e.detail; soon(); });
+  root.addEventListener('strap:memory', soon);
   // Leaving the app freezes the page: send at once what was still waiting.
   document.addEventListener('visibilitychange', () => { if (document.hidden && timer) { clearTimeout(timer); send(); } });
   new MutationObserver(() => { const m = /^(\d+)%/.exec($('bat').textContent); if (m) batt = { battery: +m[1], t: Date.now() }; }).observe($('bat'), { childList: true, characterData: true, subtree: true });

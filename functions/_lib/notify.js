@@ -17,6 +17,10 @@ export function due(list, now) {
   if (plan && now >= plan - 45 * 60000 && now < plan) out.push({ kind: 'bed', day: today, title: 'Time to wind down', body: 'In bed by ' + new Date(plan + d.tz * 60000).toISOString().slice(11, 16) + ' gives you the ' + hm(d.need) + ' of sleep you need tonight.' });
   const b = d0.band;
   if (b && b.battery != null && b.battery <= 20 && now - b.t < 24 * 3600000) out.push({ kind: 'battery', day: today, title: 'Charge your band', body: 'It was at ' + b.battery + '% when it last connected.' });
+  if (b && b.fullAt && now >= b.warnAt) {
+    const when = new Date(b.fullAt + d0.tz * 60000).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+    out.push({ kind: 'memory', day: today, title: 'Your band needs a sync', body: now < b.fullAt ? 'Its memory may be full around ' + when + '. Open Strap in Bluefy before then, or the oldest days are lost.' : 'Its memory may be full, and the oldest days may be getting overwritten. Open Strap in Bluefy now.' });
+  }
   return out;
 }
 export async function run(env, now = Date.now(), http) {

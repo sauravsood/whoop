@@ -200,6 +200,21 @@
       oldest: plausibleUnix(oldest) ? oldest : null, newest: plausibleUnix(newest) ? newest : null,
       nextUp: plausibleUnix(u32(body, 41)) ? u32(body, 41) : null }; // time at the acknowledged boundary
   }
+  // When will the band start to overwrite what it hasn't handed over? m: { up: when all was
+  // last caught up (ms), reads: [[ms, page it writes to, pages in all]] from earlier connections }.
+  // The filling speed is the middle one seen between connections. Never later than 14 days,
+  // which is what WHOOP's staff mention, and which also serves until a speed is known.
+  function memoryPlan(m) {
+    if (!m || !m.up) return null;
+    const speeds = [], reads = m.reads || [];
+    for (let i = 1; i < reads.length; i++) {
+      const [t0, a, cap] = reads[i - 1], [t1, b, cap1] = reads[i], pages = (b - a + cap) % cap;
+      if (cap && cap === cap1 && t1 - t0 >= 2 * 3600000 && pages && pages < cap / 2) speeds.push(cap / pages * (t1 - t0)); // ms to fill it all
+    }
+    speeds.sort((x, y) => x - y);
+    const full = Math.min(14 * 86400000, speeds.length ? speeds[(speeds.length - 1) >> 1] : Infinity);
+    return { up: m.up, warnAt: Math.round(m.up + full * 0.65), fullAt: Math.round(m.up + full), measured: speeds.length > 0 };
+  }
   // Standard Bluetooth Heart Rate Measurement (0x2A37), for bands that broadcast.
   // WHOOP 5.0 sends R-R in plain ms here instead of the spec's 1/1024 s: pass rrInMs.
   function parseHrsMeasurement(b, rrInMs) {
@@ -724,7 +739,7 @@
 
   const api = { GEN5, GEN4, HRS, PT, OP, META, EV, crc8, crc16modbus, crc32, u16, u32, hex,
     buildFrame, buildCommand, Reassembler, parseResponse, parseHello5, parseRealtime,
-    parseEvent, parseMeta, parseDataRange, parseHrsMeasurement, parseRecord, recordKey, oxygenOf, surveyor, rmssd, Band, errText, sleep };
+    parseEvent, parseMeta, parseDataRange, parseHrsMeasurement, parseRecord, recordKey, oxygenOf, memoryPlan, surveyor, rmssd, Band, errText, sleep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.WhoopCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

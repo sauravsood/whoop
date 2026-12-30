@@ -26,13 +26,17 @@
   const api = (path, body) => fetch('/api/' + path, { method: body ? 'POST' : 'GET', keepalive: document.hidden && !!body, headers: Object.assign({ authorization: 'Bearer ' + key() }, body ? { 'content-type': 'application/json' } : {}), body: body && JSON.stringify(body), signal: AbortSignal.timeout(20000) });
   const live = () => location.protocol === 'https:' && !!key();
   let latest = null, timer = null, busy = false, batt = null;
+  const band = () => {
+    let p = null; try { p = StrapCore.memoryPlan(JSON.parse(localStorage.getItem('strap.band.memory.v1'))); } catch (e) {}
+    return batt || p ? Object.assign({}, batt, p) : null;
+  };
   async function send() {
     if (busy || !latest || !live()) return;
     busy = true;
     try {
       let sent = {}; try { sent = JSON.parse(localStorage.getItem(SENT)) || {}; } catch (e) {}
       const now = Date.now(), last = latest[latest.length - 1];
-      const todo = latest.filter((d) => d.hrMin || d.sleep).map((d) => { const data = summary(d, latest, now, d === last ? batt : null); return { day: d.day, data, m: mark(JSON.stringify(data)) }; }).filter((x) => sent[x.day] !== x.m);
+      const todo = latest.filter((d) => d.hrMin || d.sleep).map((d) => { const data = summary(d, latest, now, d === last ? band() : null); return { day: d.day, data, m: mark(JSON.stringify(data)) }; }).filter((x) => sent[x.day] !== x.m);
       for (let i = 0; i < todo.length; i += 20) {
         const part = todo.slice(i, i + 20), r = await api('summary', { days: part.map((x) => ({ day: x.day, data: x.data })) });
         if (!r.ok) break;
@@ -42,7 +46,9 @@
     } catch (e) {} finally { busy = false; }
   }
   // New days come in bursts during a sync: wait for a quiet moment.
-  root.addEventListener('strap:days', (e) => { latest = e.detail; clearTimeout(timer); timer = setTimeout(() => { timer = null; send(); }, 3000); });
+  const soon = () => { clearTimeout(timer); timer = setTimeout(() => { timer = null; send(); }, 3000); };
+  root.addEventListener('strap:days', (e) => { latest = e.detail; soon(); });
+  root.addEventListener('strap:memory', soon);
   // Leaving the app freezes the page: send at once what was still waiting.
   document.addEventListener('visibilitychange', () => { if (document.hidden && timer) { clearTimeout(timer); send(); } });
   new MutationObserver(() => { const m = /^(\d+)%/.exec($('bat').textContent); if (m) batt = { battery: +m[1], t: Date.now() }; }).observe($('bat'), { childList: true, characterData: true, subtree: true });
