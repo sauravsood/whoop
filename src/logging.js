@@ -23,9 +23,10 @@
   const RECOVERY = ['Sauna', 'Infrared Sauna', 'Steam Room', 'Ice Bath', 'Cold Shower', 'Cryotherapy', 'Hot Tub', 'Massage Therapy', 'Percussive Massage', 'Air Compression', 'Stretching', 'Meditation', 'Breathwork', 'Yoga Nidra', 'Red Light Therapy', 'Other Recovery'];
   const STRENGTH = ['Strength', 'Weightlifting', 'Powerlifting', 'Functional Fitness', 'F45 Training', 'Box Fitness', 'HIIT'];
   // Names in WHOOP's export, mapped to ours.
-  const ALIAS = { Walking: 'Walk', Running: 'Run', 'Strength Trainer': 'Strength', 'Hiking/Rucking': 'Hiking', Activity: 'Other' };
+  // and names an earlier version of this app saved for recovery activities.
+  const ALIAS = { Walking: 'Walk', Running: 'Run', 'Strength Trainer': 'Strength', 'Hiking/Rucking': 'Hiking', Activity: 'Other', 'Steam room': 'Steam Room', 'Cold plunge or shower': 'Cold Shower', Massage: 'Massage Therapy', 'Other recovery': 'Other Recovery' };
   const canon = (t) => ALIAS[t] || t;
-  const isRec = (t) => RECOVERY.includes(t);
+  const isRec = (t) => RECOVERY.includes(canon(t));
   const isStrength = (t) => STRENGTH.includes(t);
   const ICONS = { weight: STRENGTH.concat(['Climber', 'Rock Climbing']), walk: ['Walk', 'Hiking', 'Dog Walking', 'Stroller Walking', 'Babywearing', 'Toddlerwearing', 'Commuting', 'Caddying'], swim: ['Swimming', 'Rowing', 'Kayaking', 'Paddleboarding', 'Surfing', 'Water Polo', 'Diving', 'Sailing'], bike: ['Cycling', 'Spin', 'Mountain Biking', 'Assault Bike', 'Motocross'], racket: ['Tennis', 'Badminton', 'Squash', 'Padel', 'Pickleball', 'Table Tennis', 'Paddle Tennis'], stretch: ['Yoga', 'Hot Yoga', 'Pilates', 'Barre', 'Dance', 'Gymnastics', 'Stretching', 'Yoga Nidra'], wave: ['Meditation', 'Breathwork', 'Massage Therapy', 'Percussive Massage', 'Air Compression', 'Red Light Therapy', 'Other Recovery'], flame: ['Sauna', 'Infrared Sauna', 'Steam Room', 'Hot Tub'], drop: ['Ice Bath', 'Cold Shower', 'Cryotherapy'] };
   const icon = (t) => { for (const k in ICONS) if (ICONS[k].includes(t)) return k === 'drop' ? 'wave' : k; return null; };
