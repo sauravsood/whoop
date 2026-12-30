@@ -9,7 +9,7 @@
   const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
-  const PROFILE = 'strap.profile.v1', JOURNAL = 'strap.journal.v1', CACHE = 'strap.days.v1', ITEMS = 'strap.journal.items.v1', PICKED = 'strap.journal.picked.v1', RUN = 'strap.activity.now.v1', DASH = 'strap.dashboard.v1', PLAN = 'strap.plan.v1';
+  const PROFILE = 'strap.profile.v1', JOURNAL = 'strap.journal.v1', CACHE = 'strap.days.v1', ITEMS = 'strap.journal.items.v1', PICKED = 'strap.journal.picked.v1', RUN = 'strap.activity.now.v1', DASH = 'strap.dashboard.v1', PLAN = 'strap.plan.v1', SEEN = 'strap.seen.v1';
   const SPORTS = ['Walk', 'Run', 'Cycling', 'Strength', 'Yoga', 'Swimming', 'Football', 'Cricket', 'Badminton', 'Tennis', 'Hiking', 'Dance', 'Rowing', 'HIIT', 'Other'];
 
   // ---------- data ----------
@@ -428,14 +428,18 @@
     const t = d.target, left = t && t.lo - d.strain;
     return 'A strain of ' + n1(d.strain) + ' is ' + S.strainWord(d.strain) + '. ' + (!t ? '' : left > 0 ? 'About ' + n1(left) + ' more reaches the range that suits today\'s recovery.' : d.strain <= t.hi ? 'You are in the range that suits today\'s recovery.' : 'That is above the range that suits today\'s recovery, so plan for extra sleep.');
   }
+  // [title, text, kind]. A ticked card stays away for its day: the day and the kind are kept on the phone.
   function insights(d) {
     const out = [];
-    if (d.strain != null && d.target) out.push([d.strain < d.target.lo ? 'Room to build' : d.strain <= d.target.hi ? 'Building fitness' : 'Past your target', strainText(d)]);
-    if (d.recovery != null) out.push([{ good: 'Ready for more', mid: 'Steady today', low: 'Take it easier' }[d.band], recoveryText(d)]);
-    if (d.sleepPct != null) out.push(['Last night\'s sleep', sleepText(d)]);
-    return out.filter((_, i) => !seen.has(d.day + i + out.length));
+    if (d.strain != null && d.target) out.push([d.strain < d.target.lo ? 'Room to build' : d.strain <= d.target.hi ? 'Building fitness' : 'Past your target', strainText(d), 'strain']);
+    if (d.recovery != null) out.push([{ good: 'Ready for more', mid: 'Steady today', low: 'Take it easier' }[d.band], recoveryText(d), 'recovery']);
+    if (d.sleepPct != null) out.push(['Last night\'s sleep', sleepText(d), 'sleep']);
+    return out;
   }
-  const seen = new Set();
+  let seenHere = []; // sample days are ticked for this visit only
+  const seen = () => (sample ? seenHere : read(SEEN, []));
+  function tick(key) { const l = seen().filter((k) => k !== key && k.slice(0, 10) > S.addDays(today, -30)).concat(key); seenHere = sample ? l : seenHere.concat(key); if (!sample) write(SEEN, l); }
+  const unseen = (d) => { const l = seen().concat(sample ? [] : seenHere); return insights(d).filter((x) => !l.includes(d.day + ' ' + x[2])); };
 
   // ---------- screens ----------
   const screens = {
@@ -451,9 +455,9 @@
         : band === 'finding' ? '' : band === 'tap' ? todo('id="goConnect"', 'band', 'Connect your band', 'One tap to catch up')
         : any ? todo('id="goConnect"', 'band', 'Connect your band', 'Brings in what it recorded since last time') : card('', '<button class="primary" id="goConnect">Connect band</button><div class="row"><button class="ghost" id="goSample">See it with sample data</button></div>'));
       if (!sample && !profile.age) h += todo('data-tab="you"', 'person', 'Add your age', 'Unlocks strain, zones and calories');
-      const ins = insights(d);
-      if (ins.length) h += '<section class="card ins' + (ins.length > 1 ? ' more' : '') + '"><div style="flex:1"><b>' + ins[0][0] + '</b><p>' + ins[0][1] + '</p></div><button data-seen="1" aria-label="Got it, next">' + ic('check') + ins.length + '</button></section>';
-      else if (!loading && any && d.recovery == null) h += card('', '<p class="sub">' + whyRecovery(d) + '.</p>');
+      const ins = unseen(d);
+      if (ins.length) h += '<section class="card ins' + (ins.length > 1 ? ' more' : '') + '"><div style="flex:1"><b>' + ins[0][0] + '</b><p>' + ins[0][1] + '</p></div><button data-seen="' + d.day + ' ' + ins[0][2] + '" aria-label="Got it, next">' + ic('check') + ins.length + '</button></section>';
+      else if (!loading && any && d.recovery == null && !insights(d).length) h += card('', '<p class="sub">' + whyRecovery(d) + '.</p>');
       const v = vitalsOf(d), ok = v.filter((x) => x.ok).length, ready = v.filter((x) => x.ok != null).length, st = d.stress;
       h += '<div class="half"><button class="card" data-tab="monitor"><span class="lab">Health monitor ' + ic('next') + '</span><span class="st"><span class="bdg ' + (!ready ? 'n' : ok === ready ? '' : 'w') + '">' + (!ready ? '–' : ok === ready ? ic('check') : '!') + '</span><span><b style="color:' + (!ready ? '#c5cbcf' : ok === ready ? COL.teal : COL.warn) + '">' + (!ready ? 'LEARNING' : ok === ready ? 'WITHIN RANGE' : 'OUT OF RANGE') + '</b>' + (ready ? ok + '/' + ready + ' Metrics' : ln ? ln[0] + ' of 4 nights' : 'After 4 nights') + '</span></span></button>' +
         '<button class="card" data-tab="stress"><span class="lab">Stress monitor ' + ic('next') + '</span><span class="st"><span class="bdg sc ' + (!st ? 'n' : st.last >= 2 ? 'w' : st.last >= 1 ? '' : 'n') + '">' + (st ? n1(st.last) : '–') + '</span><span><b' + (st && st.last >= 1 ? ' style="color:' + stressCol(st.last) + '"' : '') + '>' + (st ? stressWord(st.last).toUpperCase() : d.stressWait != null ? 'LEARNING' : 'NO READING') + '</b>' + (st ? clock(stressAt(d)) : d.stressWait != null ? +(d.stressWait / 12).toFixed(1) + ' of 3 h' : 'Needs 3 h of data') + '</span></span></button></div>';
@@ -1017,7 +1021,7 @@
     if (b.dataset.stage) { stageOn = stageOn === b.dataset.stage ? null : b.dataset.stage; return render(); }
     if (b.dataset.metric) { spanBack = 0; if (tab === 'metric') metric = b.dataset.metric; else { const m = metric; metric = b.dataset.metric; show('metric'); stack[stack.length - 1][1] = m; } }
     else if (b.dataset.act) { actOpen = b.dataset.act; show('activity'); }
-    else if (b.dataset.seen) { const d = dayOf(view), n = [d.strain != null && d.target, d.recovery != null, d.sleepPct != null].filter(Boolean).length; for (let i = 0; i < n; i++) if (!seen.has(d.day + i + n)) { seen.add(d.day + i + n); break; } render(); }
+    else if (b.dataset.seen) { tick(b.dataset.seen); render(); }
     else if (b.dataset.dash) { const l = dash(), k = b.dataset.dash; write(DASH, l.includes(k) ? l.filter((x) => x !== k) : l.concat(k)); render(); }
     else if (b.dataset.pick) { const l = picked(), k = b.dataset.pick; write(PICKED, l.includes(k) ? l.filter((x) => x !== k) : l.concat(k)); render(); }
     else if (b.dataset.breathe) { breathe.kind = b.dataset.breathe; show('breathe'); }
