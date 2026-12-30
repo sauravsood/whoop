@@ -4,7 +4,9 @@ import { json } from '../_lib/auth.js';
 // band recorded. One row per cycle, sleep, workout or journal answer, keyed by
 // its start time, so a repeated import or upload is a no-op. A 'snapshot' row
 // holds WHOOP's own totals and records as its app showed them on one date,
-// and a 'badges' row the badge counts it showed (src/badges.js).
+// and a 'badges' row the badge counts it showed (src/badges.js). Rows of kind
+// 'api_<type>' come from WHOOP's developer API (whoop-link.js); its short-lived
+// access token (kind 'link') is never sent out from here.
 const TABLE = `CREATE TABLE IF NOT EXISTS whoop_rows (
   kind TEXT NOT NULL, key TEXT NOT NULL, day TEXT NOT NULL, data TEXT NOT NULL, updated_ms INTEGER NOT NULL,
   PRIMARY KEY (kind, key))`;
@@ -37,7 +39,7 @@ export async function onRequestGet({ request, env }) {
   const after = new URL(request.url).searchParams.get('after') || '', i = after.indexOf(':');
   const k = i < 0 ? '' : after.slice(0, i), key = i < 0 ? '' : after.slice(i + 1);
   const { results } = await env.DB.prepare(`SELECT kind, key, day, data FROM whoop_rows
-    WHERE kind > ?1 OR (kind = ?1 AND key > ?2) ORDER BY kind, key LIMIT ${PAGE}`).bind(k, key).all();
+    WHERE kind <> 'link' AND (kind > ?1 OR (kind = ?1 AND key > ?2)) ORDER BY kind, key LIMIT ${PAGE}`).bind(k, key).all();
   const out = results.map((r) => ({ kind: r.kind, key: r.key, day: r.day, data: JSON.parse(r.data) }));
   const last = out[out.length - 1];
   return json({ rows: out, next: out.length === PAGE ? last.kind + ':' + last.key : null });

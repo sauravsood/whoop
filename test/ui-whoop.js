@@ -44,6 +44,15 @@ const OUT = process.env.SHOTS || '/tmp';
   for (const [tab, re] of [['highlights', /are WHOOP's own numbers/], ['streaks', /are WHOOP's own numbers/]]) { await go(tab); const t = await p.textContent('#screen'); assert.match(t, re, tab); assert.ok(!/NaN|undefined|Infinity/.test(t), tab); }
   console.log('ok   highlights and streaks count WHOOP days, labelled');
   await go('more'); await p.click('[data-tab="whoop"]');
+  // Rows from WHOOP's developer API (invented) sit apart from the export's days and answer the recovery question.
+  await p.evaluate(() => new Promise((ok, no) => { const q = indexedDB.open('strap-whoop'); q.onerror = no; q.onsuccess = () => { const db = q.result, tx = db.transaction('kv', 'readwrite'), st = tx.objectStore('kv'), g = st.get('rows');
+    g.onsuccess = () => { const v = g.result; v['api_workout:a1'] = { kind: 'api_workout', key: 'a1', day: '2026-02-03', raw: { sport_name: 'sauna', start: '2026-02-03T13:00:00Z', end: '2026-02-03T13:20:00Z', score_state: 'UNSCORABLE' } };
+      v['api_workout:a2'] = { kind: 'api_workout', key: 'a2', day: '2026-02-04', raw: { sport_name: 'tennis', start: '2026-02-04T13:00:00Z', end: '2026-02-04T14:00:00Z' } }; v['api_profile:7'] = { kind: 'api_profile', key: '7', day: '', raw: { user_id: 7 } }; st.put(v, 'rows'); };
+    tx.oncomplete = () => ok(); }; }));
+  await p.reload(); await p.waitForTimeout(1200); await go('more'); await p.click('[data-tab="whoop"]'); x = await p.textContent('#screen');
+  assert.match(x, /WHOOP account \(one-off fetch\)/); assert.match(x, /Saved from WHOOP's APIprofile1workout2/); assert.match(x, /Recovery sessions with datessauna/); assert.match(x, /3 days/);
+  await p.click('[data-wlink]'); await p.waitForTimeout(300); assert.match(await p.textContent('#screen'), /isn't linked to the app's cloud/);
+  console.log('ok   WHOOP API rows show apart, recovery sessions with their dates');
   const snap = path.join(dir, 'snapshot.json'); fs.writeFileSync(snap, JSON.stringify(SNAPSHOT));
   await p.setInputFiles('#whoopFile', snap);
   await p.waitForFunction(() => /WHOOP all time/.test(document.querySelector('#screen').textContent), null, { timeout: 15000 });

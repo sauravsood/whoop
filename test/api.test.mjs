@@ -11,6 +11,8 @@ import * as journal from '../functions/api/journal.js';
 import { createRequire } from 'node:module';
 import * as exp from '../functions/api/export.js';
 import * as whoop from '../functions/api/whoop.js';
+import * as wlink from '../functions/api/whoop-link.js';
+import * as wback from '../functions/whoop-link.js';
 import * as summary from '../functions/api/summary.js';
 import * as health from '../functions/api/health.js';
 import * as pushApi from '../functions/api/push.js';
@@ -147,6 +149,40 @@ await t('WHOOP export rows: key needed, repeat is a no-op, pages come back in or
   for (;;) { const r = await call(whoop, 'GET', '/api/whoop?after=' + encodeURIComponent(after), { env, key: KEY }); got.push(...r.data.rows); if (!r.data.next) break; after = r.data.next; }
   assert.strictEqual(got.length, 621); assert.strictEqual(new Set(got.map((r) => r.kind + r.key)).size, 621);
   assert.strictEqual(got.find((r) => r.key === row(1).key).data.rec, 99); assert.strictEqual(got.find((r) => r.kind === 'journal').data.yes, false);
+});
+await t('WHOOP API link: signed state, token kept in the cloud only, every record saved, recovery types included', async () => {
+  const e = Object.assign({}, env, { WHOOP_CLIENT_ID: 'cid', WHOOP_CLIENT_SECRET: 'csecret' });
+  assert.strictEqual((await call(wlink, 'POST', '/api/whoop-link', { env: e, body: { action: 'start' } })).status, 401);
+  assert.strictEqual((await call(wlink, 'POST', '/api/whoop-link', { env, body: { action: 'start' }, key: KEY })).data.error, 'keys missing');
+  const url = new URL((await call(wlink, 'POST', '/api/whoop-link', { env: e, body: { action: 'start' }, key: KEY })).data.url);
+  assert.strictEqual(url.origin + url.pathname, 'https://api.prod.whoop.com/oauth/oauth2/auth');
+  assert.strictEqual(url.searchParams.get('redirect_uri'), 'https://whoop.sauravsood.com/whoop-link'); assert.ok(!/offline/.test(url.searchParams.get('scope')));
+  const state = url.searchParams.get('state'); assert.ok(state.length >= 8);
+  const back = async (q) => wback.onRequestGet({ request: new Request('https://whoop.sauravsood.com/whoop-link?' + q), env: e });
+  const realFetch = globalThis.fetch, seen = [];
+  const recs = Array.from({ length: 30 }, (_, i) => ({ id: 'w' + i, start: '2026-0' + (1 + (i % 9)) + '-10T03:00:00.000Z', end: '2026-01-10T03:30:00.000Z', timezone_offset: '+05:30', sport_name: i % 3 ? 'tennis' : 'sauna', score_state: i % 3 ? 'SCORED' : 'UNSCORABLE' }));
+  globalThis.fetch = async (u, o = {}) => { u = String(u); seen.push(u);
+    if (u.endsWith('/oauth/oauth2/token')) { const b = new URLSearchParams(o.body); assert.strictEqual(b.get('client_secret'), 'csecret'); return b.get('code') === 'good' ? Response.json({ access_token: 'AT', expires_in: 3600 }) : new Response('', { status: 400 }); }
+    assert.strictEqual(o.headers.authorization, 'Bearer AT');
+    if (/activity\/workout/.test(u)) { const n = new URL(u).searchParams.get('nextToken'); return Response.json(n ? { records: recs.slice(25), next_token: null } : { records: recs.slice(0, 25), next_token: 'p2' }); }
+    if (/profile\/basic/.test(u)) return Response.json({ user_id: 7, first_name: 'X' });
+    return Response.json({ records: [], next_token: null }); };
+  try {
+    assert.match(await (await back('code=good&state=bad')).text(), /Link expired/);
+    assert.match(await (await back('error=access_denied&state=' + state)).text(), /WHOOP said no/);
+    assert.match(await (await back('code=nope&state=' + state)).text(), /refused the code/);
+    const ok = await back('code=good&state=' + encodeURIComponent(state)); assert.strictEqual(ok.status, 302); assert.match(ok.headers.get('location'), /#whooplink$/);
+    let r = await call(wlink, 'POST', '/api/whoop-link', { env: e, body: { action: 'pull', type: 'workout' }, key: KEY });
+    assert.strictEqual(r.data.saved, 30, JSON.stringify(r)); assert.strictEqual(r.data.next, null);
+    r = await call(wlink, 'POST', '/api/whoop-link', { env: e, body: { action: 'pull', type: 'profile' }, key: KEY }); assert.strictEqual(r.data.saved, 1);
+    const got = []; let after = '';
+    for (;;) { const q = await call(whoop, 'GET', '/api/whoop?after=' + encodeURIComponent(after), { env, key: KEY }); got.push(...q.data.rows); if (!q.data.next) break; after = q.data.next; }
+    assert.ok(!got.some((x) => x.kind === 'link' || /"AT"/.test(JSON.stringify(x))), 'the token never leaves the cloud');
+    const w = got.filter((x) => x.kind === 'api_workout'); assert.strictEqual(w.length, 30); assert.strictEqual(w.filter((x) => x.data.raw.sport_name === 'sauna').length, 10);
+    assert.strictEqual(w.find((x) => x.key === 'w0').day, '2026-01-10'); assert.strictEqual(got.filter((x) => x.kind === 'api_profile').length, 1);
+    assert.strictEqual((await call(wlink, 'POST', '/api/whoop-link', { env: e, body: { action: 'done' }, key: KEY })).status, 200);
+    assert.strictEqual((await call(wlink, 'POST', '/api/whoop-link', { env: e, body: { action: 'pull', type: 'sleep' }, key: KEY })).status, 409);
+  } finally { globalThis.fetch = realFetch; }
 });
 let READ;
 await t('settings: the newest change wins, and only the main key opens them', async () => {
