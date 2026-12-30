@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 22; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 23; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -433,6 +433,9 @@
       if (ln.length >= 6 && at[at.length - 1] - at[0] >= 24) { if (night.hrv) { s.hrv = night.hrv; s.lnrmssd = Math.log(night.hrv); } s.resp = respNight(psds); }
       const temp = (data.temp || []).filter((x) => x[0] >= s.bed && x[0] < s.wake && x[1] > 25 && x[1] < 42).map((x) => x[1]);
       if (temp.length >= 600) s.temp = median(temp);
+      // blood oxygen: the band reads it a few times an hour asleep; the middle of at least three
+      const ox = (data.oxygen || []).filter((x) => x[0] >= s.bed && x[0] < s.wake).map((x) => x[1]);
+      if (ox.length >= 3) { s.spo2 = median(ox); s.oxN = ox.length; }
       out.sleep = s;
       if (blk.naps && blk.naps.length) out.naps = blk.naps.map((x) => ({ start: w.from + x[0] * MIN, end: w.from + x[1] * MIN }));
     }
@@ -544,17 +547,19 @@
   const scaleOf = (load, begun) => START * (begun == null ? 1 : begun) + (21 - START) / (1 + Math.pow(SCALE / Math.max(load, 1e-9), STEEP));
   // acts: for a whole day, how far along its activities are; left out for an activity
   // lift: muscle load to add
-  function strainOf(hist, rest, top, acts, lift) {
+  // byMax: show zones as shares of the maximum rate instead, 50 to 100%. Strain, fitness and body age don't change with it.
+  function strainOf(hist, rest, top, acts, lift, byMax) {
     let load = lift || 0, up = 0;
-    const zones = [0, 0, 0, 0, 0];
+    const zones = [0, 0, 0, 0, 0], reserve = [0, 0, 0, 0, 0];
     for (const bpm in hist) {
       const x = clamp((bpm - rest) / (top - rest), 0, 1), min = hist[bpm] / 60;
-      if (x >= 0.4) zones[x < 0.6 ? 0 : Math.min(4, Math.floor(x * 10 + 1e-9) - 5)] += min;
+      if (x >= 0.4) reserve[x < 0.6 ? 0 : Math.min(4, Math.floor(x * 10 + 1e-9) - 5)] += min;
+      const m = bpm / top; if (byMax && m >= 0.5) zones[Math.min(4, Math.floor(m * 10 + 1e-9) - 5)] += min;
       load += min * (CALM + HARD * Math.pow(x, POWER));
       up += x * min;
     }
     const begun = acts ? Math.max(1 - Math.exp(-up / DAWN), ...acts) : 1 - Math.exp(-Math.pow(up / FADE, 3));
-    return { load, begun, strain: scaleOf(load, begun), zones };
+    return { load, begun, strain: scaleOf(load, begun), zones: byMax ? zones : reserve, reserve };
   }
   // Keytel 2005, only for minutes above 30% of reserve, where it applies
   function caloriesOf(hist, rest, top, p) {
@@ -596,7 +601,7 @@
     if (!p.age || !p.height || !p.weight || rhr == null) return null;
     const full = days.filter((d) => d.hrMin >= 600 && d.zones);
     if (full.length < 7) return null;
-    const wk = (f) => 7 * mean(full.map(f)), aerobic = wk((d) => d.zones.reduce((a, b) => a + b, 0)); // from 40% of the reserve: moderate and up
+    const wk = (f) => 7 * mean(full.map(f)), aerobic = wk((d) => (d.reserve || d.zones).reduce((a, b) => a + b, 0)); // from 40% of the reserve: moderate and up
     const act = aerobic > 180 ? 3.03 : aerobic >= 60 ? 1.76 : aerobic >= 20 ? 1.06 : aerobic >= 10 ? 0.32 : 0;
     const met = 18.07 + 2.77 * (p.sex === 'm' ? 1 : p.sex === 'f' ? 0 : 0.5) - 0.1 * p.age - 0.17 * p.weight / Math.pow(p.height / 100, 2) - 0.03 * rhr + act;
     return clamp(3.5 * met, 10, 90);
@@ -747,9 +752,9 @@
       if (d.hist && top && o.rest != null) {
         o.kcal = dayCalories(d.hist, o.rest, top, p);
         o.partial = d.hrMin < 600; // under 10 hours of heart rate
-        o.workouts = (d.workouts || []).map((a) => (a.secs && !a.recovery ? Object.assign({}, a, strainOf(a.hist, o.rest, top, null, liftOf(a)), { kcal: caloriesOf(a.hist, o.rest, top, p) }) : a));
-        const whole = strainOf(d.hist, o.rest, top, o.workouts.map((a) => a.begun || 0), o.workouts.reduce((t, a) => t + liftOf(a), 0));
-        o.load = whole.load; o.strain = whole.strain; o.zones = whole.zones;
+        o.workouts = (d.workouts || []).map((a) => (a.secs && !a.recovery ? Object.assign({}, a, strainOf(a.hist, o.rest, top, null, liftOf(a), p.zoneBy === 'max'), { kcal: caloriesOf(a.hist, o.rest, top, p) }) : a));
+        const whole = strainOf(d.hist, o.rest, top, o.workouts.map((a) => a.begun || 0), o.workouts.reduce((t, a) => t + liftOf(a), 0), p.zoneBy === 'max');
+        o.load = whole.load; o.strain = whole.strain; o.zones = whole.zones; o.reserve = whole.reserve;
       }
       // VO2 max: once a week, on Sunday, with 14 nights in 21 days, as WHOOP does
       if (new Date(d.day + 'T12:00:00').getDay() === 0) {
@@ -803,7 +808,7 @@
         o.trust = q.asleep == null || q.lnrmssd == null ? 'low' : q.coverage >= 0.9 && full >= 0.5 && q.how !== 'hr' ? 'high' : 'medium';
       }
       o.vitals = {};
-      [['hrv', 'lnrmssd', 0.15], ['rhr', 'rhr', 2.5], ['resp', 'resp', 0.6], ['temp', 'temp', 0.3]].forEach(([k, f, prior]) => {
+      [['hrv', 'lnrmssd', 0.15], ['rhr', 'rhr', 2.5], ['resp', 'resp', 0.6], ['temp', 'temp', 0.3], ['spo2', 'spo2', 1]].forEach(([k, f, prior]) => {
         const now = d.sleep ? d.sleep[f] : null;
         const past = within(30).filter((x) => x.sleep && x.sleep[f] != null).map((x) => x.sleep[f]);
         if (now == null) return;
@@ -908,7 +913,7 @@
     ds = ds.filter((d) => d.hrMin || d.sleep); // days before the band was worn don't count
     const full = ds.filter((d) => d.hrMin >= 600 && d.zones), wk = (f) => (full.length >= 10 ? 7 * mean(full.map(f)) : null);
     const v = { hours: avg((d) => (d.sleep && d.sleep.asleep != null ? d.sleep.asleep / 60 : null)), consistency: avg((d) => d.consistency), rhr: avg((d) => d.sleep && d.sleep.rhr), steps: avg((d) => (d.hrMin >= 600 ? d.steps : null)),
-      easy: wk((d) => d.zones[0] + d.zones[1] + d.zones[2]), hard: wk((d) => d.zones[3] + d.zones[4]), strength: ds.length ? strengthOf(ds) * 7 / ds.length : null };
+      easy: wk((d) => { const z = d.reserve || d.zones; return z[0] + z[1] + z[2]; }), hard: wk((d) => { const z = d.reserve || d.zones; return z[3] + z[4]; }), strength: ds.length ? strengthOf(ds) * 7 / ds.length : null };
     const rows = [], add = (id, value, ln) => { if (value != null) rows.push({ id, value, years: 0.7 * ln / YEAR }); };
     add('hours', v.hours, v.hours == null ? 0 : v.hours < 7 ? (7 - v.hours) * Math.log(1.06) : Math.max(0, v.hours - 8) * Math.log(1.13));
     add('consistency', v.consistency, along(v.consistency, [[65, 0.288], [75.6, 0.065], [81, 0], [85.2, -0.041], [89.8, -0.069]]));
