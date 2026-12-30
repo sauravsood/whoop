@@ -2810,7 +2810,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 19; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 20; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -3546,7 +3546,7 @@
       if (d.hist && top && o.rest != null) {
         o.kcal = dayCalories(d.hist, o.rest, top, p);
         o.partial = d.hrMin < 600; // under 10 hours of heart rate
-        o.workouts = (d.workouts || []).map((a) => (a.secs ? Object.assign({}, a, strainOf(a.hist, o.rest, top), { kcal: caloriesOf(a.hist, o.rest, top, p) }) : a));
+        o.workouts = (d.workouts || []).map((a) => (a.secs && !a.recovery ? Object.assign({}, a, strainOf(a.hist, o.rest, top), { kcal: caloriesOf(a.hist, o.rest, top, p) }) : a));
         const whole = strainOf(d.hist, o.rest, top, o.workouts.map((a) => a.begun || 0));
         o.load = whole.load; o.strain = whole.strain; o.zones = whole.zones;
       }
