@@ -124,6 +124,8 @@
     const spec = KINDS[kind], head = rows[0].map(norm), tzCol = head.indexOf(norm('Cycle timezone'));
     const idx = spec.cols.map((c) => head.indexOf(norm(c[1])));
     const missing = spec.cols.filter((c, i) => idx[i] < 0 && !c[3]).map((c) => c[1]);
+    // Columns WHOOP may add later: named so they get a place, never dropped without saying.
+    const known = new Set(spec.cols.map((c) => norm(c[1])).concat([norm('Cycle timezone')], kind === 'journal' ? [] : SLEEP.concat(KINDS.cycle.cols).map((c) => norm(c[1])))), extra = rows[0].filter((h, i) => String(h).trim() && !known.has(head[i]));
     const out = [], bad = { rows: 0, why: {} };
     const fail = (why) => { bad.rows++; bad.why[why] = (bad.why[why] || 0) + 1; };
     for (const row of rows.slice(1)) {
@@ -141,7 +143,7 @@
       r.key = kind === 'journal' ? r.start.t + '|' + r.q : String(first.t);
       out.push(flat(r));
     }
-    return { rows: out, missing, bad };
+    return { rows: out, missing, extra, bad };
   }
   // Times become ms numbers (UTC); the local text is not needed once day is known.
   function flat(r) {
@@ -162,6 +164,7 @@
       if (!kind) { notes.push(base(name) + ' is not a WHOOP table this app knows; skipped.'); return; }
       const t = readTable(kind, rows); t.kind = kind; t.name = base(name); tables.push(t); seen.push(kind);
       if (t.missing.length) notes.push(t.name + ': columns not found: ' + t.missing.join(', ') + '.');
+      if (t.extra.length) notes.push(t.name + ': new columns this app doesn\'t read yet: ' + t.extra.map((h) => String(h).slice(0, 60)).join(', ') + '.');
       if (t.bad.rows) notes.push(t.name + ': ' + t.bad.rows + ' row(s) skipped (' + Object.entries(t.bad.why).map((e) => e[0] + ' ' + e[1]).join(', ') + ').');
     };
     for (const f of files) {
