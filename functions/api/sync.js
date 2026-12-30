@@ -24,12 +24,13 @@ export async function onRequestPost({ request, env }) {
     const sent = await hashOf(bytes);
     // Another browser may compress the same packets differently. Never overwrite: keep both.
     for (const id of [r.id, r.id + '.' + sent.slice(0, 16)]) {
-      await env.DB.prepare(`INSERT OR IGNORE INTO band_records (id, serial, t_first, t_last, n, rec_len, enc, data, received_ms)
+      // Both statements go in one trip to the database: the band waits for each answer.
+      const answers = await env.DB.batch([env.DB.prepare(`INSERT OR IGNORE INTO band_records (id, serial, t_first, t_last, n, rec_len, enc, data, received_ms)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`)
-        .bind(id, str(r.serial, 40), r.t0, r.t1, r.n, r.len, r.enc, bytes, Date.now()).run();
+        .bind(id, str(r.serial, 40), r.t0, r.t1, r.n, r.len, r.enc, bytes, Date.now()),
       // Read it back: the band may erase its copy on the strength of this answer.
-      const { results } = await env.DB.prepare('SELECT n, data FROM band_records WHERE id = ?1').bind(id).all();
-      const row = results[0];
+      env.DB.prepare('SELECT n, data FROM band_records WHERE id = ?1').bind(id)]);
+      const row = answers[1].results[0];
       if (!row) continue;
       const kept = new Uint8Array(row.data), sha256 = await hashOf(kept);
       if (row.n === r.n && sha256 === sent) return json({ ok: true, stored: { n: row.n, bytes: kept.length, sha256 } });

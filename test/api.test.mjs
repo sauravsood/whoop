@@ -18,10 +18,10 @@ function fakeD1() {
     bind: (...a) => stmt(sql, a),
     run: async () => { db.prepare(sql).run(...args); return { success: true }; },
     all: async () => ({ results: db.prepare(sql).all(...args), meta: { size_after: 4096 } }),
-    _exec: () => db.prepare(sql).run(...args),
+    _exec: () => (/^\s*SELECT/i.test(sql) ? { results: db.prepare(sql).all(...args) } : (db.prepare(sql).run(...args), { results: [] })),
   });
   return { prepare: (sql) => stmt(sql), batch: async (list) => {
-    db.exec('BEGIN'); try { list.forEach((s) => s._exec()); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+    db.exec('BEGIN'); try { const out = list.map((s) => s._exec()); db.exec('COMMIT'); return out; } catch (e) { db.exec('ROLLBACK'); throw e; }
   }, raw: db };
 }
 const KEY = 'k_test_123';

@@ -148,7 +148,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '8';
+  const LOGKEY = 'strap.log.v1', VERSION = '9';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -484,9 +484,11 @@
   // confirmed on this phone AND in the cloud database.
   const HISTORY_MODE = window.strapHistoryMode || 'sync';
   let probed = false;
+  let spent = { n: 0, phone: 0, cloud: 0 }; // where the time goes, for the log
   async function keep(packets) {
-    const b = await DB.saveRecords(packets);
+    const t0 = Date.now(), b = await DB.saveRecords(packets), t1 = Date.now();
     await uploadBlock(b);
+    spent.n++; spent.phone += t1 - t0; spent.cloud += Date.now() - t1;
     return b.n;
   }
   let caughtUpAt = 0;
@@ -513,7 +515,7 @@
       $('hist').textContent = 'asking the band…';
       if (!probe) msg('good', 'Syncing the band\'s stored history. The first time can take 10 to 20 minutes. Keep this page on screen until it says it is caught up. If it stops, open it again and it carries on.');
       log('History ' + (probe ? 'read-only check' : 'sync') + ' started.');
-      const t0 = Date.now(); let shown = 0;
+      const t0 = Date.now(); let shown = 0; spent = { n: 0, phone: 0, cloud: 0 };
       h = await b.syncHistory({
         probe, save: keep,
         onRange: (r) => { log('Band backlog: ' + JSON.stringify(r)); uploadLog(); },
@@ -531,6 +533,7 @@
       lastHist = Date.now(); withheld = h.result === 'withheld' || h.result === 'refused' || h.result === 'unsaved';
       DB.flush();
       const secs = Math.round((Date.now() - t0) / 1000);
+      if (spent.n > 5) { const per = (x) => Math.round(x / spent.n); log('Time per batch: band ' + per(Date.now() - t0 - spent.phone - spent.cloud) + ' ms, phone ' + per(spent.phone) + ' ms, database ' + per(spent.cloud) + ' ms.'); }
       log('History result: ' + JSON.stringify(h) + ' in ' + secs + ' s');
       cloudPost({ historyCheck: { t: Date.now(), serial: bandInfo.serial, firmware: bandInfo.firmware, records: h.records, used: h.range ? h.range.used : null, status: h.result } }).catch(() => {});
       await showHistory();
