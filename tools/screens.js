@@ -8,6 +8,7 @@ const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ?
 let pw; try { pw = require('playwright'); } catch (e) { pw = require('/opt/node-tools/node_modules/playwright'); }
 const d = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), all = {};
 for (const k of ['hr', 'rr', 'motion', 'accel', 'temp', 'steps', 'sleep', 'activity', 'quality', 'spo2']) all[k] = (d[k] || []).sort((a, b) => a[0] - b[0]);
+if (arg('now')) for (const k in all) all[k] = all[k].filter((x) => x[0] <= Date.parse(arg('now'))); // nothing from later than the moment shown
 const last = all.hr[all.hr.length - 1][0], now = arg('now') ? Date.parse(arg('now')) : last + 60000, shots = arg('shots'), age = Number(arg('age', 0));
 const SCREENS = ['today', 'outlook', 'sleep', 'sleepMore', 'recovery', 'recoveryMore', 'strain', 'strainMore', 'health', 'monitor', 'stress', 'healthspan', 'planner', 'trends', 'journal', 'insights', 'heart', 'streaks', 'highlights', 'month', 'report', 'habits', 'editPlan', 'activity'];
 (async () => {

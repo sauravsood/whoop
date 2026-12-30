@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 20; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 21; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -33,7 +33,8 @@
     if (p && p.hrMax) return p.hrMax;
     if (!p || !p.age) return null;
     const formula = Math.round(192 - 0.007 * p.age * p.age); // Gellish 2007, non-linear: the one WHOOP names
-    return peak && peak > formula && peak <= 220 ? Math.round(peak) : formula;
+    const seen = Math.max(peak || 0, p.hrSeen || 0); // hrSeen: the maximum WHOOP had on record, from an import
+    return seen > formula && seen <= 220 ? Math.round(seen) : formula;
   }
 
   // ---------- heart rate in one-minute bins ----------
@@ -534,16 +535,20 @@
   // builds it up over the night and the first hours, because members wake up with
   // a few points, but is never less far along than its activities.
   // Fitted to exports that members shared openly: see docs/scores.md.
-  const START = 4, CALM = 0.75, HARD = 1000, SCALE = 9000, FADE = 1.5, DAWN = 15;
-  const scaleOf = (load, begun) => START * (begun == null ? 1 : begun) + (21 - START) * load / (load + SCALE);
+  const START = 4, CALM = 0.86, HARD = 1000, POWER = 3.5, SCALE = 12270, STEEP = 1.284, FADE = 1.5, DAWN = 15;
+  // Lifting works muscles harder than the heart rate shows. WHOOP adds a muscle load; without
+  // sets and weights this is its usual amount per minute, found the same way as the rest.
+  const LIFT = 90, liftOf = (a) => (a && !a.recovery && /^(strength|weight|power ?lift|functional|crossfit|hiit)/i.test(a.type || '') ? (LIFT * (a.end - a.start)) / MIN : 0);
+  const scaleOf = (load, begun) => START * (begun == null ? 1 : begun) + (21 - START) / (1 + Math.pow(SCALE / Math.max(load, 1e-9), STEEP));
   // acts: for a whole day, how far along its activities are; left out for an activity
-  function strainOf(hist, rest, top, acts) {
-    let load = 0, up = 0;
+  // lift: muscle load to add
+  function strainOf(hist, rest, top, acts, lift) {
+    let load = lift || 0, up = 0;
     const zones = [0, 0, 0, 0, 0];
     for (const bpm in hist) {
       const x = clamp((bpm - rest) / (top - rest), 0, 1), min = hist[bpm] / 60;
       if (x >= 0.4) zones[x < 0.6 ? 0 : Math.min(4, Math.floor(x * 10 + 1e-9) - 5)] += min;
-      load += min * (CALM + HARD * x * x * x * x);
+      load += min * (CALM + HARD * Math.pow(x, POWER));
       up += x * min;
     }
     const begun = acts ? Math.max(1 - Math.exp(-up / DAWN), ...acts) : 1 - Math.exp(-Math.pow(up / FADE, 3));
@@ -740,8 +745,8 @@
       if (d.hist && top && o.rest != null) {
         o.kcal = dayCalories(d.hist, o.rest, top, p);
         o.partial = d.hrMin < 600; // under 10 hours of heart rate
-        o.workouts = (d.workouts || []).map((a) => (a.secs && !a.recovery ? Object.assign({}, a, strainOf(a.hist, o.rest, top), { kcal: caloriesOf(a.hist, o.rest, top, p) }) : a));
-        const whole = strainOf(d.hist, o.rest, top, o.workouts.map((a) => a.begun || 0));
+        o.workouts = (d.workouts || []).map((a) => (a.secs && !a.recovery ? Object.assign({}, a, strainOf(a.hist, o.rest, top, null, liftOf(a)), { kcal: caloriesOf(a.hist, o.rest, top, p) }) : a));
+        const whole = strainOf(d.hist, o.rest, top, o.workouts.map((a) => a.begun || 0), o.workouts.reduce((t, a) => t + liftOf(a), 0));
         o.load = whole.load; o.strain = whole.strain; o.zones = whole.zones;
       }
       // VO2 max: once a week, on Sunday, with 14 nights in 21 days, as WHOOP does
@@ -938,7 +943,7 @@
     return impact(days, j, 'q');
   }
 
-  const api = { VERSION, impactBy, dayKey, dayStart, addDays, dayWindow, analyzeDay, finalize, impact, hrMaxOf, vo2Of, dayCalories, strainOf, scaleOf, caloriesOf,
+  const api = { VERSION, impactBy, dayKey, dayStart, addDays, dayWindow, analyzeDay, finalize, impact, hrMaxOf, vo2Of, dayCalories, strainOf, scaleOf, liftOf, caloriesOf,
     recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, usual, stageProbs, stagesOf, bodyAge, healthYears, strengthOf, baseline, stressOf, targetOf, week, streak, runs, vo2Level, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StrapScores = api;
