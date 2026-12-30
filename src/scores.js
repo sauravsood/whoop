@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 10; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 11; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -467,7 +467,8 @@
       });
     }
     const st = (data.steps || []).filter((x) => x[0] >= ds && x[0] < de);
-    if (st.length > 1) { let n = 0; for (let i = 1; i < st.length; i++) { const x = (st[i][1] - st[i - 1][1] + 65536) % 65536; if (x < 1000) n += x; } out.steps = n; }
+    // a rise faster than anyone walks is the counter starting over or misread, not steps
+    if (st.length > 1) { let n = 0; for (let i = 1; i < st.length; i++) { const x = (st[i][1] - st[i - 1][1] + 65536) % 65536; if (x < 30000 && x <= 15 + (5 * (st[i][0] - st[i - 1][0])) / 1000) n += x; } out.steps = n; }
     return out;
   }
   function histOf(rows) { // seconds at each heart rate; one sample stands for 3 s at most
@@ -716,12 +717,13 @@
       // sleep need: your usual, plus some for a hard day before, plus debt
       const y = prev.find((x) => x.day === ago(d, 1));
       const short = within(7).filter((x) => x.sleep && x.sleep.asleep != null).map((x) => base0 - x.sleep.asleep);
-      const debt = short.length ? clamp(mean(short), 0, 60) : 0;
+      // averaged over at least three nights, so one short night isn't read as a week of them
+      const debtOf = (l) => clamp(l.reduce((a, b) => a + b, 0) / Math.max(3, l.length), 0, 60), debt = debtOf(short);
       const extraOf = (x) => (x && x.strain != null ? clamp((x.strain - 10) * 4, 0, 40) : 0);
       const napOf = (x) => (x && x.naps ? Math.min(90, x.naps.filter((n) => n.start >= dayStart(x.day)).reduce((a, n) => a + (n.end - n.start) / MIN, 0)) : 0);
       const extra = extraOf(y), nap = napOf(y);
       o.need = { total: base0 + debt + extra - nap, base: base0, debt, extra, nap };
-      const short2 = short.concat(d.sleep && d.sleep.asleep != null ? [base0 - d.sleep.asleep] : []).slice(-7), debt2 = short2.length ? clamp(mean(short2), 0, 60) : 0;
+      const short2 = short.concat(d.sleep && d.sleep.asleep != null ? [base0 - d.sleep.asleep] : []).slice(-7), debt2 = debtOf(short2);
       o.tonight = { total: base0 + debt2 + extraOf(o) - napOf(o), base: base0, debt: debt2, extra: extraOf(o), nap: napOf(o) };
       // time in bed starts when you lie down to sleep, so falling asleep counts
       if (d.sleep) o.inBed = (d.sleep.wake - d.sleep.bed) / MIN + (d.sleep.lay || 0);
