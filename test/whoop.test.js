@@ -4,7 +4,7 @@ const W = require('../src/whoop.js');
 let n = 0;
 const t = async (name, fn) => { try { await fn(); n++; console.log('ok  ' + name); } catch (e) { process.exitCode = 1; console.log('FAIL ' + name + '\n  ' + e.stack); } };
 
-const { zip, EXPORT, CYC } = require('./whoop-fixture.js');
+const { zip, EXPORT, CYC, SNAPSHOT } = require('./whoop-fixture.js');
 
 (async () => {
   await t('time zones as WHOOP writes them', () => {
@@ -49,7 +49,7 @@ const { zip, EXPORT, CYC } = require('./whoop-fixture.js');
     const c = W.merge(store, newer.records); assert.deepStrictEqual([c.added, c.changed], [0, 1]); assert.deepStrictEqual(c.days, ['2026-11-03']);
     const idx = W.index(store)['2026-11-03'];
     assert.strictEqual(idx.cycle.rec, 73); assert.strictEqual(idx.sleeps.length, 2); assert.strictEqual(idx.workouts.length, 1); assert.strictEqual(idx.journal.length, 2);
-    assert.deepStrictEqual(W.summary(store), { counts: { cycle: 3, sleep: 2, workout: 1, journal: 2 }, from: '2026-11-03', to: '2026-11-10' });
+    assert.deepStrictEqual(W.summary(store), { counts: { cycle: 3, sleep: 2, workout: 1, journal: 2, snapshot: 0 }, from: '2026-11-03', to: '2026-11-10' });
   });
   await t('bad rows are counted without quoting their values; other files are skipped', async () => {
     const r = await W.readExport([{ name: 'physiological_cycles.csv', bytes: Buffer.from(CYC + 'not a date,,UTC+05:30,1\n2026-11-12 23:00:00,,Mars time,2\n') }, { name: 'notes.csv', bytes: Buffer.from('a,b\n1,2\n') }]);
@@ -62,6 +62,12 @@ const { zip, EXPORT, CYC } = require('./whoop-fixture.js');
   });
   await t('nothing usable is an error, not an empty import', async () => {
     await assert.rejects(W.readExport([{ name: 'a.csv', bytes: Buffer.from('a,b\n') }]), /No WHOOP tables/);
+  });
+  await t('a snapshot of WHOOP totals is kept as one row, apart from days', async () => {
+    const r = await W.readExport([{ name: 'whoop-snapshot.json', bytes: Buffer.from(JSON.stringify(SNAPSHOT)) }, { name: 'e.zip', bytes: zip(EXPORT) }]);
+    const store = {}; W.merge(store, r.records); assert.strictEqual(store['snapshot:2026-11-20'].allTime.maxHr, 188);
+    assert.strictEqual(W.summary(store).counts.snapshot, 1); assert.strictEqual(W.summary(store).from, '2026-11-03'); assert.ok(!W.index(store)['2026-11-20']);
+    const bad = await W.readExport([{ name: 'x.json', bytes: Buffer.from('{"kind":"other"}') }, { name: 'e.zip', bytes: zip(EXPORT) }]); assert.ok(bad.notes.some((x) => /not a WHOOP snapshot/.test(x)));
   });
   console.log(n + ' passed');
 })();

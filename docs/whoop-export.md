@@ -41,6 +41,15 @@ WHOOP's developer docs on [cycles](https://developer.whoop.com/docs/developing/u
 open-source readers of the export (for example `vchatela-org/tributary`, `Stebandido77/whoop-lab`,
 `tanarchytan/whoop-dataset`, `scandolo/openwhoop`). Facts only; no code was copied.
 
+## Snapshots of WHOOP's totals
+
+Totals and records that the export doesn't hold (all-time peaks and streaks, the activity summary,
+the year in review, Healthspan) can be kept as one `snapshot` row: a JSON object
+`{ kind: 'snapshot', key: 'YYYY-MM-DD', allTime, year, health }` as WHOOP's app showed them on that
+date. It is shown as given on More > WHOOP history and never mixed with daily values.
+`window.StrapWhoop.snapshot()` returns the newest. Field names: see the invented one in
+`test/whoop-fixture.js`. Real ones are never committed.
+
 ## How it is kept
 
 - Phone: IndexedDB database `strap-whoop`, one value keyed `kind:key`. A row's key is its start time
