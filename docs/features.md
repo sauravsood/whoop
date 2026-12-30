@@ -10,7 +10,7 @@ Screens were compared with the App Store screenshots of 29 December 2026 and WHO
 | Area | Feature | Status | Why |
 |---|---|---|---|
 | Home | Three rings: Sleep, Recovery, Strain with target arc | Matched | |
-| Home | Day switcher, streak, battery, insight cards | Close | Insight sentences come from fixed rules; the day turns at 4 am, while WHOOP goes from sleep to sleep |
+| Home | Day switcher, streak, battery, insight cards | Close | Insight sentences come from fixed rules; a new day starts once a sleep has been read, as in WHOOP, or at noon without one |
 | Home | Health and Stress Monitor cards, My Day, activities, Tonight's Sleep | Matched | |
 | Home | My Plan | Close | Four fixed weekly goals |
 | Home | My Dashboard you can edit | Matched | |
@@ -28,8 +28,8 @@ Screens were compared with the App Store screenshots of 29 December 2026 and WHO
 | Strain | Start, log, detect and name activities | Close | Fewer sports; detection from heart rate |
 | Health | Health Monitor ranges: breathing, resting rate, HRV, skin temperature | Estimated | |
 | Health | Blood oxygen | Not possible yet | The band sends a raw value whose meaning isn't public |
-| Health | Healthspan: body age, pace of aging | Estimated | Weekly update and layout as in WHOOP; own method from published studies; no VO2 max (ours comes from resting rate, which is already counted) or lean body mass |
-| Health | VO2 max | Estimated | Simple heart rate formula |
+| Health | Healthspan: body age, pace of aging | Estimated | Weekly update and layout as in WHOOP; own method from published studies; six months of habits, pace over 30 days, as in WHOOP; no VO2 max (ours comes from resting rate and activity, which are already counted) or lean body mass |
+| Health | VO2 max | Estimated | Jurca 2005 from sleeping heart rate, activity, sex, age, height and weight; weekly after 14 nights in 21 days, as in WHOOP |
 | Health | ECG, blood pressure | Not possible | Other hardware and medical clearance |
 | Health | Cycle and pregnancy insights, blood tests | Not possible from the band alone | Need cycle entries or a lab |
 | Stress | 0 to 3 through the day, levels, week comparison; total day, sleep and non-activity trends | Estimated | Private formula |

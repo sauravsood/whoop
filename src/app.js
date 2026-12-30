@@ -17,8 +17,14 @@
   // The day changes at 4 am, not at midnight, so a late evening keeps its scores
   // on screen. WHOOP goes from sleep to sleep. Heart rate after midnight counts
   // towards the next day's strain.
-  const liveDay = () => S.dayKey(Date.now() - 240 * 60000);
-  let tab = 'today', view = liveDay(), today = view, days = [], loading = true, span = 'W';
+  // As in WHOOP, a new day starts once a sleep has been read, or at noon without one.
+  const liveDay = () => {
+    const t = Date.now(), key = S.dayKey(t);
+    if (sample) return S.dayKey(t - 240 * 60000);
+    return new Date(t).getHours() >= 12 || days.some((d) => d.day === key && d.sleep) ? key : S.addDays(key, -1);
+  };
+  let days = [];
+  let tab = 'today', view = liveDay(), today = view, loading = true, span = 'W';
   // The band-sync code owns storage; without it there is simply no data.
   const store = () => window.StrapData || { range: async () => ({ hr: [], rr: [] }), extent: async () => null };
   const fixOf = (key) => { const j = (sample ? sample.journal : journal)[key]; return j && j.answers && j.answers._sleep; };
@@ -31,11 +37,11 @@
       const tag = [S.VERSION, profile.age, profile.hrMax].join('|');
       let c = sample ? sample.cache : read(CACHE, {});
       if (c.tag !== tag) c = { tag, days: {} };
-      today = liveDay();
+      const last = S.dayKey(Date.now()); // always worked out, so its sleep can start the new day
       const redo = new Set(keys || []), keep = {}, none = { hr: [], rr: [] };
       const has = sample ? null : await store().extent();
       for (let i = HISTORY; i >= 0; i--) {
-        const key = S.addDays(today, -i);
+        const key = S.addDays(last, -i);
         const settled = c.days[key] && !redo.has(key) && i > 0 && c.days[key].at > S.dayWindow(key).to;
         if (settled) { keep[key] = c.days[key]; continue; }
         const w = S.dayWindow(key);
@@ -50,12 +56,13 @@
       c.days = keep;
       if (sample) sample.cache = c; else write(CACHE, c);
       days = S.finalize(Object.keys(keep).sort().map((k) => keep[k]), profileNow());
+      const was = today; today = liveDay(); if (view === was || view > today) view = today;
       loading = false; render();
     })().finally(() => { running = null; if (again) { const k = again; again = null; refresh(k); } });
     return running;
   }
   const at = (key, hhmm) => { const p = hhmm.split(':').map(Number), d = new Date(S.dayStart(key)); d.setHours(p[0], p[1]); return d.getTime(); };
-  const profileNow = () => (sample ? { age: 40, sex: 'm', weight: 75, wakeGoal: '06:45' } : profile);
+  const profileNow = () => (sample ? { age: 40, sex: 'm', weight: 75, height: 178, wakeGoal: '06:45' } : profile);
   const dayOf = (key) => days.find((d) => d.day === key) || { day: key, hrMin: 0, vitals: {}, need: { total: 456, base: 456, debt: 0, extra: 0, nap: 0 } };
   function redoFrom(key) { const k = [key]; if (key < today) k.push(S.addDays(key, 1)); return refresh(k); }
 
@@ -233,7 +240,7 @@
     asleep: { name: 'Hours of sleep', icon: 'moon', get: sl('asleep'), fmt: hm, type: 'bar', lo: 0, hi: 600, grid: [0, 180, 360, 540], color: COL.sleep, better: 1, min: 15, about: 'Time asleep, without the time spent awake in bed.' },
     hoursPct: { name: 'Hours vs. needed', icon: 'moon', get: (d) => d.hoursPct, fmt: (v) => n0(v) + '%', short: n0, type: 'bar', lo: 0, hi: 100, color: COL.sleep, better: 1, min: 4, about: 'Time asleep as a share of what you needed that night.' },
     consistency: { name: 'Sleep consistency', icon: 'nights', get: (d) => d.consistency, fmt: (v) => n0(v) + '%', short: n0, type: 'bar', lo: 0, hi: 100, color: COL.sleep, better: 1, min: 4, about: 'How alike your sleep and wake times were over four days.' },
-    efficiency: { name: 'Sleep efficiency', icon: 'bars', get: (d) => d.efficiency, fmt: (v) => n0(v) + '%', short: n0, type: 'bar', lo: 0, hi: 100, color: COL.sleep, better: 1, min: 2, about: 'Time asleep out of the time in bed after you fell asleep.' },
+    efficiency: { name: 'Sleep efficiency', icon: 'bars', get: (d) => d.efficiency, fmt: (v) => n0(v) + '%', short: n0, type: 'bar', lo: 0, hi: 100, color: COL.sleep, better: 1, min: 2, about: 'Time asleep out of the whole time in bed, falling asleep included.' },
     sleepStress: { name: 'High sleep stress', icon: 'sleepHeart', get: (d) => (d.sleepStress ? d.sleepStress.pct : null), fmt: (v) => n0(v) + '%', short: n0, type: 'bar', lo: 0, hi: 20, color: COL.warn, better: -1, min: 1, about: 'Share of the night spent at a stress level of 2 or more.' },
     restore: { name: 'Restorative sleep', icon: 'moon', get: (d) => (d.sleep && d.sleep.min ? d.sleep.min.d + d.sleep.min.r : null), fmt: hm, type: 'bar', lo: 0, hi: 300, grid: [0, 120, 240], color: STAGE.d[1], better: 1, min: 12, about: 'Deep and REM sleep together. Stages are an estimate from heart rate.' },
     debt: { name: 'Sleep debt', icon: 'clock', get: (d) => (d.sleep && d.tonight ? d.tonight.debt : null), fmt: hm, type: 'bar', lo: 0, hi: 90, grid: [0, 30, 60, 90], color: COL.warn, better: -1, min: 6, about: 'Recent shortfall added to tonight\'s need.' },
@@ -241,11 +248,11 @@
     zhigh: { name: 'Heart rate zones 4-5', icon: 'zhigh', get: (d) => zsum(d, 3, 5), fmt: hm, type: 'bar', color: COL.strain, lo: 0, hi: 60, grid: [0, 30, 60], better: 1, min: 3, about: 'Time above 80% of your heart rate reserve.' },
     strength: { name: 'Strength activity time', icon: 'weight', get: (d) => (d.hrMin ? S.strengthOf([d]) : null), fmt: hm, type: 'bar', color: COL.strain, lo: 0, hi: 90, grid: [0, 45, 90], better: 1, min: 5, about: 'Time in activities you log as Strength.' },
     steps: { name: 'Steps', icon: 'shoe', get: (d) => (d.steps == null ? null : d.steps), fmt: big3, type: 'bar', color: COL.strain, lo: 0, hi: 15000, better: 1, min: 500, about: 'Counted by the band and read from its stored history.' },
-    kcal: { name: 'Active calories', icon: 'flame', get: (d) => (d.kcal == null ? null : d.kcal), fmt: big3, type: 'bar', color: COL.strain, lo: 0, hi: 1000, better: 0, min: 50, about: 'From heart rate, age, weight and sex. A rough estimate.' },
+    kcal: { name: 'Calories', icon: 'flame', get: (d) => (d.kcal == null ? null : d.kcal), fmt: big3, type: 'bar', color: COL.strain, lo: 0, hi: 3000, better: 0, min: 50, about: 'Your resting burn plus what your heart rate adds, for the hours recorded. A rough estimate.' },
     stress: { name: 'Total day stress', icon: 'wave', get: (d) => (d.stress ? d.stress.day : null), fmt: n1, type: 'line', lo: 0, hi: 3, grid: [0, 1, 2, 3], color: COL.sleep, better: -1, min: 0.1, about: 'Average stress level over the whole day, asleep and awake.' },
     stressCalm: { name: 'Non-activity stress', icon: 'wave', get: (d) => (d.stress ? d.stress.avg : null), fmt: n1, type: 'line', lo: 0, hi: 3, grid: [0, 1, 2, 3], color: COL.sleep, better: -1, min: 0.1, about: 'Average stress level while awake, without walking and activities.' },
     stressSleep: { name: 'Sleep stress', icon: 'sleepHeart', get: (d) => (d.sleepStress ? d.sleepStress.avg : null), fmt: n1, type: 'line', lo: 0, hi: 3, grid: [0, 1, 2, 3], color: COL.sleep, better: -1, min: 0.1, about: 'Average stress level while asleep, on the same scale as the day.' },
-    vo2: { name: 'VO₂ max', icon: 'lungs', get: (d) => d.vo2, fmt: n0, type: 'line', color: COL.teal, better: 1, min: 1, about: 'A rough estimate from your maximum and resting heart rate. It often reads high.' },
+    vo2: { name: 'VO₂ max', icon: 'lungs', get: (d) => d.vo2, fmt: n0, type: 'line', color: COL.teal, better: 1, min: 1, about: 'Estimated every Sunday from your sleeping heart rate, activity, age, sex, height and weight. Needs 14 nights in 21 days, and your height and weight in Your details.' },
   };
   // Totals from a partly recorded day say nothing about a usual day.
   const TOTALS = ['steps', 'kcal', 'strain', 'strength'];
@@ -348,7 +355,7 @@
       let h = '<section class="card two"><div><div class="lab">Hours of sleep</div><div class="num">' + hm(s && s.asleep) + '</div></div><div style="text-align:right"><div class="lab">Needed last night</div><div class="num">' + hm(d.need.total) + '</div></div></section>';
       if (s) {
         h += card('Sleep stages', hypnogram(s) + (s.min ? ['w', 'l', 'd', 'r'].map((c) => barRow(STAGE[c][0], STAGE[c][1], s.min[c], (100 * s.min[c]) / (s.stages.length / 2), Math.round((100 * s.min[c]) / (s.stages.length / 2)) + '%')).join('') + '<p class="note">Estimated from heart rate alone. Against sleep-lab recordings the method gets 68% of moments right.</p>' : ''));
-        h += '<section class="card rows" style="margin-top:0"><h2 style="padding-top:12px">The night</h2>' + row({ icon: 'moon', name: 'Time in bed', sub: clock(s.bed) + ' to ' + clock(s.wake), value: hm((s.wake - s.bed) / MIN) }) + mrow('restore', d) + row({ icon: 'clock', name: 'Time to fall asleep', value: s.latency == null ? '--' : words(s.latency) }) + row({ icon: 'sun', name: 'Wake events', value: s.wakes == null ? '--' : s.wakes }) + mrow('resp', d) + mrow('debt', d, { name: 'Debt left for tonight' }) + '</section>';
+        h += '<section class="card rows" style="margin-top:0"><h2 style="padding-top:12px">The night</h2>' + row({ icon: 'moon', name: 'Time in bed', sub: clock(s.bed - (s.lay || 0) * MIN) + ' to ' + clock(s.wake), value: hm(d.inBed) }) + mrow('restore', d) + row({ icon: 'clock', name: 'Time to fall asleep', value: s.latency == null ? '--' : words(s.latency) }) + row({ icon: 'sun', name: 'Wake events', value: s.wakes == null ? '--' : s.wakes }) + mrow('resp', d) + mrow('debt', d, { name: 'Debt left for tonight' }) + '</section>';
         h += card('Heart rate asleep', chart({ name: 'Heart rate while asleep', type: 'line', color: COL.sleep, pts: s.curve.map((v, i) => ({ v, label: clock(s.bed + i * 5 * MIN), tip: v + ' bpm' })), ticks: [[0, clock(s.bed)], [s.curve.length - 1, clock(s.wake)]] }));
         if (d.sleepStress) h += card('Stress asleep', stressChart(d.sleepStress.curve, (i) => s.bed + i * 5 * MIN, [[0, clock(s.bed)], [s.curve.length - 1, clock(s.wake)]]));
       }
@@ -371,7 +378,7 @@
     },
     strainMore() {
       const d = dayOf(view), a = (d.workouts || []).filter((x) => x.strain != null);
-      return card('Heart rate', dayCurve(d) + '<div class="two" style="margin-top:12px"><div><div class="lab">Average</div><div class="num">' + n0(d.curve && S.mean(d.curve.filter((x) => x != null))) + '</div></div><div><div class="lab">Max</div><div class="num">' + n0(d.max) + '</div></div><div><div class="lab">Active calories</div><div class="num">' + big3(d.kcal) + '</div></div></div>') +
+      return card('Heart rate', dayCurve(d) + '<div class="two" style="margin-top:12px"><div><div class="lab">Average</div><div class="num">' + n0(d.curve && S.mean(d.curve.filter((x) => x != null))) + '</div></div><div><div class="lab">Max</div><div class="num">' + n0(d.max) + '</div></div><div><div class="lab">Calories</div><div class="num">' + big3(d.kcal) + '</div></div></div>') +
         (d.zones ? zoneCard(d.zones) : '') + card('What added strain', a.length ? a.map((x) => '<button class="act" data-act="' + x.start + '"><span class="bl" style="background:' + COL.strain + '">' + ic(x.type === 'Strength' ? 'weight' : 'run') + n1(x.strain) + '</span><span class="nm">' + esc(x.type || 'Activity found') + '</span><span class="tm" style="border-color:' + COL.strain + '">' + clock(x.start) + '<br>' + clock(x.end) + '</span></button>').join('') + '<p class="note">Strains don\'t add up: each point is harder to earn than the last.</p>' : '<p class="sub">' + (d.strain == null ? whyStrain(d) + '.' : 'No activities, so this came from the rest of your day.') + '</p>') +
         card('Day strain, last 30 days', trend('strain', 30, view)) + card('Strain & recovery', strainRecovery());
     },
@@ -458,12 +465,12 @@
     },
     more() {
       const l = (icon, name, sub, tab2) => row({ icon, name, sub, tab: tab2, extra: '<span class="dimt" style="width:13px">' + ic('next') + '</span>' });
-      return '<section class="card rows" style="margin-top:0;padding-bottom:4px">' + l('person', 'Your details', 'Age, weight, max heart rate, sleep need', 'you') + l('band', 'Band and backup', 'Connect, sync, export, cloud', 'band') + l('book', 'Journal', 'Habits', 'journal') + l('target', 'Journal insights', 'What helps and hurts recovery', 'insights') + l('moon', 'Sleep planner', '', 'planner') + l('heart', 'Healthspan', 'Body age and pace of aging', 'healthspan') + l('wave', 'Breathing session', '', 'breathe') + '</section>' + (sample ? '' : '<button class="ghost" id="goSample">See the app with sample data</button>') + '<p class="note">Not affiliated with WHOOP. Scores are estimates and not medical advice.</p>';
+      return '<section class="card rows" style="margin-top:0;padding-bottom:4px">' + l('person', 'Your details', 'Age, height, weight, max heart rate', 'you') + l('band', 'Band and backup', 'Connect, sync, export, cloud', 'band') + l('book', 'Journal', 'Habits', 'journal') + l('target', 'Journal insights', 'What helps and hurts recovery', 'insights') + l('moon', 'Sleep planner', '', 'planner') + l('heart', 'Healthspan', 'Body age and pace of aging', 'healthspan') + l('wave', 'Breathing session', '', 'breathe') + '</section>' + (sample ? '' : '<button class="ghost" id="goSample">See the app with sample data</button>') + '<p class="note">Not affiliated with WHOOP. Scores are estimates and not medical advice.</p>';
     },
     you() {
       const p = profile, f = (id, l, v, x) => '<label>' + l + '<input id="' + id + '" type="number" inputmode="decimal" ' + x + ' value="' + (v || '') + '"></label>';
       return card('Your details', '<div class="fields">' + f('pAge', 'Age', p.age, 'min="13" max="100"') + '<label>Sex (for the formulas)<select id="pSex"><option value="x">Prefer not to say</option><option value="m"' + (p.sex === 'm' ? ' selected' : '') + '>Male</option><option value="f"' + (p.sex === 'f' ? ' selected' : '') + '>Female</option></select></label>' +
-        f('pWeight', 'Weight (kg)', p.weight, 'min="30" max="250"') + f('pMax', 'Max heart rate, if known', p.hrMax, 'min="120" max="220"') + f('pNeed', 'Usual sleep need (hours)', p.sleepNeed || 7.6, 'min="5" max="11" step="0.1"') + '</div><div class="row"><button class="primary" id="saveYou">Save</button></div><p class="note" id="youMsg">Saved only on this phone. Weight is used for calories.</p>');
+        f('pWeight', 'Weight (kg)', p.weight, 'min="30" max="250"') + f('pHeight', 'Height (cm)', p.height, 'min="120" max="230"') + f('pMax', 'Max heart rate, if known', p.hrMax, 'min="120" max="220"') + f('pNeed', 'Usual sleep need (hours)', p.sleepNeed || 7.6, 'min="5" max="11" step="0.1"') + '</div><div class="row"><button class="primary" id="saveYou">Save</button></div><p class="note" id="youMsg">Saved only on this phone. Height and weight are used for calories and VO₂ max.</p>');
     },
   };
   const TITLE = { sleep: '@', recovery: '@', strain: '@', activity: '#', metric: '#', sleepMore: 'Sleep', recoveryMore: 'Recovery', strainMore: 'Strain', outlook: 'Daily outlook', editDash: 'My dashboard', health: 'Health', monitor: 'Health monitor', healthspan: 'Healthspan', stress: 'Stress monitor', breathe: 'Breathing', planner: 'Tonight\'s sleep', plus: 'Add', log: 'Add activity', trends: 'Trends', journal: 'Journal', insights: 'Journal insights', more: 'More', you: 'Your details', band: 'Band' };
@@ -472,7 +479,7 @@
     recovery: ['Recovery', 'HRV (55%) and resting heart rate (25%) are compared with your own last 30 days, and sleep performance (20%) with a good night. Breathing rate and skin temperature only lower the score, when they are far off your normal.', 'Green is 67 and up, yellow 34 to 66, red below 34. These bands match WHOOP\'s. The weights are our own estimate.'],
     strain: ['Day strain', 'Each minute counts by how much of your heart rate reserve it uses, then the total is bent onto a 0 to 21 scale, so the top is much harder to reach.', 'Light is under 10, moderate 10 to 13, strenuous 14 to 17, all out 18 and up. The light grey arc is today\'s target from your recovery, and the white mark is its middle.'],
     stress: ['Stress monitor', 'From 0 to 3. Your heart rate and HRV are compared with your own calm waking hours of the last 14 days. 1.5 is a usual waking moment for you.', 'Walking and exercise are left out. Coffee, heat or illness can raise it too.'],
-    healthspan: ['Body age', 'Seven habits and measures from the last 30 days are turned into years, using published studies that link each one to how long people live.', 'This is our own version of the idea. WHOOP\'s formula is private, so the numbers won\'t be the same.'],
+    healthspan: ['Body age', 'Seven habits and measures from the last six months are turned into years, using published studies that link each one to how long people live.', 'This is our own version of the idea. WHOOP\'s formula is private, so the numbers won\'t be the same.'],
     insights: ['Journal insights', 'Average recovery after "yes" days minus average recovery after "no" days. It needs five of each.', 'Coloured bars are larger than the usual day-to-day noise (two standard errors).'],
   };
 
@@ -689,7 +696,7 @@
       const list = read(ITEMS, []); list.push(['own' + Date.now(), text]); write(ITEMS, list); render();
     } else if (b.id === 'saveYou') {
       const num = (id, lo, hi) => { const v = parseFloat($(id).value); return v >= lo && v <= hi ? v : undefined; };
-      profile = { wakeGoal: profile.wakeGoal, aim: profile.aim, age: num('pAge', 13, 100), sex: $('pSex').value, weight: num('pWeight', 30, 250), hrMax: num('pMax', 120, 220), sleepNeed: num('pNeed', 5, 11) };
+      profile = { wakeGoal: profile.wakeGoal, aim: profile.aim, age: num('pAge', 13, 100), sex: $('pSex').value, weight: num('pWeight', 30, 250), height: num('pHeight', 120, 230), hrMax: num('pMax', 120, 220), sleepNeed: num('pNeed', 5, 11) };
       if (!profile.age) { $('youMsg').textContent = 'Please enter an age between 13 and 100.'; return; }
       write(PROFILE, profile); show('today'); refresh();
     }
@@ -711,7 +718,7 @@
   // ---------- staying up to date ----------
   window.addEventListener('strap:data', (e) => {
     if (sample) return;
-    const d = e.detail || {}, now = liveDay(), keys = [];
+    const d = e.detail || {}, now = S.dayKey(Date.now()), keys = [];
     let k = S.dayKey(d.from || Date.now() - 86400000);
     const end = S.addDays(S.dayKey(d.to || Date.now()), 1); // an evening belongs to the next day's sleep
     if (k < S.addDays(now, -HISTORY)) k = S.addDays(now, -HISTORY);

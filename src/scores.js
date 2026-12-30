@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 8; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 9; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -32,7 +32,7 @@
   function hrMaxOf(p, peak) {
     if (p && p.hrMax) return p.hrMax;
     if (!p || !p.age) return null;
-    const formula = Math.round(208 - 0.7 * p.age); // Tanaka 2001
+    const formula = Math.round(192 - 0.007 * p.age * p.age); // Gellish 2007, non-linear: the one WHOOP names
     return peak && peak > formula && peak <= 220 ? Math.round(peak) : formula;
   }
 
@@ -223,6 +223,14 @@
     let tot = 0;
     for (let i = 0; i <= 150; i++) { const v = re[i] * re[i] + im[i] * im[i]; psd.push(v); if (i) tot += v; }
     return tot > 0 ? psd.map((v) => v / tot) : null;
+  }
+  // WHOOP takes the median over the night, so this does too: a rate for each
+  // half hour (six windows in a row), then the middle one. When fewer than three
+  // half hours are clear, all windows are read together.
+  function respNight(psds) {
+    const v = [];
+    for (let i = 0; i + 6 <= psds.length; i++) { const x = respFrom(psds.slice(i, i + 6)); if (x != null) v.push(x); }
+    return v.length >= 3 ? median(v) : respFrom(psds);
   }
   function respFrom(psds) {
     if (psds.length < 4) return null;
@@ -418,7 +426,7 @@
       // six clean windows spread over at least two hours, or it isn't the night
       const night = nightRest(s, rr, moved);
       if (cov >= 0.6 && len * cov >= 180 && night.rhr != null) s.rhr = night.rhr;
-      if (ln.length >= 6 && at[at.length - 1] - at[0] >= 24) { if (night.hrv) { s.hrv = night.hrv; s.lnrmssd = Math.log(night.hrv); } s.resp = respFrom(psds); }
+      if (ln.length >= 6 && at[at.length - 1] - at[0] >= 24) { if (night.hrv) { s.hrv = night.hrv; s.lnrmssd = Math.log(night.hrv); } s.resp = respNight(psds); }
       const temp = (data.temp || []).filter((x) => x[0] >= s.bed && x[0] < s.wake && x[1] > 25 && x[1] < 42).map((x) => x[1]);
       if (temp.length >= 600) s.temp = median(temp);
       out.sleep = s;
@@ -516,6 +524,39 @@
       kj += Math.max(0, p.sex === 'f' ? women : p.sex === 'm' ? men : (men + women) / 2) * hist[bpm] / 60;
     }
     return kj / 4.184;
+  }
+
+  // Resting burn in kcal a day: revised Harris-Benedict (Roza 1984), or Schofield
+  // 1985 for adults, which needs only weight, while the height is unknown.
+  function restingBurn(p) {
+    if (!p || !p.age || !p.weight) return null;
+    const { age: a, weight: w, height: h } = p;
+    const m = h ? 88.362 + 13.397 * w + 4.799 * h - 5.677 * a : a < 30 ? 15.057 * w + 692.2 : a < 60 ? 11.472 * w + 873.1 : 11.711 * w + 587.7;
+    const f = h ? 447.593 + 9.247 * w + 3.098 * h - 4.33 * a : a < 30 ? 14.818 * w + 486.6 : a < 60 ? 8.126 * w + 845.6 : 9.082 * w + 658.5;
+    return p.sex === 'm' ? m : p.sex === 'f' ? f : (m + f) / 2;
+  }
+  // The whole day: resting burn for the recorded minutes at rest, plus the
+  // heart rate estimate for the minutes above 30% of the reserve.
+  function dayCalories(hist, rest, top, p) {
+    const act = caloriesOf(hist, rest, top, p), bmr = restingBurn(p);
+    if (act == null || bmr == null) return null;
+    let calm = 0;
+    for (const bpm in hist) if ((bpm - rest) / (top - rest) < 0.3) calm += hist[bpm];
+    return act + bmr * calm / 86400;
+  }
+
+  // VO2 max from resting numbers alone, like WHOOP's passive model: sex, age,
+  // height, weight, sleeping heart rate and activity. Jurca et al. 2005, NASA
+  // model, in METs. Its activity levels are answers to a question; the minutes
+  // a week that stand for each one here are our reading of them.
+  function vo2Of(p, rhr, days) {
+    if (!p.age || !p.height || !p.weight || rhr == null) return null;
+    const full = days.filter((d) => d.hrMin >= 600 && d.zones);
+    if (full.length < 7) return null;
+    const wk = (f) => 7 * mean(full.map(f)), hard = wk((d) => d.zones[1] + d.zones[2] + d.zones[3] + d.zones[4]), light = wk((d) => d.zones[0]);
+    const act = hard > 180 ? 3.03 : hard >= 60 ? 1.76 : hard >= 20 ? 1.06 : hard + light >= 50 ? 0.32 : 0;
+    const met = 18.07 + 2.77 * (p.sex === 'm' ? 1 : p.sex === 'f' ? 0 : 0.5) - 0.1 * p.age - 0.17 * p.weight / Math.pow(p.height / 100, 2) - 0.03 * rhr + act;
+    return clamp(3.5 * met, 10, 90);
   }
 
   // ---------- recovery ----------
@@ -654,11 +695,15 @@
       o.restKnown = rhr14.length > 0; o.hrMax = top;
       if (d.hist && top && o.rest != null) {
         Object.assign(o, strainOf(d.hist, o.rest, top, p.sex));
-        o.kcal = caloriesOf(d.hist, o.rest, top, p);
+        o.kcal = dayCalories(d.hist, o.rest, top, p);
         o.partial = d.hrMin < 600; // under 10 hours of heart rate
         o.workouts = (d.workouts || []).map((a) => (a.secs ? Object.assign({}, a, strainOf(a.hist, o.rest, top, p.sex), { kcal: caloriesOf(a.hist, o.rest, top, p) }) : a));
       }
-      if (o.restKnown && rhr14.length >= 4 && top) o.vo2 = 15.3 * top / o.rest; // Uth 2004
+      // VO2 max: once a week, on Sunday, with 14 nights in 21 days, as WHOOP does
+      if (new Date(d.day + 'T12:00:00').getDay() === 0) {
+        const v = within(20).concat(d).filter((x) => x.sleep && x.sleep.rhr != null).length >= 14 ? vo2Of(p, median(rhr14), within(27).concat(o)) : null;
+        if (v != null) o.vo2 = v;
+      } else { const yest = prev.find((x) => x.day === ago(d, 1)); if (yest && yest.vo2 != null) o.vo2 = yest.vo2; }
 
       // sleep need: your usual, plus some for a hard day before, plus debt
       const y = prev.find((x) => x.day === ago(d, 1));
@@ -670,7 +715,9 @@
       o.need = { total: base0 + debt + extra - nap, base: base0, debt, extra, nap };
       const short2 = short.concat(d.sleep && d.sleep.asleep != null ? [base0 - d.sleep.asleep] : []).slice(-7), debt2 = short2.length ? clamp(mean(short2), 0, 60) : 0;
       o.tonight = { total: base0 + debt2 + extraOf(o) - napOf(o), base: base0, debt: debt2, extra: extraOf(o), nap: napOf(o) };
-      if (d.sleep && d.sleep.asleep != null && (d.sleep.how !== 'you' || d.sleep.stages)) o.efficiency = Math.round(Math.min(100, 100 * d.sleep.asleep / ((d.sleep.wake - d.sleep.bed) / MIN - Math.max(0, (d.sleep.latency || 0) - (d.sleep.lay || 0))))); // falling asleep doesn't count
+      // time in bed starts when you lie down to sleep, so falling asleep counts
+      if (d.sleep) o.inBed = (d.sleep.wake - d.sleep.bed) / MIN + (d.sleep.lay || 0);
+      if (d.sleep && d.sleep.asleep != null && (d.sleep.how !== 'you' || d.sleep.stages)) o.efficiency = Math.round(Math.min(100, 100 * d.sleep.asleep / o.inBed));
       if (d.sleep && d.sleep.asleep != null) o.hoursPct = Math.round(clamp(100 * d.sleep.asleep / o.need.total, 0, 100));
       const last4 = [3, 2, 1].map((n) => prev.find((x) => x.day === ago(d, n))).concat(d).map((x) => (x && x.sleep ? [(x.sleep.bed - dayStart(x.day)) / MIN, (x.sleep.wake - dayStart(x.day)) / MIN] : null));
       if (d.sleep) o.consistency = consistencyOf(last4);
@@ -770,6 +817,7 @@
   }
   function healthYears(ds) {
     const avg = (f) => { const v = ds.map(f).filter((x) => x != null); return v.length >= 10 ? mean(v) : null; };
+    ds = ds.filter((d) => d.hrMin || d.sleep); // days before the band was worn don't count
     const full = ds.filter((d) => d.hrMin >= 600 && d.zones), wk = (f) => (full.length >= 10 ? 7 * mean(full.map(f)) : null);
     const v = { hours: avg((d) => (d.sleep && d.sleep.asleep != null ? d.sleep.asleep / 60 : null)), consistency: avg((d) => d.consistency), rhr: avg((d) => d.sleep && d.sleep.rhr), steps: avg((d) => d.steps),
       easy: wk((d) => d.zones[0] + d.zones[1] + d.zones[2]), hard: wk((d) => d.zones[3] + d.zones[4]), strength: ds.length ? strengthOf(ds) * 7 / ds.length : null };
@@ -787,11 +835,12 @@
   const strengthOf = (ds) => ds.reduce((a, d) => a + (d.workouts || []).filter((w) => /strength/i.test(w.type || '')).reduce((b, w) => b + (w.end - w.start) / MIN, 0), 0);
   function bodyAge(days, key, age) {
     const cut = (a, b) => days.filter((d) => d.day <= addDays(key, -a) && d.day > addDays(key, -b)), nights = (ds) => ds.filter((d) => d.sleep && d.sleep.asleep != null).length;
-    const now = cut(0, 30), n = nights(now);
+    const month = cut(0, 30), n = nights(month);
     if (!age || n < 21) return { nights: n, age: null };
-    const h = healthYears(now), old = cut(30, 180), before = nights(old) >= 21 ? healthYears(old) : null;
-    // pace: 1 is steady; each half year gained or lost against the months before moves it by a quarter
-    return { nights: n, age: age + h.years, years: h.years, rows: h.rows, pace: before ? clamp(1 + (h.years - before.years) / 2, -1, 3) : null };
+    // as WHOOP describes it: the age from six months, the pace from the last 30 days against them
+    const h = healthYears(cut(0, 180)), now = nights(cut(30, 180)) >= 21 ? healthYears(month) : null;
+    // pace: 1 is steady; each half year gained or lost against the six months moves it by a quarter
+    return { nights: n, age: age + h.years, years: h.years, rows: h.rows, pace: now ? clamp(1 + (now.years - h.years) / 2, -1, 3) : null };
   }
 
   // Journal: recovery the morning after "yes" days against "no" days. Needs
@@ -815,7 +864,7 @@
     return impact(days, j, 'q');
   }
 
-  const api = { VERSION, impactBy, dayKey, dayStart, addDays, dayWindow, analyzeDay, finalize, impact, hrMaxOf, strainOf, caloriesOf,
+  const api = { VERSION, impactBy, dayKey, dayStart, addDays, dayWindow, analyzeDay, finalize, impact, hrMaxOf, vo2Of, dayCalories, strainOf, caloriesOf,
     recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, stageProbs, stagesOf, bodyAge, healthYears, strengthOf, baseline, stressOf, targetOf, week, streak, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StrapScores = api;
