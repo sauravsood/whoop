@@ -293,7 +293,7 @@
     const st = i16(b, 65);
     r.skinTemp = st === -5000 ? null : st / 100;
     r.sleep = (b[73] >> 4) & 3; // 0 wake, 1 still, 2 asleep, 3 up
-    r.spo2Raw = b[74]; // encoding unknown: never shown as a percentage
+    r.spo2Raw = b[74]; // others report a percentage (87 to 100) now and then during sleep, else 0 or a status code; not confirmed on our band
     const q = f32(b, 105);
     r.quality = Number.isFinite(q) ? q : null;
     return r;

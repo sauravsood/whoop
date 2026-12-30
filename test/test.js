@@ -335,6 +335,9 @@ async function t(name, fn) {
     assert.strictEqual(m.rr.length, 61); assert.strictEqual(m.rr[60][2], 0);
     assert.ok(m.rr.slice(1, 60).every((x) => x[2] === 1));
     assert.strictEqual(m.temp.length, 60);
+    assert.strictEqual(m.accel.length, 60); assert.strictEqual(m.accel[0].length, 4); assert.strictEqual(m.spo2.length, 0);
+    const o2 = recs.map((r, i) => { const b = r.slice(); b[74] = i < 30 ? 96 : 0; return b; });
+    assert.deepStrictEqual([...new Set(Store.merge(o2, [], t0, t0 + 1e6).spo2.map((x) => x[1]))], [96]);
     tr.disconnect();
   }));
   run(() => t('R-R from a WHOOP 5.0 heart rate packet is read as ms', () => {

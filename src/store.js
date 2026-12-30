@@ -54,7 +54,7 @@
 
   // ---- merging: decoded records + live sessions -> plain series for the screens ----
   function merge(records, sessions, from, to) {
-    const out = { hr: [], rr: [], motion: [], accel: [], temp: [], steps: [], sleep: [], activity: [], quality: [] };
+    const out = { hr: [], rr: [], motion: [], accel: [], temp: [], steps: [], sleep: [], activity: [], quality: [], spo2: [] };
     const seen = new Set(), secs = new Set(), rows = [];
     for (const raw of records) {
       const r = C.parseRecord(raw);
@@ -77,6 +77,7 @@
       if (r.accel) out.accel.push([t].concat(r.accel));
       if (r.skinTemp != null) out.temp.push([t, r.skinTemp]);
       if (r.quality != null) out.quality.push([t, r.quality]);
+      if (r.spo2Raw) out.spo2.push([t, r.spo2Raw]); // raw byte, status codes included; 0 means none
       out.steps.push([t, r.steps]); out.sleep.push([t, r.sleep]);
       if (r.activity != null) out.activity.push([t, r.activity]);
     }

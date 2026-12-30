@@ -44,7 +44,7 @@ The band records one summary per second by itself, whether or not a phone is nea
 - The page compares itself with `version.json` before it talks to the band. An old copy reloads itself, and history stays off if the check fails.
 - Raw packets go to `band_records` in D1. A new or wiped phone restores them from there.
 - Off the wrist the band writes no per-second records, and its step counter starts again at 0 when it goes back on. So a gap in time with record numbers that run on, followed by a step reset, means it was taken off: no data was lost, and it did not restart. Events 9 (on) and 10 (off) mark the moments; 15 would be a start-up and 13 a lost clock. `tools/band-events.js` lists them for any short window.
-- `StrapData.range(from, to)` merges stored records with live sessions for the screens. The `strap:data` event says which span was added.
+- `StrapData.range(from, to)` merges stored records with live sessions for the screens. Besides heart rate and beats it gives, once a second, `accel` ([t, x, y, z] in g), `motion`, `steps`, `temp`, `sleep`, `activity` and `spo2` (the band's raw blood oxygen byte with status codes; `tools/check-sensors.js` checks it on real records). The `strap:data` event says which span was added.
 - If the band accepts the request but sends nothing, the app says so. Firmware 50.43 is reported to do that without a WHOOP membership.
 - Tests: `node test/test.js`, `node --no-warnings test/api.test.mjs`, `node test/ui-link.js`, `node test/ui-cloud.js`, `node test/ui-version.js`, `node test/ui.js`, `node test/whoop.test.js`, `node test/ui-whoop.js`.
 
