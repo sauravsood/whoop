@@ -23,15 +23,25 @@ t('noise has no breathing rate', () => {
 });
 t('strain reference days', () => {
   // invented days: [bpm, minutes], resting 55, maximum 180
-  const go = (l, rest, top) => { const h = {}; l.forEach(([b, m]) => { h[b] = (h[b] || 0) + m * 60; }); return S.strainOf(h, rest || 55, top || 180).strain; };
-  const night = [[57, 450]], quiet = night.concat([[68, 300], [75, 350], [82, 200], [90, 80], [98, 30], [108, 10]]);
-  near(go(night), 2.2, 0.2); near(go(quiet), 8.9, 0.2); near(go(quiet.concat([[108, 45]])), 10.5, 0.2); near(go(quiet.concat([[155, 60]])), 16.6, 0.2);
-  near(go(quiet.concat([[160, 240]])), 19.1, 0.2); near(go([[180, 1440]]), 20.6, 0.1);
-  assert.ok(go(quiet.concat([[180, 2]])) - go(quiet) < 2.2, 'two noisy minutes');
+  const H1 = (l) => { const h = {}; l.forEach(([b, m]) => { h[b] = (h[b] || 0) + m * 60; }); return h; }, night = [[57, 450]], quiet = night.concat([[68, 300], [75, 350], [82, 200], [90, 80], [98, 30], [108, 10]]);
+  const go = (l) => S.strainOf(H1(l), 55, 180, l[0][0] === 57 ? H1(night) : null).strain;
+  assert.ok(go(night) < 1, 'asleep only: ' + go(night)); near(go(quiet), 8.2, 0.2); near(go(quiet.concat([[108, 45]])), 9.6, 0.2); near(go(quiet.concat([[155, 60]])), 16.8, 0.2);
+  near(go(quiet.concat([[160, 240]])), 19.8, 0.2); near(go([[180, 1440]]), 20.9, 0.1);
+  assert.ok(go(quiet.concat([[180, 2]])) - go(quiet) < 2, 'two noisy minutes');
 });
-t('two activities add up like WHOOP\'s examples', () => {
-  const load = (s) => { let a = 0, b = 1e6; for (let i = 0; i < 60; i++) { const m = (a + b) / 2; if (S.scaleOf(m) < s) a = m; else b = m; } return a; }, sum = (...l) => S.scaleOf(l.reduce((a, s) => a + load(s), 0));
-  const two = sum(6, 6); assert.ok(two >= 8 && two <= 9, 'two of 6: ' + two); near(sum(20.4, 20.4), 20.6, 0.1); near(sum(10.2, 8.4, 5.1), 14.1, 1.3);
+t('easy activities score at least 4, a few minutes do not', () => {
+  const go = (bpm, min) => S.strainOf({ [bpm]: min * 60 }, 55, 180).strain;
+  near(go(95, 3), 1, 0.5); assert.ok(go(95, 12) >= 4 && go(95, 12) < 5); near(go(90, 60), 4.8, 0.4); assert.ok(go(100, 45) > go(90, 45) && go(56, 60) < 0.5);
+  let was = 0; for (let m = 0; m < 200; m++) { const v = go(92, m); assert.ok(v >= was && v - was < 1.6); was = v; } // no jumps, never falls
+});
+t('activities add up like WHOOP\'s examples', () => {
+  const load = (s) => { let a = 0, b = 1e7; for (let i = 0; i < 80; i++) { const m = (a + b) / 2; if (S.scaleOf(m) < s) a = m; else b = m; } return a; }, sum = (...l) => S.scaleOf(l.reduce((a, s) => a + load(s), 0));
+  near(sum(20.4, 20.4), 20.6, 0.15); near(sum(10.2, 8.4, 5.1, 8), 14.1, 0.6); const two = sum(6, 6, 6); assert.ok(two >= 8 && two < 9.5, 'two of 6 and a light day: ' + two);
+});
+t('an hour of steady steps is a walk, even when the heart barely notices', () => {
+  const ds = S.dayStart(K), go = (pace, bpm, len) => { const hr = [], steps = []; let n = 0; for (let m = 480; m < 720; m += 1 / 12) { const on = m >= 600 && m < 600 + len; hr.push([ds + m * 6e4, on ? bpm : 72]); if (on) n += pace / 12; steps.push([ds + m * 6e4, Math.round(n)]); } return S.finalize([S.analyzeDay(K, { hr, rr: [], steps }, P)], P)[0].workouts; };
+  const w = go(100, 102, 60); assert.strictEqual(w.length, 1); assert.strictEqual(w[0].type, 'Walk'); near((w[0].end - w[0].start) / 6e4, 60, 2); assert.ok(w[0].strain >= 4);
+  assert.strictEqual(go(100, 102, 10).length, 0, 'ten minutes'); assert.strictEqual(go(30, 102, 60).length, 0, 'pottering'); assert.strictEqual(go(100, 74, 60).length, 0, 'at rest');
 });
 t('strain follows your own resting and maximum heart rate', () => {
   const s = (rest, top) => S.strainOf({ 110: 3600 }, rest, top).strain;
@@ -180,6 +190,7 @@ t('usual range: nothing before four earlier days, then mean and spread without t
 });
 t('steps: a counter that drops out and comes back is not counted twice, a real walk in a gap is', () => {
   const ds = S.dayStart(K) + 10 * 36e5, go = (l) => S.analyzeDay(K, { hr: [], rr: [], steps: l.map((q) => [ds + q[0] * 1000, q[1]]) }, {}).steps;
+  assert.strictEqual(go([[0, 8000], [1, 8010], [2, 0], [3, 5], [4, 5], [5, 0], [6, 4]]), 19, 'the counter starts again at 0, twice');
   assert.strictEqual(go([[0, 270], [1, 272], [2, 0], [3, 274], [4, 275]]), 3); assert.strictEqual(go([[0, 100], [3600, 3100]]), 3000);
 });
 t('sleep debt: one short night weighs a third until there are three', () => {

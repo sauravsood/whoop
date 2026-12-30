@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 17; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 18; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -436,12 +436,14 @@
       if (blk.naps && blk.naps.length) out.naps = blk.naps.map((x) => ({ start: w.from + x[0] * MIN, end: w.from + x[1] * MIN }));
     }
 
+    const st = (data.steps || []).filter((x) => x[0] >= ds && x[0] < de);
     // the calendar day: seconds spent at each heart rate, so load can be
     // recomputed when the profile or resting rate changes
     const day = hr.filter((x) => x[0] >= ds && x[0] < de && x[1] >= 25 && x[1] <= 230);
     const { hist, secs, max, min } = histOf(day);
     out.hrMin = Math.round(secs / 60);
     if (day.length) {
+      if (out.sleep) out.histAsleep = histOf(day.filter((x) => x[0] >= out.sleep.bed && x[0] < out.sleep.wake)).hist;
       out.hist = hist; out.max = max; out.min = min; out.upTo = day[day.length - 1][0];
       let lo = 0, sum = 0, peak = 0; // highest 30-second mean
       for (let i = 0; i < day.length; i++) {
@@ -463,15 +465,14 @@
       for (const [t, a] of data.activity || []) if (t >= ds && t < de) { const i = Math.floor((t - ds) / (5 * MIN)); mv[i] = mv[i] || [0, 0]; mv[i][1]++; if (a) mv[i][0]++; }
       out.busy = Object.keys(mv).filter((i) => mv[i][0] > 0.3 * mv[i][1]).map(Number);
       const own = (acts || []).filter((a) => a.end > a.start && a.start < de && a.end > ds);
-      const found = workouts(d, ds, profile, out.low5).filter((f) => !own.some((a) => a.start < f.end && a.end > f.start));
+      const hard = workouts(d, ds, profile, out.low5), walks = walksOf(d, ds, profile, out.low5, st).filter((w) => !hard.some((a) => a.start < w.end && a.end > w.start));
+      const found = hard.concat(walks).filter((f) => !own.some((a) => a.start < f.end && a.end > f.start));
       out.workouts = own.filter((a) => !a.hide).concat(found).sort((a, b) => a.start - b.start).map((a) => {
         const h = histOf(day.filter((x) => x[0] >= a.start && x[0] < a.end));
         return Object.assign({}, a, { hist: h.hist, secs: Math.round(h.secs), avg: h.avg, max: h.max });
       });
     }
-    const walked = (a, b) => { let n = 0; for (let i = 1; i < st.length; i++) { if (st[i][0] <= a || st[i][0] > b) continue; const x = (st[i][1] - st[i - 1][1] + 65536) % 65536; if (x < 30000 && x <= 15 + (5 * (st[i][0] - st[i - 1][0])) / 1000) n += x; } return n; };
-    const st = (data.steps || []).filter((x) => x[0] >= ds && x[0] < de);
-    // a rise faster than anyone walks is the counter starting over or misread, not steps
+    const walked = (a, b) => { let n = 0; for (let i = 1; i < st.length; i++) if (st[i][0] > a && st[i][0] <= b) n += stepsIn(st, i); return n; };
     if (st.length > 1) { out.steps = walked(ds, de); (out.workouts || []).forEach((w) => { if (st[0][0] <= w.start + 5 * MIN && st[st.length - 1][0] >= w.end - 5 * MIN) w.steps = walked(w.start, w.end); }); }
     return out;
   }
@@ -485,6 +486,27 @@
       if (v < min) min = v;
     }
     return { hist, secs, max: rows.length ? max : null, min: rows.length ? min : null, avg: rows.length ? Math.round(sum / rows.length) : null };
+  }
+  // steps between two readings; a rise faster than anyone walks is the counter starting over or misread
+  function stepsIn(st, i) { const x = (st[i][1] - st[i - 1][1] + 65536) % 65536; return x < 30000 && x <= 15 + (5 * (st[i][0] - st[i - 1][0])) / 1000 ? x : 0; }
+  // A walk the heart barely notices: 15 minutes or more of steady steps, with
+  // breaks of up to three minutes, while the heart rate averages 20% of reserve.
+  // WHOOP also joins movement to heart rate and asks for about 15 minutes; the
+  // step and heart rate limits are ours.
+  function walksOf(d, ds, profile, low, st) {
+    const top = hrMaxOf(profile), per = [], out = [];
+    if (!top || low == null) return out;
+    for (let i = 1; i < st.length; i++) if (st[i][0] - st[i - 1][0] <= 2 * MIN) { const m = Math.floor((st[i][0] - ds) / MIN); per[m] = (per[m] || 0) + stepsIn(st, i); }
+    const rest = Math.min(low, 70); let cur = null;
+    const close = () => {
+      if (cur && cur[1] - cur[0] >= 14) {
+        const hr = d.m.slice(cur[0], cur[1] + 1).filter((v) => v != null), n = per.slice(cur[0], cur[1] + 1).reduce((a, b) => a + (b || 0), 0);
+        if (n / (cur[1] - cur[0] + 1) >= 60 && hr.length && (mean(hr) - rest) / (top - rest) >= 0.2) out.push({ start: ds + cur[0] * MIN, end: ds + (cur[1] + 1) * MIN, type: 'Walk', auto: true });
+      }
+      cur = null;
+    };
+    for (let m = 0; m < per.length; m++) { if (!(per[m] >= 50)) continue; if (cur && m - cur[1] <= 4) cur[1] = m; else { close(); cur = [m, m]; } }
+    close(); return out;
   }
   // At least ten minutes at half of heart rate reserve or more, allowing
   // three-minute breaks.
@@ -505,21 +527,25 @@
   // Zones are shares of heart rate reserve, as WHOOP publishes them:
   // 40 to 60, 60 to 70, 70 to 80, 80 to 90 and 90 to 100%.
   //
-  // Load: every recorded minute counts a little, asleep too, and more the higher
-  // x is. x runs from the person's own resting rate (0) to their own maximum (1).
-  // Curve and scale are fitted to WHOOP exports that members shared openly:
-  // see docs/scores.md.
-  const HARD = 1000, SCALE = 2250, BEND = 0.6;
-  const scaleOf = (load) => 21 * (1 - Math.pow(1 + load / SCALE, -BEND));
-  function strainOf(hist, rest, top) {
-    let load = 0;
+  // x runs from the person's own resting rate (0) to their own maximum (1).
+  // Load: every recorded minute counts a little, asleep too, and far more the
+  // higher x is. In WHOOP's exports almost any activity over ten minutes scores
+  // at least 4, so the scale starts there: START fades in over the first few
+  // minutes above the resting rate while awake, and load fills the rest.
+  // Fitted to exports that members shared openly: see docs/scores.md.
+  const START = 4, CALM = 0.75, HARD = 1000, SCALE = 9000, FADE = 1.5;
+  const scaleOf = (load, begun) => START * (begun == null ? 1 : begun) + (21 - START) * load / (load + SCALE);
+  // asleep: the part of hist spent sleeping, which doesn't start the scale
+  function strainOf(hist, rest, top, asleep) {
+    let load = 0, up = 0;
     const zones = [0, 0, 0, 0, 0];
     for (const bpm in hist) {
       const x = clamp((bpm - rest) / (top - rest), 0, 1), min = hist[bpm] / 60;
       if (x >= 0.4) zones[x < 0.6 ? 0 : Math.min(4, Math.floor(x * 10 + 1e-9) - 5)] += min;
-      load += min * (1 + HARD * x * x * x * x);
+      load += min * (CALM + HARD * x * x * x * x);
+      up += x * Math.max(0, min - ((asleep && asleep[bpm]) || 0) / 60);
     }
-    return { load, strain: scaleOf(load), zones };
+    return { load, strain: scaleOf(load, 1 - Math.exp(-Math.pow(up / FADE, 3))), zones };
   }
   // Keytel 2005, only for minutes above 30% of reserve, where it applies
   function caloriesOf(hist, rest, top, p) {
@@ -710,7 +736,7 @@
       o.rest = rhr14.length ? median(rhr14) : lows.length ? Math.min(70, Math.min.apply(null, lows)) : null;
       o.restKnown = rhr14.length > 0; o.hrMax = top;
       if (d.hist && top && o.rest != null) {
-        Object.assign(o, strainOf(d.hist, o.rest, top));
+        Object.assign(o, strainOf(d.hist, o.rest, top, d.histAsleep));
         o.kcal = dayCalories(d.hist, o.rest, top, p);
         o.partial = d.hrMin < 600; // under 10 hours of heart rate
         o.workouts = (d.workouts || []).map((a) => (a.secs ? Object.assign({}, a, strainOf(a.hist, o.rest, top), { kcal: caloriesOf(a.hist, o.rest, top, p) }) : a));
