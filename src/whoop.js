@@ -241,6 +241,8 @@
     d.naps = w.sleeps.filter((x) => x.nap).map((x) => ({ start: x.onset, end: x.wake }));
     d.workouts = w.workouts.map((x) => ({ type: x.name || 'Activity', start: x.wStart, end: x.wEnd, strain: x.strain, kcal: x.kcal, from: 'whoop',
       zones: [1, 2, 3, 4, 5].map((z) => (x.dur && x['z' + z] != null ? (x.dur * x['z' + z]) / 100 : 0)) }));
+    // Zone minutes of the day, from its activities only, as this app counts them too.
+    d.zones = d.workouts.reduce((t, x) => t.map((v, i) => v + x.zones[i]), [0, 0, 0, 0, 0]);
     return d;
   }
   // WHOOP asks about yesterday on waking and files the answer with that morning's

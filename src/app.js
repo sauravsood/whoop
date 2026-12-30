@@ -104,6 +104,32 @@
     return '<button class="card wsays" data-tab="whoop"><h3>WHOOP said</h3>' + got.map((x) => '<div class="q"><span>' + x[0] + '</span><b class="num">' + x[1] + '</b></div>').join('') + '<p class="note">From your WHOOP export, not worked out here.</p></button>';
   };
   // WHOOP's own totals and records on one date (src/whoop.js snapshot), shown as given.
+  // WHOOP's all-time activity counts from the screenshots, against the sessions its export gave with dates.
+  // What is left over (recovery activities, and anything after the export ends) is kept as a total by type.
+  function undated(sn) {
+    const l = sn && sn.allTime && sn.allTime.activities && sn.allTime.activities.list; if (!l || !l.length) return [];
+    const got = {}; (WH() ? WH().days() : []).forEach((w) => w.workouts.forEach((x) => { got[x.name] = (got[x.name] || 0) + 1; }));
+    return l.map((x) => [x[0], Math.max(0, x[1] - (got[x[0]] || 0)), x[2] == null, got[x[0]] || 0]).filter((x) => x[1] > 0);
+  }
+  function undatedCard(sn) {
+    const u = undated(sn); if (!u.length) return '';
+    const rec = u.filter((x) => x[2]), oth = u.filter((x) => !x[2]), sum = (l) => l.reduce((t, x) => t + x[1], 0), row = (x) => '<div class="q"><span>' + esc(x[0]) + (x[3] ? ' <span class="dimt">' + x[3] + ' more in the export, with dates</span>' : '') + '</span><b class="num">' + x[1] + '</b></div>';
+    return card('WHOOP, all time, dates not supplied', '<p class="sub"><b class="num">' + sum(u) + '</b> sessions WHOOP counts that its export gives no dates for</p><div class="wsnap">' +
+      (rec.length ? '<h3>Recovery, no strain (' + sum(rec) + ')</h3>' + rec.map(row).join('') : '') + (oth.length ? '<h3>Other activities (' + sum(oth) + ')</h3>' + oth.map(row).join('') : '') + '</div>' +
+      '<p class="note">WHOOP\'s totals as its app showed them on ' + dateOf(sn.key, { day: 'numeric', month: 'short', year: 'numeric' }) + ', minus the sessions in your export. Kept as totals: no dates are made up. A newer export, or a way to get them from WHOOP, would place them on their days.</p>');
+  }
+  // Body age worked out here over WHOOP's own days: the same method as ours, but the export has no steps,
+  // so that part is left out and said so. Age then is today's age less the time since.
+  function whoopBodyAge() {
+    const w = !sample && WH() ? WH().asDays() : []; if (!w.length) return '';
+    const age = profileNow().age, end = w[w.length - 1].day, then = age ? age - (S.dayStart(today) - S.dayStart(end)) / (365.25 * 864e5) : null, h = S.bodyAge(w, end, then);
+    const N = { hours: ['Hours of sleep', (v) => hm(v * 60)], consistency: ['Sleep consistency', (v) => n0(v) + '%'], easy: ['Zones 1-3 a week', hm], hard: ['Zones 4-5 a week', hm], strength: ['Strength a week', hm], rhr: ['Resting heart rate', n0] };
+    const sg = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1);
+    if (h.age == null) return card('Body age over your WHOOP year', '<p class="sub">' + (age ? 'Needs 21 nights in the 30 days up to ' + dateOf(end, { day: 'numeric', month: 'short', year: 'numeric' }) + '.' : 'Needs your age in More, Your details.') + '</p>');
+    return card('Body age over your WHOOP year', '<p class="sub"><b class="num">' + n1(h.age) + '</b> <span class="dimt">' + (h.years <= 0 ? n1(-h.years) + ' years younger' : n1(h.years) + ' years older') + (h.pace != null ? ', pace ' + n1(h.pace) + 'x' : '') + '</span></p><div class="wsnap">' +
+      h.rows.map((r) => '<div class="q"><span>' + (N[r.id] ? N[r.id][0] + ' <span class="dimt">' + N[r.id][1](r.value) + '</span>' : esc(r.id)) + '</span><b class="num">' + sg(r.years) + '</b></div>').join('') + '<div class="q"><span>Steps a day</span><b class="num">--</b></div></div>' +
+      '<p class="note">Worked out here with this app\'s method from WHOOP\'s days, for the six months up to ' + dateOf(end, { day: 'numeric', month: 'short', year: 'numeric' }) + '. <b>Without steps</b>: WHOOP\'s export has none. Zone time counts activities only. Not WHOOP\'s own number, which is above.</p>');
+  }
   function snapView(sn) {
     const q = (n, v) => (v == null || v === '' ? '' : '<div class="q"><span>' + esc(n) + '</span><b class="num">' + v + '</b></div>');
     const pair = (x) => (Array.isArray(x) ? x : [x]), on = (x) => (pair(x)[1] ? ' <span class="dimt">' + esc(pair(x)[1]) + '</span>' : '');
@@ -117,7 +143,7 @@
       q('Max heart rate', a.maxHr != null ? a.maxHr + ' bpm' : null) + q('Longest sleep', a.longestSleepMin != null ? hm(a.longestSleepMin) : null) + q('Lowest recovery', a.lowestRecovery != null ? a.lowestRecovery + '%' : null) + '</div>' + asOf);
     const acts = a.activities && a.activities.list;
     if (acts && acts.length) { const top = Math.max.apply(null, acts.map((x) => x[1]));
-      h += card('WHOOP activities, all time', '<p class="sub"><b class="num">' + (a.activities.total != null ? a.activities.total : acts.reduce((t, x) => t + x[1], 0)) + '</b> activities</p>' + acts.map((x) => '<div class="wact"><div class="q"><span>' + esc(x[0]) + (x[2] != null ? ' <span class="dimt">' + n1(x[2]) + ' avg strain</span>' : '') + '</span><b class="num">' + x[1] + '</b></div><div class="bar"><i style="width:' + Math.max(1, Math.round(x[1] / top * 100)) + '%"></i></div></div>').join('')); }
+      h += card('WHOOP activities, all time', '<p class="sub"><b class="num">' + (a.activities.total != null ? a.activities.total : acts.reduce((t, x) => t + x[1], 0)) + '</b> activities</p>' + acts.map((x) => '<div class="wact"><div class="q"><span>' + esc(x[0]) + (x[2] != null ? ' <span class="dimt">' + n1(x[2]) + ' avg strain</span>' : '') + '</span><b class="num">' + x[1] + '</b></div><div class="bar"><i style="width:' + Math.max(1, Math.round(x[1] / top * 100)) + '%"></i></div></div>').join('')); h += undatedCard(sn); }
     if (Object.keys(y).length) { const zn = yt.zoneMin || [];
       h += card('WHOOP ' + esc(String(y.year || '')) + ' in review', '<div class="wsnap">' + q('Level', y.level != null ? y.level + (y.recoveries != null ? ' <span class="dimt">' + y.recoveries + ' recoveries</span>' : '') : null) + q('Day streak', y.dayStreak != null ? y.dayStreak + ' days' : null) +
         q('Best sleep', y.bestSleep ? pair(y.bestSleep)[0] + '%' + on(y.bestSleep) : null) + q('Peak recovery', y.peakRecovery ? pair(y.peakRecovery)[0] + '%' + on(y.peakRecovery) : null) + q('Max strain', y.maxStrain ? n1(pair(y.maxStrain)[0]) + on(y.maxStrain) : null) +
@@ -582,7 +608,7 @@
       const one = (icon, name, p, f) => row({ icon, name, sub: p ? dateOf(p[1]) : '', value: p ? f(p[0]) : '--' }), span2 = (k) => { const l = peak(k, true), h = peak(k); return row({ icon: MET[k].icon, name: MET[k].name, sub: 'Lowest to highest night', value: l ? (l[0] === h[0] ? MET[k].fmt(l[0]) : MET[k].fmt(l[0]) + ' - ' + MET[k].fmt(h[0])) : '--', metric: k }); }, top = Object.keys(by).sort((x, y) => by[y] - by[x]).slice(0, 5), box = (t, x) => '<section class="card rows" style="margin-top:0;padding-bottom:4px"><h2 style="padding-top:12px">' + t + '</h2>' + x + '</section>';
       return '<div class="seg" style="margin-bottom:14px"><button data-hi="1" aria-pressed="' + hiAll + '">' + (WH() && WH().asDays().length ? 'All time' : 'Last ' + HISTORY + ' days') + '</button><button data-hi="0" aria-pressed="' + !hiAll + '">Last 30 days</button></div>' +
         box('Peaks', one('heart', 'Highest heart rate', peak((d) => d.max), n0) + one('bolt', 'Highest day strain', peak('strain'), n1) + one('heart', 'Best recovery', peak('recovery'), (v) => n0(v) + '%') + one('moon', 'Longest sleep', peak('asleep'), hm) + one('shoe', 'Most steps', peak('steps'), big3)) + box('Ranges', span2('hrv') + span2('rhr')) +
-        box('Activities', row({ icon: 'run', name: 'Total activities', value: big3(acts.length) }) + top.map((n) => row({ icon: n === 'Strength' ? 'weight' : 'run', name: n, value: big3(by[n]) })).join('')) + '<p class="note">' + ds.length + (ds.length === 1 ? ' day' : ' days') + ' with data.</p>' + whoopNote(ds);
+        box('Activities', row({ icon: 'run', name: 'Total activities', value: big3(acts.length) }) + top.map((n) => row({ icon: n === 'Strength' ? 'weight' : 'run', name: n, value: big3(by[n]) })).join('')) + (hiAll && !sample && WH() ? undatedCard(WH().snapshot()) : '') + '<p class="note">' + ds.length + (ds.length === 1 ? ' day' : ' days') + ' with data.</p>' + whoopNote(ds);
     },
     month() {
       const p2 = today.split('-').map(Number), dt = new Date(p2[0], p2[1] - 1 - monthBack, 1, 12), key = (q) => S.dayKey(q.getTime()).slice(0, 7), mo = key(dt), mb = key(new Date(p2[0], p2[1] - 2 - monthBack, 1, 12)), of = (m) => allDays().filter((d) => d.day.slice(0, 7) === m && (d.hrMin || d.sleep)), a = of(mo), b = of(mb), avg = (l, k) => { const v = whole(k, l).map(MET[k].get).filter((x) => x != null); return v.length ? S.mean(v) : null; };
@@ -682,7 +708,7 @@
     healthspan() {
       // WHOOP's own Healthspan from an imported snapshot sits under ours, named as WHOOP's.
       const sn = !sample && WH() && WH().snapshot(), wh = sn && sn.health && Object.keys(sn.health).length ? snapView({ key: sn.key, health: sn.health }) : '';
-      return screens.healthspanOwn() + wh;
+      return screens.healthspanOwn() + wh + whoopBodyAge();
     },
     healthspanOwn() {
       const end = spanEnd(view), h = S.bodyAge(days, end, profileNow()), N = { hours: ['Hours of sleep', 'moon', (v) => hm(v * 60)], consistency: ['Sleep consistency', 'nights', (v) => n0(v) + '%'], steps: ['Steps a day', 'shoe', big3], easy: ['Zones 1-3 a week', 'zlow', hm], hard: ['Zones 4-5 a week', 'zhigh', hm], strength: ['Strength a week', 'weight', hm], rhr: ['Resting heart rate', 'heart', n0], vo2: ['VO₂ max', 'lungs', n0], lean: ['Lean body mass', 'person', (v) => n1(v) + ' kg'] };
