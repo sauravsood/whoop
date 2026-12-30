@@ -3,7 +3,8 @@
 // the habit list, cycle and pregnancy entries, GPS routes and Strava files.
 // Everything saved goes into the day's journal entry, which syncs to the cloud:
 //   _acts[i]: { id, type, start, end, recovery?, worn?, sets?, vol? (kg), route?, from?, found?, hide? }
-//   _cycle: { flow, sym }   _preg: { due }   _amt: { habitId: amount }
+//   sets[i]: { x: exercise, r: reps, kg, bw?: body-weight move (kg = added weight), s?: seconds for holds }
+  //   _cycle: { flow, sym }   _preg: { due }   _amt: { habitId: amount }
 // Old entries (no rec, worn, sets or route) work as before.
 // app.js calls StrapLog.init(ctx) and asks this file for its screens.
 (function () {
@@ -407,7 +408,8 @@
         const s = (x.sets || []).slice();
         if (b.id === 'lgCopy' && prev) return Object.assign(x, { sets: prev.sets.map((q) => Object.assign({}, q)) });
         const like = s.filter((q) => q.x === name).pop() || (prev && (prev.sets || []).filter((q) => q.x === name).pop());
-        s.push(like ? Object.assign({}, like, { x: name }) : { x: name }); x.sets = s; return x;
+        const n = like ? Object.assign({}, like, { x: name }) : { x: name }; if (EX[name] && EX[name].kind === 'b') n.bw = true; else delete n.bw; // body weight: kg is the added weight
+        s.push(n); x.sets = s; return x;
       });
       return C.render();
     }
