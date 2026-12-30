@@ -15,6 +15,7 @@ import * as summary from '../functions/api/summary.js';
 import * as health from '../functions/api/health.js';
 import * as pushApi from '../functions/api/push.js';
 import * as settings from '../functions/api/settings.js';
+import * as routes from '../functions/api/routes.js';
 import * as readkey from '../functions/api/readkey.js';
 import { encrypt, unb64, b64, pushHost, token, vapid } from '../functions/_lib/push.js';
 import { due, run } from '../functions/_lib/notify.js';
@@ -156,6 +157,17 @@ await t('settings: the newest change wins, and only the main key opens them', as
   for (const bad of [{}, { 'strap.cloud.key': { v: 'x', at: 1 } }, { [k]: { v: null, at: 1 } }, { [k]: { v: 'x'.repeat(21000), at: 1 } }]) assert.strictEqual((await post(bad)).status, 400);
   const READ = (await call(readkey, 'GET', '/api/readkey', { env, key: KEY })).data.key;
   for (const key of [READ, undefined]) for (const how of ['GET', 'POST']) assert.strictEqual((await call(settings, how, '/api/settings', { env, key, body: how === 'POST' ? { settings: {} } : undefined })).status, 401);
+});
+await t('routes: the full GPS route is kept and comes back, main key only', async () => {
+  const post = (r, key = KEY) => call(routes, 'POST', '/api/routes', { env, key, body: { route: r } }), data = '_p~iF~ps|U_ulLnnqC_mqNvxq`@';
+  assert.strictEqual((await post({ start: 1767600000000, day: '2026-01-05', data })).status, 200);
+  assert.strictEqual((await post({ start: 1767600000000, day: '2026-01-05', data: data + '??' })).status, 200); // replaces
+  assert.deepStrictEqual((await call(routes, 'GET', '/api/routes', { env, key: KEY })).data.routes, [{ start: 1767600000000, day: '2026-01-05', len: data.length + 2 }]);
+  assert.strictEqual((await call(routes, 'GET', '/api/routes?start=1767600000000', { env, key: KEY })).data.data, data + '??');
+  assert.strictEqual((await call(routes, 'GET', '/api/routes?start=5', { env, key: KEY })).status, 404);
+  for (const bad of [{}, { start: 1, day: 'x', data }, { start: 1, day: '2026-01-05', data: 'has space' }, { start: 1.5, day: '2026-01-05', data }, { start: 1, day: '2026-01-05', data: '?'.repeat(1000001) }]) assert.strictEqual((await post(bad)).status, 400);
+  const READ = (await call(readkey, 'GET', '/api/readkey', { env, key: KEY })).data.key;
+  for (const key of [READ, undefined]) for (const how of ['GET', 'POST']) assert.strictEqual((await call(routes, how, '/api/routes', { env, key, body: how === 'POST' ? { route: { start: 1, day: '2026-01-05', data } } : undefined })).status, 401);
 });
 await t('the read key opens the summary and nothing with raw data', async () => {
   assert.strictEqual((await call(readkey, 'GET', '/api/readkey', { env })).status, 401);

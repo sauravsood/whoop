@@ -4604,6 +4604,36 @@
     return '<svg class="lgRoute" viewBox="0 0 340 340" role="img" aria-label="Route shape"><polyline points="' + xy.map((q) => q.join(',')).join(' ') + '"/><circle class="a" cx="' + xy[0][0] + '" cy="' + xy[0][1] + '" r="6"/><circle class="b" cx="' + xy[xy.length - 1][0] + '" cy="' + xy[xy.length - 1][1] + '" r="6"/></svg>';
   }
 
+  // ---------- cloud copy of full routes ----------
+  // The journal holds a thinner route; every point goes to /api/routes (main key only), and a
+  // new or cleared phone fetches the full route of any activity that has a route in its journal.
+  const FULL = 'strap.route.full.', SENT = 'strap.route.sent.v1';
+  async function syncRoutes() {
+    let key = ''; try { key = localStorage.getItem('strap.cloud.key') || ''; } catch (e) { return; }
+    if (!C || !key || C.sample() || location.protocol !== 'https:' || syncRoutes.on) return;
+    syncRoutes.on = true;
+    const head = { 'content-type': 'application/json', authorization: 'Bearer ' + key }, sent = C.read(SENT, {});
+    try {
+      const mine = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(FULL)) mine.push(Number(k.slice(FULL.length))); }
+      for (const start of mine) {
+        const data = C.read(FULL + start, null); if (!data || sent[start] === data.length) continue;
+        const r = await fetch('/api/routes', { method: 'POST', headers: head, body: JSON.stringify({ route: { start, day: keyOf(start), data } }) });
+        if (!r.ok) break; // tried again later
+        sent[start] = data.length; C.write(SENT, sent);
+      }
+      const all = C.journalAll(), want = [];
+      Object.keys(all).forEach((k) => ((all[k].answers && all[k].answers._acts) || []).forEach((a) => { if (a.route && !mine.includes(a.start)) want.push(a.start); }));
+      if (want.length) {
+        const r = await fetch('/api/routes', { headers: head }); if (!r.ok) return;
+        for (const x of (await r.json()).routes || []) {
+          if (!want.includes(x.start)) continue;
+          const one = await fetch('/api/routes?start=' + x.start, { headers: head }); if (!one.ok) continue;
+          const got = await one.json(); if (got.data && C.write(FULL + x.start, got.data)) { sent[x.start] = got.data.length; C.write(SENT, sent); }
+        }
+      }
+    } catch (e) { /* offline: tried again later */ } finally { syncRoutes.on = false; }
+  }
+
   // ---------- Strava file ----------
   // GPX with heart rate when there is a route, TCX with heart rate when there isn't.
   // Strava accepts both by upload. Made on the phone; nothing is sent anywhere.
@@ -4611,7 +4641,7 @@
   const xmlEsc = (s) => String(s).replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
   const STRAVA = { Walk: 'Walking', Run: 'Running', Cycling: 'Biking', 'Mountain Biking': 'Biking', Spin: 'Biking' };
   function fileOf(a, hr) {
-    const full = typeof localStorage !== 'undefined' && a.route ? C && C.read('strap.route.full.' + a.start, null) : null, pts = full ? decode(full) : a.route ? decode(a.route) : [], name = xmlEsc(a.type || 'Activity');
+    const full = typeof localStorage !== 'undefined' && a.route ? C && C.read(FULL + a.start, null) : null, pts = full ? decode(full) : a.route ? decode(a.route) : [], name = xmlEsc(a.type || 'Activity');
     const hrAt = (t) => { let lo = 0, hi = hr.length - 1, best = null; while (lo <= hi) { const m = (lo + hi) >> 1; if (hr[m][0] < t) lo = m + 1; else hi = m - 1; } [lo - 1, lo].forEach((i) => { if (hr[i] && Math.abs(hr[i][0] - t) < 10000 && (!best || Math.abs(hr[i][0] - t) < Math.abs(best[0] - t))) best = hr[i]; }); return best ? best[1] : null; };
     if (pts.length > 1) {
       return { name: 'activity.gpx', type: 'application/gpx+xml', text: '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Strap" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">\n<metadata><time>' + iso(a.start) + '</time></metadata>\n<trk><name>' + name + '</name><type>' + xmlEsc(STRAVA[a.type] || a.type || 'Other') + '</type><trkseg>\n' +
@@ -4867,7 +4897,8 @@
       if (r && r.start === a.start && r.pts && r.pts.length > 1) {
         const all = C.journalAll(), used = JSON.stringify((all[key] && all[key].answers) || {}).length, f = fitRoute(r.pts, Math.max(1500, LIMIT - used - 1500));
         act.route = f.route; if (f.tol > 3) act.routeTol = f.tol;
-        C.write('strap.route.full.' + a.start, encode(r.pts)); // every point, for the Strava file on this phone
+        C.write(FULL + a.start, encode(r.pts)); // every point, for the Strava file; syncRoutes sends it to the cloud copy
+        setTimeout(syncRoutes, 3000);
       }
       localStorage.removeItem(ROUTE_KEY);
       C.show('today'); // until its day is worked out again
@@ -4943,7 +4974,8 @@
     screens, TITLE: { strength: 'Strength Trainer', cycle: 'Cycle and pregnancy' }, HOME: { strength: 'plus', cycle: 'more' },
     startCard, runExtra, actPanel, menuButton, picker,
     // app.js passes its helpers once its own are ready.
-    init(ctx) { C = ctx; const run = C.read(C.RUN, null); if (run && run.route) watchRoute(); },
+    init(ctx) { C = ctx; const run = C.read(C.RUN, null); if (run && run.route) watchRoute(); setTimeout(syncRoutes, 4000); setInterval(syncRoutes, 300000); },
+    syncRoutes,
   };
   if (typeof window !== 'undefined') window.StrapLog = api;
   if (typeof module !== 'undefined') module.exports = api;
@@ -6550,7 +6582,7 @@
   setInterval(() => { syncJournal(); syncSettings(); }, 300000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !sample) refresh(); });
 
-  if (LOG) LOG.init({ S, read, write, card, ic, dayNav, dateOf, RUN, actsOf, saveActs, answer, dayOf, actNow, show, render, store, journalAll: () => (sample ? sample.journal : journal), view: () => view, today: () => today, days: () => days, openAct: (key, start, name) => { view = key; actOpen = String(start); show(name); } });
+  if (LOG) LOG.init({ S, read, write, card, ic, dayNav, dateOf, RUN, actsOf, saveActs, answer, dayOf, actNow, show, render, store, journalAll: () => (sample ? sample.journal : journal), sample: () => !!sample, view: () => view, today: () => today, days: () => days, openAct: (key, start, name) => { view = key; actOpen = String(start); show(name); } });
   document.body.classList.add('app');
   const demo = /^#(sample|first)$/.test(location.hash);
   if (!demo) fromCache();

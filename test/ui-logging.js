@@ -115,6 +115,21 @@ const OUT = process.env.SHOTS || '/tmp';
     assert.match(await q.textContent('#msg'), /wasn't accepted by the cloud copy \(400\)\. It is kept on this phone/); await c2.close(); }
   console.log('ok   a day the cloud refuses stays on the phone and the app says so');
 
+  // full routes: sent to the cloud copy, and fetched back for an activity whose full route this phone lacks
+  { const c3 = await browser.newContext({ viewport: { width: 390, height: 844 } }), q = await c3.newPage(), html = require('fs').readFileSync(__dirname + '/../index.html'), posted = [], cloud = { 1767600000000: L.encode(pts) };
+    q.on('pageerror', (e) => errors.push(e.message));
+    await q.route('https://strap.test/**', (r) => { const u = new URL(r.request().url()), j = (b) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b) });
+      if (u.pathname === '/api/routes' && r.request().method() === 'POST') { const b = JSON.parse(r.request().postData()); posted.push(b.route.start); cloud[b.route.start] = b.route.data; return j({ ok: true }); }
+      if (u.pathname === '/api/routes') { const st = u.searchParams.get('start'); return st ? j({ start: Number(st), data: cloud[st] }) : j({ routes: Object.keys(cloud).map((k) => ({ start: Number(k), day: '2026-01-05', len: cloud[k].length })) }); }
+      if (u.pathname.startsWith('/api/')) return j({ journal: [], settings: {} });
+      return r.fulfill({ status: 200, contentType: 'text/html', body: html }); });
+    await q.addInitScript((d) => { if (sessionStorage.done) return; sessionStorage.done = 1; localStorage.setItem('strap.cloud.key', 'test'); localStorage.setItem('strap.route.full.1767700000000', JSON.stringify(d.mine));
+      localStorage.setItem('strap.journal.v1', JSON.stringify({ '2026-01-05': { answers: { _acts: [{ id: 1767600000000, type: 'Run', start: 1767600000000, end: 1767600060000, route: d.thin }] }, updated: 1, synced: true } })); }, { mine: L.encode(pts.slice(0, 2)), thin: L.encode([pts[0], pts[2]]) });
+    await q.goto('https://strap.test/'); await q.waitForTimeout(7000);
+    assert.deepStrictEqual(posted, [1767700000000]);
+    assert.strictEqual(await q.evaluate(() => JSON.parse(localStorage.getItem('strap.route.full.1767600000000'))), L.encode(pts)); await c3.close(); }
+  console.log('ok   full routes go to the cloud copy and come back to a cleared phone');
+
   // sample view: nothing to edit, nothing breaks
   await p.goto(url + '#sample'); await p.waitForTimeout(2500);
   for (const n of ['plus', 'log', 'strength', 'cycle', 'journal', 'more']) { await go(n); await fits(n); assert.ok(!/NaN|undefined|Infinity/.test(await p.textContent('#screen')), n); }
