@@ -83,9 +83,10 @@ const assert = require('assert');
     }),
     scene('Bluefy refuses a remembered band until it hears it: connects without a tap', { historyLocked: false, historyRecords: 100, mtu: 185 }, async (page, txt) => {
       await page.waitForTimeout(1500); await page.click('#pair'); await page.click('#pair'); await page.waitForTimeout(3000);
-      await page.addInitScript(() => { window.known = true; window.late = 2; window.bluefy = 'hears'; });
+      await page.addInitScript(() => { window.known = true; window.late = 2; window.bluefy = 'hears'; window.hearAfter = 9000; });
       await page.reload(); assert.strictEqual(await page.evaluate(() => document.body.dataset.band), 'finding');
-      await page.waitForFunction(() => document.body.dataset.band === 'live', null, { timeout: 20000 }); await page.waitForTimeout(1000); await live(txt);
+      await page.waitForTimeout(3000); assert.strictEqual(await txt('connect'), 'Finding your band…'); assert.ok(await page.isDisabled('#connect')); assert.ok(await page.isEnabled('#other'));
+      await page.waitForFunction(() => document.body.dataset.band === 'live', null, { timeout: 25000 }); await page.waitForTimeout(1000); await live(txt);
       assert.deepStrictEqual(await page.evaluate(() => [window.picks || 0, window.refused || 0]), [0, 0]);
     }),
     scene('Bluefy refuses a remembered band whatever we do: asks for a tap, and the tap works', { historyLocked: false, historyRecords: 100, mtu: 185 }, async (page, txt) => {
@@ -93,12 +94,21 @@ const assert = require('assert');
       await page.addInitScript(() => { window.known = true; window.bluefy = 'never'; });
       await page.reload(); await page.waitForFunction(() => document.body.dataset.band === 'tap', null, { timeout: 20000 });
       assert.strictEqual(await txt('msg'), ''); // no alarm
+      await page.waitForFunction(() => localStorage.getItem('strap.auto') === 'no', null, { timeout: 10000 });
       await page.reload(); assert.strictEqual(await page.evaluate(() => document.body.dataset.band), 'tap'); // known from last time
       await page.waitForTimeout(1500); await page.click('#connect'); // while it is still trying
       await page.waitForFunction(() => document.body.dataset.band === 'live', null, { timeout: 15000 }); await page.waitForTimeout(1000); await live(txt);
       assert.strictEqual(await page.evaluate(() => window.picks), 1);
       await page.evaluate(() => window.sim.drop()); await page.waitForTimeout(6000); await live(txt); // from here on no picker
       assert.strictEqual(await page.evaluate(() => window.picks), 1);
+    }),
+    scene('a remembered band that is out of range: not refused, only offered, then found later', { historyLocked: false, historyRecords: 100, mtu: 185 }, async (page, txt) => {
+      await page.waitForTimeout(1500); await page.click('#pair'); await page.click('#pair'); await page.waitForTimeout(3000);
+      await page.addInitScript(() => { window.known = true; window.bluefy = 'hears'; window.hearAfter = 14500; });
+      await page.reload(); await page.waitForTimeout(2000); assert.ok(await page.isDisabled('#connect'));
+      await page.waitForFunction(() => document.body.dataset.band === 'tap', null, { timeout: 15000 }); assert.ok(await page.isEnabled('#connect'));
+      await page.waitForFunction(() => document.body.dataset.band === 'live', null, { timeout: 30000 }); await page.waitForTimeout(1000); await live(txt);
+      assert.deepStrictEqual(await page.evaluate(() => [window.picks || 0, window.refused || 0]), [0, 0]);
     }),
     scene('the top button shows the sync: running, then caught up', { historyLocked: false, historyRecords: 1500, mtu: 185 }, async (page, txt) => {
       await page.evaluate(() => { window.seen = []; new MutationObserver(() => window.seen.push(document.getElementById('status').textContent)).observe(document.getElementById('status'), { childList: true, characterData: true, subtree: true }); });
