@@ -4962,9 +4962,9 @@
   const whole = (d, today) => d && d.strain != null && d.day < today && d.hrMin >= 600; // a day with enough heart rate to compare
 
   // everything the month's charts need, as plain numbers
-  function monthData(all, mo, today) {
+  function monthData(all, mo, today, list) {
     const by = {}; all.forEach((d) => { by[d.day] = d; });
-    const keys = monthDays(mo), ds = keys.map((k) => by[k] || null), types = {}, weeks = [];
+    const keys = list || monthDays(mo), ds = keys.map((k) => by[k] || null), types = {}, weeks = [];
     keys.forEach((k, i) => {
       if (!i || !wday(k)) weeks.push({ from: +k.slice(8), low: 0, high: 0 });
       const w = weeks[weeks.length - 1]; w.to = +k.slice(8);
@@ -5053,13 +5053,18 @@
   }
   const INK = { good: '#12a150', mid: '#d99a00', low: '#d42a2a', strain: '#0b7fc4', sleep: '#7189a8' };
   const dayTicks = (keys) => keys.map((k, i) => [i, String(+k.slice(8))]).filter((q, i) => i % 7 === 0);
-  function monthDoc(c, rows) {
-    const m = monthData(c.all, c.mo, c.today), items = [{ h: 'Averages' }, { table: [['', 'This month', 'Month before']].concat(rows), w: [0.5, 0.25, 0.25] }], has = (v) => some(v).length, lab = dayTicks(m.keys);
+  function weekDoc(c, rows) {
+    const keys = [6, 5, 4, 3, 2, 1, 0].map((q) => c.S.addDays(c.today, -q));
+    return Object.assign(monthDoc(c, rows, keys), { title: 'Weekly report', sub: c.shortDay(keys[0]) + ' to ' + c.shortDay(c.today) + c.tag });
+  }
+  // week: the seven days of a weekly report, else the whole month
+  function monthDoc(c, rows, week) {
+    const m = monthData(c.all, c.mo, c.today, week), items = [{ h: 'Averages' }, { table: [week ? ['', 'Last 7 days', '7 days before'] : ['', 'This month', 'Month before']].concat(rows), w: [0.5, 0.25, 0.25] }], has = (v) => some(v).length, lab = week ? week.map((k, i) => [i, WD[wday(k)] + ' ' + +k.slice(8)]) : dayTicks(m.keys);
     if (has(m.recovery)) items.push({ h: 'Recovery each day, %' }, { bars: m.recovery, hi: 100, color: INK.good, colors: m.recovery.map((x) => (x == null ? null : x >= 67 ? INK.good : x >= 34 ? INK.mid : INK.low)), labels: lab });
     if (has(m.asleep)) items.push({ h: 'Hours asleep each night, with the sleep needed as a line' }, { bars: m.asleep, hi: Math.ceil(Math.max(8, ...some(m.asleep), ...some(m.need))), color: INK.sleep, line: m.need, labels: lab });
     if (has(m.strain)) items.push({ h: 'Strain each day, 0 to 21' }, { bars: m.strain, hi: 21, color: INK.strain, colors: m.short.map((s) => (s ? '#9cc3da' : INK.strain)), labels: lab }); if (m.short.some(Boolean)) items.push({ p: 'Lighter bars: under 10 hours recorded, or today.' });
     if (m.types.length) items.push({ h: 'Activities' }, { table: [['', 'Times', 'Total time', 'Average strain']].concat(m.types.slice(0, 20).map((t) => [t.name, String(t.count), c.hm(t.min), t.strain.length ? c.n1(mean(t.strain)) : '--'])), w: [0.4, 0.2, 0.2, 0.2] });
-    [['hrv', 'Heart rate variability by month, ms'], ['rhr', 'Resting heart rate by month, bpm']].forEach(([k, h]) => { const v = m.half.map((q) => q[k]), s = some(v); if (s.length >= 2) items.push({ h }, { type: 'line', bars: v, lo: Math.floor((Math.min(...s) - 3) / 5) * 5, hi: Math.ceil((Math.max(...s) + 3) / 5) * 5, color: INK.strain, labels: m.half.map((q, i) => [i, monthName(q.mo, { month: 'short' })]) }); });
+    if (!week) [['hrv', 'Heart rate variability by month, ms'], ['rhr', 'Resting heart rate by month, bpm']].forEach(([k, h]) => { const v = m.half.map((q) => q[k]), s = some(v); if (s.length >= 2) items.push({ h }, { type: 'line', bars: v, lo: Math.floor((Math.min(...s) - 3) / 5) * 5, hi: Math.ceil((Math.max(...s) + 3) / 5) * 5, color: INK.strain, labels: m.half.map((q, i) => [i, monthName(q.mo, { month: 'short' })]) }); });
     return { title: 'Monthly report', sub: monthName(c.mo) + c.tag, foot: c.foot, items };
   }
   // days: the last 180, rows: the table app.js already shows
@@ -5070,7 +5075,7 @@
     items.push({ h: 'About these numbers' }, { p: 'Worked out from a wrist band by an app its owner made, not by a medical device. Heart rate variability is RMSSD, and resting heart rate is the calm part of sleep. Strain and steps leave out today and days with under 10 hours recorded.' + (c.foreign ? ' Some days come from an import of WHOOP\'s own data export.' : '') });
     return { title: 'Health report', sub: c.date + c.tag, foot: c.foot, items };
   }
-  const api = { charts, pick, pdf, monthDoc, healthDoc, monthData, widthOf };
+  const api = { charts, pick, pdf, monthDoc, weekDoc, healthDoc, monthData, widthOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.StrapReport = api;
 })(typeof window !== 'undefined' ? window : this);
 </script>
@@ -5079,7 +5084,13 @@
 (function () {
   'use strict';
   const S = window.StrapScores, $ = (id) => document.getElementById(id);
-  const MIN = 60000, HISTORY = 180;
+  const MIN = 60000, RECENT = 180, LONGEST = 1100; let HISTORY = RECENT; // days worked out; grows with the oldest record
+  // The last 180 days open at once from localStorage, which is small. Older ones live in IndexedDB.
+  const oldDays = (() => {
+    const open = () => new Promise((ok, no) => { const q = indexedDB.open('strap-days', 1); q.onupgradeneeded = () => q.result.createObjectStore('k'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
+    const run = (mode, f) => open().then((db) => new Promise((ok, no) => { const t = db.transaction('k', mode), q = f(t.objectStore('k')); t.oncomplete = () => { db.close(); ok(q.result); }; t.onerror = t.onabort = () => { db.close(); no(t.error); }; }));
+    return { get: () => run('readonly', (s) => s.get('days')).catch(() => null), put: (v) => run('readwrite', (s) => s.put(v, 'days')).catch((e) => console.log('older days not kept: ' + e)) };
+  })();
   const CALM = '#67aee6'; // low stress
   const COL = { good: '#16ec06', mid: '#ffde00', low: '#ff0026', strain: '#0093e7', sleep: '#7ba1bb', plain: '#8d969b', teal: '#00f19f', warn: '#ffa82b', track: '#343b40', line: '#64aee6' };
   const STAGE = { w: ['Awake', '#c9ced2'], l: ['Light', '#7ba1bb'], d: ['Deep', '#c06be0'], r: ['REM', '#6a7cf0'] };
@@ -5130,6 +5141,9 @@
       const last = S.dayKey(Date.now()); // always worked out, so its sleep can start the new day
       const redo = new Set(keys || []), keep = {}, none = { hr: [], rr: [] };
       const has = sample ? null : await store().extent();
+      HISTORY = has && has.from ? Math.max(RECENT, Math.min(LONGEST, Math.ceil((S.dayStart(last) - has.from) / 86400000) + 1)) : RECENT;
+      const edge = S.addDays(last, -RECENT); let oldNew = false;
+      if (HISTORY > RECENT) { const o = await oldDays.get(); if (o && o.tag === tag) c.days = Object.assign({}, o.days, c.days); }
       for (let i = HISTORY; i >= 0; i--) {
         const key = S.addDays(last, -i);
         const settled = c.days[key] && !redo.has(key) && i > 0 && c.days[key].at > S.dayWindow(key).to;
@@ -5142,12 +5156,16 @@
           const data = sample ? (sample.days[key] ? sample.days[key]() : { hr: [], rr: [] }) : has && has.from < reach && has.to >= w.from ? await store().range(w.from, reach) : none;
           let acts = actsOf(key).concat(carried);
           if (sample && key === today) { const t = Date.now(), past = (x) => x[0] < t; data.hr = data.hr.filter(past); data.rr = data.rr.filter(past); if (data.steps) data.steps = data.steps.filter(past); if (data.temp) data.temp = data.temp.filter(past); if (data.oxygen) data.oxygen = data.oxygen.filter(past); acts = (acts || []).filter((a) => a.end < t); }
-          keep[key] = Object.assign(S.analyzeDay(key, data, profileNow(), fixOf(key), acts), { at: Date.now() });
+          keep[key] = Object.assign(S.analyzeDay(key, data, profileNow(), fixOf(key), acts), { at: Date.now() }); if (key < edge) oldNew = true;
         } catch (e) { console.error('day ' + key, e); if (c.days[key]) keep[key] = c.days[key]; }
         if (i % 10 === 0) await new Promise((r) => setTimeout(r, 0));
       }
       c.days = keep;
-      if (sample) sample.cache = c; else write(CACHE, c);
+      if (sample) sample.cache = c;
+      else {
+        const part = (f) => ({ tag, days: Object.fromEntries(Object.entries(keep).filter((q) => f(q[0]))) }), was = read(CACHE, {}).days || {};
+        write(CACHE, part((k) => k >= edge)); if (HISTORY > RECENT && (oldNew || Object.keys(was).some((k) => k < edge))) await oldDays.put(part((k) => k < edge));
+      }
       days = S.finalize(Object.keys(keep).sort().map((k) => keep[k]), profileNow());
       const was = today; today = liveDay(); if (view === was || view > today) view = today;
       days.forEach((d) => { if (d.stress) { const q = stressDay(d); if (q.last != null) { d.stress.levels = q.sum.all; d.stress.last = q.last; } } });
@@ -5583,8 +5601,10 @@
   const whole = (k, ds) => (['steps', 'kcal', 'strain'].includes(k) ? ds.filter((d) => d.day < today && d.hrMin >= 600) : ds);
   const vs = (k, key) => S.versus(TOTALS.includes(k) ? days.filter((d) => d.day === (key || view) || d.hrMin >= 600) : days, key || view, MET[k].get, MET[k].better, MET[k].min);
   const val = (k, d) => { const v = MET[k].get(d); return v == null ? '--' : MET[k].fmt(v); };
-  const mrow = (k, d, o) => { const x = vs(k); return row(Object.assign({ icon: MET[k].icon, name: MET[k].name, value: val(k, d), arrow: x, metric: k, was: x.n < 4 || x.v == null ? '' : MET[k].fmt(x.mean) }, o)); };
-  const dash = () => { const l = read(DASH, null); return (l && !sample ? l : ['hrv', 'rhr', 'sleepPct', 'asleep', 'steps', 'kcal', 'resp', 'vo2']).filter((k) => MET[k]); };
+  const mrow = (k, d, o) => { if (!shown(k)) return ''; const x = vs(k); return row(Object.assign({ icon: MET[k].icon, name: MET[k].name, value: val(k, d), arrow: x, metric: k, was: x.n < 4 || x.v == null ? '' : MET[k].fmt(x.mean) }, o)); };
+  // Numbers you'd rather not see: gone from Home, Health, Trends, day pages and reports, still worked out.
+  const HIDE = 'strap.hidden.v1', KEEP = ['recovery', 'strain', 'sleepPct'], hidden = () => (sample ? [] : read(HIDE, [])), shown = (k) => !hidden().includes(k);
+  const dash = () => { const l = read(DASH, null); return (l && !sample ? l : ['hrv', 'rhr', 'sleepPct', 'asleep', 'steps', 'kcal', 'resp', 'vo2']).filter((k) => MET[k] && shown(k)); };
 
   // ---------- sentences: fixed rules on the real numbers, no AI ----------
   const listOf = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + (a.length > 2 ? ',' : '') + ' and ' + a[a.length - 1]);
@@ -5696,7 +5716,7 @@
     },
     month() {
       const p2 = today.split('-').map(Number), dt = new Date(p2[0], p2[1] - 1 - monthBack, 1, 12), key = (q) => S.dayKey(q.getTime()).slice(0, 7), mo = key(dt), mb = key(new Date(p2[0], p2[1] - 2 - monthBack, 1, 12)), of = (m) => allDays().filter((d) => d.day.slice(0, 7) === m && (d.hrMin || d.sleep)), a = of(mo), b = of(mb), avg = (l, k) => { const v = whole(k, l).map(MET[k].get).filter((x) => x != null); return v.length ? S.mean(v) : null; };
-      const line = (k) => { const x = avg(a, k), y = avg(b, k), flat = x == null || y == null || Math.abs(x - y) < (MET[k].min || 0), dir = flat ? 0 : x > y ? 1 : -1; return row({ icon: MET[k].icon, name: perDay(k), value: x == null ? '--' : MET[k].fmt(x), was: y == null ? '' : MET[k].fmt(y), arrow: y == null || x == null ? null : { dir, good: dir * (MET[k].better || 0) } }); }, box = (t, ks) => '<section class="card rows" style="margin-top:0;padding-bottom:4px"><h2 style="padding-top:12px">' + t + '</h2>' + ks.map(line).join('') + '</section>';
+      const line = (k) => { const x = avg(a, k), y = avg(b, k), flat = x == null || y == null || Math.abs(x - y) < (MET[k].min || 0), dir = flat ? 0 : x > y ? 1 : -1; return row({ icon: MET[k].icon, name: perDay(k), value: x == null ? '--' : MET[k].fmt(x), was: y == null ? '' : MET[k].fmt(y), arrow: y == null || x == null ? null : { dir, good: dir * (MET[k].better || 0) } }); }, box = (t, ks) => '<section class="card rows" style="margin-top:0;padding-bottom:4px"><h2 style="padding-top:12px">' + t + '</h2>' + ks.filter(shown).map(line).join('') + '</section>';
       const rc = [['Green', COL.good, (v) => v >= 67], ['Yellow', COL.mid, (v) => v >= 34 && v < 67], ['Red', COL.low, (v) => v < 34]].map((q) => [q[0], q[1], a.filter((d) => d.recovery != null && q[2](d.recovery)).length]), some = rc.some((q) => q[2]), J = allJournal();
       const imp = CATALOG.reduce((x, g) => x.concat(g[1]), []).concat(sample ? [] : read(ITEMS, []), whoopItems()).map((q) => [q[1], S.impact(a, J, q[0])]).filter((r) => r[1].diff != null && r[1].clear).sort((x, y) => Math.abs(y[1].diff) - Math.abs(x[1].diff)).slice(0, 5), first = (allDays().find((d) => d.hrMin || d.sleep) || { day: today }).day.slice(0, 7), G = a.length ? window.StrapReport.charts(repCtx(mo)) : null, zn = [0, 1, 2, 3, 4].map((i) => a.reduce((x, d) => x + zpart(d, i), 0));
       return '<div class="day" style="margin:-6px 0 14px"><button data-mon="1" aria-label="Earlier month"' + (mo <= first ? ' disabled' : '') + '>' + ic('back') + '</button><span>' + dt.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) + '</span><button data-mon="-1" aria-label="Later month"' + (monthBack ? '' : ' disabled') + '>' + ic('next') + '</button></div>' +
@@ -5718,7 +5738,10 @@
     },
     editDash() {
       const on = dash();
-      return card('Show on my dashboard', Object.keys(MET).map((k) => '<div class="q"><span>' + MET[k].name + '</span><div class="yn"><button data-dash="' + k + '" aria-pressed="' + on.includes(k) + '" aria-label="' + MET[k].name + '"' + (sample ? ' disabled' : '') + '>' + ic('check') + '</button></div></div>').join(''));
+      return card('Show on my dashboard', Object.keys(MET).filter(shown).map((k) => '<div class="q"><span>' + MET[k].name + '</span><div class="yn"><button data-dash="' + k + '" aria-pressed="' + on.includes(k) + '" aria-label="' + MET[k].name + '"' + (sample ? ' disabled' : '') + '>' + ic('check') + '</button></div></div>').join(''));
+    },
+    hideSet() {
+      return '<p class="sub" style="margin:0 0 14px">Hidden numbers leave Home, Health, Trends, the day pages and reports. They are still worked out, so nothing is lost when you show them again.</p>' + card('Show these numbers', Object.keys(MET).filter((k) => !KEEP.includes(k)).map((k) => '<div class="q"><span>' + MET[k].name + '</span><div class="yn"><button data-hide="' + k + '" aria-pressed="' + shown(k) + '" aria-label="Show ' + MET[k].name + '"' + (sample ? ' disabled' : '') + '>' + ic('check') + '</button></div></div>').join(''));
     },
     // the three score pages
     sleep() {
@@ -5854,7 +5877,7 @@
         return row({ icon, name, value: f(a.v), was: b ? f(b.v) : '', arrow: df == null ? null : { dir: flat ? 0 : df > 0 ? 1 : -1, good: flat ? 0 : (df > 0 ? 1 : -1) * (better || 0) } });
       };
       const rows = cmp('Recovery', 'heart', 'recovery', (v) => n0(v) + '%', 1) + cmp('Strain, full days', 'bolt', 'strain', n1) + cmp('Hours of sleep', 'moon', 'asleep', hm, 1) + cmp('Heart rate variability', 'hrv', 'hrv', n0, 1) + cmp('Resting heart rate', 'heart', 'rhr', n0, -1) + cmp('Stress awake', 'wave', 'stress', n1, -1);
-      return card('Strain & recovery', strainRecovery()) + (rows ? '<section class="card rows" style="margin-top:0"><h2 style="padding-top:12px">Weekly report</h2>' + rows + '<button class="m" data-tab="month"><span class="lab">Monthly report</span><span class="dimt" style="width:13px">' + ic('next') + '</span></button><div class="legend"><i class="ar up g"></i><i class="ar dn b"></i><span><b>Last 7 days</b> vs. the 7 before</span></div><p class="note">' + w.now.acts + (w.now.acts === 1 ? ' activity' : ' activities') + ' and ' + words(w.now.zones.reduce((a, b) => a + b, 0)) + ' in heart rate zones.</p></section>' : '') +
+      return card('Strain & recovery', strainRecovery()) + (rows ? '<section class="card rows" style="margin-top:0"><h2 style="padding-top:12px">Weekly report</h2>' + rows + '<button class="m" data-tab="month"><span class="lab">Monthly report</span><span class="dimt" style="width:13px">' + ic('next') + '</span></button><div class="legend"><i class="ar up g"></i><i class="ar dn b"></i><span><b>Last 7 days</b> vs. the 7 before</span></div><p class="note">' + w.now.acts + (w.now.acts === 1 ? ' activity' : ' activities') + ' and ' + words(w.now.zones.reduce((a, b) => a + b, 0)) + ' in heart rate zones.</p><button class="ghost" data-pdf="week" style="margin:4px 0 14px">Save the week as PDF</button></section>' : '') +
         [['Recovery', ['recovery', 'hrv', 'rhr', 'resp', 'spo2', 'temp']], ['Sleep', ['sleepPct', 'asleep', 'hoursPct', 'consistency', 'efficiency', 'sleepStress', 'restore', 'debt']], ['Strain', ['strain', 'zlow', 'zhigh', 'strength', 'steps', 'kcal', 'vo2']], ['Stress', ['stress', 'stressCalm', 'stressSleep']]].map((g) => '<section class="card rows" style="margin-top:0;padding-bottom:4px"><h2 style="padding-top:12px">' + g[0] + '</h2>' + g[1].map((k) => mrow(k, dayOf(today), { arrow: vs(k, today) })).join('') + '</section>').join('');
     },
     journal() {
@@ -5937,7 +5960,7 @@
     },
   };
   if (LOG) Object.assign(screens, LOG.screens);
-  const TITLE = { sleep: '@', recovery: '@', strain: '@', activity: '#', metric: '#', sleepMore: 'Sleep insights', recoveryMore: 'Recovery', strainMore: 'Strain', outlook: 'Daily outlook', editDash: 'My dashboard', health: 'Health', monitor: 'Health monitor', healthspan: 'Healthspan', stress: 'Stress monitor', stressSet: 'Stress settings', settings: 'Settings', breathe: 'Breathing', planner: 'Tonight\'s sleep', plus: 'Add', log: 'Add activity', trends: 'Trends', journal: 'Journal', insights: 'Journal insights', more: 'More', you: 'Your details', band: 'Band', heart: 'Heart rate', streaks: 'Streaks', badges: 'Achievements', profile: 'Profile', review: 'Year in Review', highlights: 'Highlights', month: 'Monthly report', report: 'Health report', habits: 'Habit calendar', editPlan: 'My plan', whoop: 'WHOOP history', whoopDay: 'WHOOP day' };
+  const TITLE = { sleep: '@', recovery: '@', strain: '@', activity: '#', metric: '#', sleepMore: 'Sleep insights', recoveryMore: 'Recovery', strainMore: 'Strain', outlook: 'Daily outlook', editDash: 'My dashboard', health: 'Health', monitor: 'Health monitor', healthspan: 'Healthspan', stress: 'Stress monitor', stressSet: 'Stress settings', settings: 'Settings', hideSet: 'Hide numbers', breathe: 'Breathing', planner: 'Tonight\'s sleep', plus: 'Add', log: 'Add activity', trends: 'Trends', journal: 'Journal', insights: 'Journal insights', more: 'More', you: 'Your details', band: 'Band', heart: 'Heart rate', streaks: 'Streaks', badges: 'Achievements', profile: 'Profile', review: 'Year in Review', highlights: 'Highlights', month: 'Monthly report', report: 'Health report', habits: 'Habit calendar', editPlan: 'My plan', whoop: 'WHOOP history', whoopDay: 'WHOOP day' };
   if (LOG) Object.assign(TITLE, LOG.TITLE);
   const INFO = {
     sleep: ['Sleep performance', 'Four parts: hours against need (50%), consistency over four days (20%), efficiency (15%) and high stress while asleep (15%). 85 and up is optimal, 70 to 84 sufficient.', 'The parts and their thresholds are the ones WHOOP publishes. The weights are our own estimate, because WHOOP\'s are private.'],
@@ -5979,18 +6002,19 @@
   const AMT = LOG ? LOG.AMT : { alcohol: ['Drinks', 20], caffeine: ['Cups', 12], water: ['Glasses', 20], protein: ['Portions', 10], veg: ['Portions', 12], nicotine: ['Times', 40] };
   const perDay = (k) => MET[k].name + (k === 'steps' || k === 'kcal' ? ' a day' : '');
   // What src/report.js needs from here.
-  const repCtx = (mo) => ({ all: allDays(), mo, today, chart, card, esc, COL, ZCOL, n0, n1, hm, shortDay, date: dateOf(today, { day: 'numeric', month: 'long', year: 'numeric' }), tag: sample ? ' · SAMPLE DATA, INVENTED NUMBERS' : '', foreign: !!(WH() && !sample && WH().asDays().length), foot: NAME + ', consumer estimates, not a medical test.' + (sample ? ' Sample data, invented numbers.' : '') });
+  const repCtx = (mo) => ({ S, all: allDays(), mo, today, chart, card, esc, COL, ZCOL, n0, n1, hm, shortDay, date: dateOf(today, { day: 'numeric', month: 'long', year: 'numeric' }), tag: sample ? ' · SAMPLE DATA, INVENTED NUMBERS' : '', foreign: !!(WH() && !sample && WH().asDays().length), foot: NAME + ', consumer estimates, not a medical test.' + (sample ? ' Sample data, invented numbers.' : '') });
   const monthAt = (back) => { const p = today.split('-').map(Number); return S.dayKey(new Date(p[0], p[1] - 1 - back, 1, 12).getTime()).slice(0, 7); };
   // Makes the file here on the phone and hands it to the share sheet; where that can't take files, a link opens it.
   async function sharePdf(which) {
     const mo = monthAt(monthBack), c = repCtx(mo), R = window.StrapReport, of = (m) => c.all.filter((d) => d.day.slice(0, 7) === m && (d.hrMin || d.sleep)), avg = (m, k) => { const v = whole(k, of(m)).map(MET[k].get).filter((x) => x != null); return v.length ? MET[k].fmt(S.mean(v)) : '--'; };
-    const doc = which === 'month' ? R.monthDoc(c, ['recovery', 'hrv', 'rhr', 'resp', 'spo2', 'temp', 'sleepPct', 'asleep', 'consistency', 'efficiency', 'strain', 'steps', 'kcal'].map((k) => [perDay(k) + (MET[k].unit ? ', ' + MET[k].unit : ''), avg(mo, k), avg(monthAt(monthBack + 1), k)])) : R.healthDoc(c, reportRows(), last(30, today, true).map((d, i) => Object.assign({ day: S.addDays(today, i - 29) }, d)));
-    const name = (which === 'month' ? 'monthly-report-' + mo : 'health-report-' + today) + '.pdf', blob = new Blob([R.pdf(doc)], { type: 'application/pdf' }), file = typeof File === 'function' ? new File([blob], name, { type: 'application/pdf' }) : null;
+    const wk = S.week(days, today), wr = [['Recovery', 'recovery', (v) => n0(v) + '%'], ['Strain, full days', 'strain', n1], ['Hours of sleep', 'asleep', hm], ['Heart rate variability, ms', 'hrv', n0], ['Resting heart rate, bpm', 'rhr', n0], ['Stress awake', 'stress', n1]].filter((q) => shown(q[1]) && wk.now[q[1]]).map((q) => [q[0], q[2](wk.now[q[1]].v), wk.before[q[1]] ? q[2](wk.before[q[1]].v) : '--']);
+    const doc = which === 'week' ? R.weekDoc(c, wr) : which === 'month' ? R.monthDoc(c, ['recovery', 'hrv', 'rhr', 'resp', 'spo2', 'temp', 'sleepPct', 'asleep', 'consistency', 'efficiency', 'strain', 'steps', 'kcal'].filter(shown).map((k) => [perDay(k) + (MET[k].unit ? ', ' + MET[k].unit : ''), avg(mo, k), avg(monthAt(monthBack + 1), k)])) : R.healthDoc(c, reportRows(), last(30, today, true).map((d, i) => Object.assign({ day: S.addDays(today, i - 29) }, d)));
+    const name = (which === 'week' ? 'weekly-report-' + today : which === 'month' ? 'monthly-report-' + mo : 'health-report-' + today) + '.pdf', blob = new Blob([R.pdf(doc)], { type: 'application/pdf' }), file = typeof File === 'function' ? new File([blob], name, { type: 'application/pdf' }) : null;
     try { if (file && navigator.canShare && navigator.canShare({ files: [file] })) return await navigator.share({ files: [file] }); } catch (e) { if (e && e.name === 'AbortError') return; }
     const link = URL.createObjectURL(blob), el = document.createElement('div'); el.className = 'sheet'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Your report'); el.innerHTML = '<div><h3 style="margin:0">Your report is ready</h3><p>It was made on this phone. Nothing was sent anywhere.</p><a class="primary" style="display:block;text-align:center;text-decoration:none" href="' + link + '" download="' + name + '">Save the PDF</a><button class="ghost" style="margin-top:10px">Close</button></div>'; el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('button')) { el.remove(); URL.revokeObjectURL(link); } }); document.body.appendChild(el);
   }
   function reportRows() {
-    return ['rhr', 'hrv', 'resp', 'spo2', 'temp', 'asleep', 'sleepPct', 'recovery', 'strain', 'steps', 'vo2'].map((k) => { const f = MET[k].fmt, q = (n) => { const v = whole(k, last(n)).map(MET[k].get).filter((x) => x != null); return v.length ? [f(S.mean(v)), v.length > 1 ? f(Math.min(...v)) + ' - ' + f(Math.max(...v)) : '1 day'] : ['--', '']; }; return [perDay(k) + (MET[k].unit ? ', ' + MET[k].unit : k === 'vo2' ? ', ml/kg/min' : ''), q(30), q(180)]; });
+    return ['rhr', 'hrv', 'resp', 'spo2', 'temp', 'asleep', 'sleepPct', 'recovery', 'strain', 'steps', 'vo2'].filter(shown).map((k) => { const f = MET[k].fmt, q = (n) => { const v = whole(k, last(n)).map(MET[k].get).filter((x) => x != null); return v.length ? [f(S.mean(v)), v.length > 1 ? f(Math.min(...v)) + ' - ' + f(Math.max(...v)) : '1 day'] : ['--', '']; }; return [perDay(k) + (MET[k].unit ? ', ' + MET[k].unit : k === 'vo2' ? ', ml/kg/min' : ''), q(30), q(180)]; });
   }
   // A picture of the day's rings or of one activity, drawn here and handed to the phone's share sheet.
   async function shareCard(kind) {
@@ -6030,7 +6054,7 @@
   const liveCard = () => (sample ? '' : '<section class="card lv1"><span class="co hb">' + ic('heart') + '</span><span class="lab">Live heart rate<em class="liveZ"></em></span>' + ($('liveBox').classList.contains('hidden') ? '<button class="ghost" id="goConnect">Connect</button>' : '<span class="num"><span class="liveHr">' + esc($('hr').textContent) + '</span><small>bpm</small></span><svg class="liveL" viewBox="0 0 300 56" preserveAspectRatio="none" aria-hidden="true"></svg>') + '</section>');
   // Skin temperature is read against your own normal, once there is one.
   const vName = (x) => (x.k === 'temp' && x.lo != null ? 'Skin temp (from baseline)' : MET[x.k].name), vVal = (x) => { if (x.value == null) return '--'; if (x.k !== 'temp' || x.lo == null) return MET[x.k].fmt(x.value); const v = Math.round((x.value - (x.lo + x.hi) / 2) * 10) / 10; return (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1); };
-  const vitalsOf = (d) => ['resp', 'rhr', 'hrv', 'spo2', 'temp'].map((k) => { const x = Object.assign({ k }, (d.vitals && d.vitals[k]) || {}); if (k === 'temp') ['value', 'lo', 'hi', 'mid'].forEach((q) => { x[q] = tempOf(x[q]); }); return x; });
+  const vitalsOf = (d) => ['resp', 'rhr', 'hrv', 'spo2', 'temp'].filter(shown).map((k) => { const x = Object.assign({ k }, (d.vitals && d.vitals[k]) || {}); if (k === 'temp') ['value', 'lo', 'hi', 'mid'].forEach((q) => { x[q] = tempOf(x[q]); }); return x; });
   function zoneCard(z, say) {
     const names = [byMax() ? '50-60%' : '40-60%', '60-70%', '70-80%', '80-90%', '90-100%'], cols = ZCOL, sum = z.reduce((a, b) => a + b, 0) || 1;
     return card('Heart rate zones', [4, 3, 2, 1, 0].map((i) => barRow('Zone ' + (i + 1), cols[i], z[i], (100 * z[i]) / sum, names[i])).join('') + '<p class="note">' + (say || '') + (byMax() ? 'Percent of your maximum heart rate.' : 'Percent of the range between your resting and maximum heart rate.') + '</p>');
@@ -6097,7 +6121,7 @@
   function settings() {
     const two = (k, name, l, on, note) => '<section class="card"><h2>' + name + '</h2><div class="half" style="margin-top:12px">' + l.map((x, i) => '<button class="ghost" data-set="' + k + ':' + x[0] + '" aria-pressed="' + (i === on) + '"' + (sample ? ' disabled' : '') + '>' + x[1] + '</button>').join('') + '</div>' + (note ? '<p class="note" style="margin-top:12px">' + note + '</p>' : '') + '</section>';
     const l = (icon, name, sub, to) => row({ icon, name, sub, tab: to, extra: '<span class="dimt" style="width:13px">' + ic('next') + '</span>' });
-    return '<section class="card rows" style="margin-top:0;padding-bottom:4px">' + l('person', 'Your details', 'Name, age, height, weight, max heart rate', 'you') + l('bars', 'Home dashboard', 'Choose which numbers show', 'editDash') + l('target', 'My plan', 'The goals on Home', 'editPlan') + l('wave', 'Stress monitor', 'Chart, comparison, How it works', 'stressSet') + '</section>' +
+    return '<section class="card rows" style="margin-top:0;padding-bottom:4px">' + l('person', 'Your details', 'Name, age, height, weight, max heart rate', 'you') + l('bars', 'Home dashboard', 'Choose which numbers show', 'editDash') + l('gear', 'Hide numbers', hidden().length ? hidden().length + ' hidden' : 'Leave out what you don\'t want to see', 'hideSet') + l('target', 'My plan', 'The goals on Home', 'editPlan') + l('wave', 'Stress monitor', 'Chart, comparison, How it works', 'stressSet') + '</section>' +
       two('units', 'Units', [['si', 'kg, cm, °C'], ['us', 'lb, in, °F']], imperial() ? 1 : 0) + two('zoneBy', 'Heart rate zones', [['reserve', 'Share of your range'], ['max', 'Share of maximum']], byMax() ? 1 : 0, 'Your range runs from resting to maximum heart rate, as WHOOP counts zones. Strain and body age stay the same either way.');
   }
   const HOW = 'strap.how.v1', SOPT = 'strap.stress.v1'; let howOff = false, sOpt = null; // sample choices are not saved
@@ -6208,7 +6232,7 @@
       const c = ls.map((l) => now.filter(l[2]).length);
       br = '<h2 style="margin-top:22px">Breakdown <span class="dimt">(days)</span></h2><div class="bb">' + c.map((q, i) => (q ? '<i style="flex:' + q + ';background:' + ls[i][1] + '"></i>' : '')).join('') + '</div>' + ls.map((l, i) => '<div class="bl1"><u style="background:' + l[1] + '"></u><b class="num">' + c[i] + 'x</b> ' + l[0] + '</div>').join('');
     }
-    return '<label class="pick"><span class="ic">' + ic(m.icon) + '</span><select id="mPick" aria-label="Metric">' + Object.keys(MET).map((k) => '<option value="' + k + '"' + (k === metric ? ' selected' : '') + '>' + MET[k].name + '</option>').join('') + '</select>' + ic('next') + '</label>' +
+    return '<label class="pick"><span class="ic">' + ic(m.icon) + '</span><select id="mPick" aria-label="Metric">' + Object.keys(MET).filter((k) => shown(k) || k === metric).map((k) => '<option value="' + k + '"' + (k === metric ? ' selected' : '') + '>' + MET[k].name + '</option>').join('') + '</select>' + ic('next') + '</label>' +
       '<div class="tv"><div><div class="lab">' + (m.sum ? (span === 'W' ? 'Weekly total' : 'Avg. weekly total') : 'Average') + '</div><div class="num">' + (a == null ? '--' : m.fmt(a)) + (m.unit && a != null ? '<small>' + m.unit + '</small>' : '') + '</div>' + (pc == null ? '' : '<span class="dl1 ' + (good > 0 ? 'g' : good < 0 ? 'b' : '') + '">' + (pc > 0 ? '▲ ' : pc < 0 ? '▼ ' : '') + Math.abs(pc) + '% vs. prior ' + per + '</span>') + '</div>' +
       '<div class="tr"><div class="seg">' + ['W', 'M', '6M'].map((x) => '<button data-span="' + x + '" aria-pressed="' + (x === span) + '" aria-label="' + { W: 'Week', M: 'Month', '6M': '6 months' }[x] + '">' + x + '</button>').join('') + '</div><div class="rg"><button data-shift="1" aria-label="Earlier"' + (from <= first ? ' disabled' : '') + '>' + ic('back') + '</button><span>' + sh(from) + ' - ' + sh(end) + '</span><button data-shift="-1" aria-label="Later"' + (spanBack ? '' : ' disabled') + '>' + ic('next') + '</button></div></div></div>' +
       '<p class="say">' + text + '</p>' + (band && span !== '6M' ? '<div class="ky"><span><u style="background:rgba(255,255,255,.2)"></u>Typical range</span></div>' : metric === 'hoursPct' ? (span === '6M' ? '' : twoAvg(n, end) + keyOf(metric)) : keyOf(metric)) + trend(metric, n, end, band) + (n <= 60 && last(n, end, 1).some((d) => isShort(metric, d)) ? '<div class="legend"><i class="k" style="background:' + DIM + '"></i>Today, or under 10 hours recorded: not in the average</div>' : '') + whoopNote(last(n, end, 1)) + br + '<section class="card" style="margin-top:22px"><h2>What it is</h2><p class="sub">' + m.about + '</p></section>' +
@@ -6287,7 +6311,7 @@
   }
 
   // ---------- navigation ----------
-  const HOME = { health: 'health', monitor: 'health', healthspan: 'health', stress: 'health', stressSet: 'health', settings: 'more', breathe: 'health', trends: 'trends', plus: 'plus', log: 'plus', more: 'more', journal: 'more', insights: 'more', you: 'more', band: 'more', habits: 'more', badges: 'more', profile: 'more', review: 'more', highlights: 'more', month: 'more', report: 'more', whoop: 'more', whoopDay: 'more' };
+  const HOME = { health: 'health', monitor: 'health', healthspan: 'health', stress: 'health', stressSet: 'health', settings: 'more', hideSet: 'more', breathe: 'health', trends: 'trends', plus: 'plus', log: 'plus', more: 'more', journal: 'more', insights: 'more', you: 'more', band: 'more', habits: 'more', badges: 'more', profile: 'more', review: 'more', highlights: 'more', month: 'more', report: 'more', whoop: 'more', whoopDay: 'more' };
   if (LOG) Object.assign(HOME, LOG.HOME);
   const ROOTS = ['today', 'health', 'trends', 'more', 'plus'], stack = [];
   const breathe = { start: 0, kind: 'calm' };
@@ -6345,6 +6369,7 @@
     if (b.dataset.metric) { spanBack = 0; if (tab === 'metric') metric = b.dataset.metric; else { const m = metric; metric = b.dataset.metric; show('metric'); stack[stack.length - 1][1] = m; } }
     else if (b.dataset.act) { actOpen = b.dataset.act; show('activity'); }
     else if (b.dataset.seen) { tick(b.dataset.seen); render(); }
+    else if (b.dataset.hide) { const l = hidden(), k = b.dataset.hide; write(HIDE, l.includes(k) ? l.filter((x) => x !== k) : l.concat(k)); const at = scrollY; render(); scrollTo(0, at); }
     else if (b.dataset.dash) { const l = dash(), k = b.dataset.dash; write(DASH, l.includes(k) ? l.filter((x) => x !== k) : l.concat(k)); render(); }
     else if (b.dataset.pick) { const l = picked(), k = b.dataset.pick; write(PICKED, l.includes(k) ? l.filter((x) => x !== k) : l.concat(k)); render(); }
     else if (b.dataset.breathe) { breathe.kind = b.dataset.breathe; show('breathe'); }
