@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 14; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 15; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -469,9 +469,10 @@
         return Object.assign({}, a, { hist: h.hist, secs: Math.round(h.secs), avg: h.avg, max: h.max });
       });
     }
+    const walked = (a, b) => { let n = 0; for (let i = 1; i < st.length; i++) { if (st[i][0] <= a || st[i][0] > b) continue; const x = (st[i][1] - st[i - 1][1] + 65536) % 65536; if (x < 30000 && x <= 15 + (5 * (st[i][0] - st[i - 1][0])) / 1000) n += x; } return n; };
     const st = (data.steps || []).filter((x) => x[0] >= ds && x[0] < de);
     // a rise faster than anyone walks is the counter starting over or misread, not steps
-    if (st.length > 1) { let n = 0; for (let i = 1; i < st.length; i++) { const x = (st[i][1] - st[i - 1][1] + 65536) % 65536; if (x < 30000 && x <= 15 + (5 * (st[i][0] - st[i - 1][0])) / 1000) n += x; } out.steps = n; }
+    if (st.length > 1) { out.steps = walked(ds, de); (out.workouts || []).forEach((w) => { if (st[0][0] <= w.start + 5 * MIN && st[st.length - 1][0] >= w.end - 5 * MIN) w.steps = walked(w.start, w.end); }); }
     return out;
   }
   function histOf(rows) { // seconds at each heart rate; one sample stands for 3 s at most
@@ -879,9 +880,9 @@
     const month = cut(0, 30), n = nights(month);
     if (!age || n < 21) return { nights: n, age: null };
     // as WHOOP describes it: the age from six months, the pace from the last 30 days against them
-    const h = healthYears(cut(0, 180)), now = nights(cut(30, 180)) >= 21 ? healthYears(month) : null;
+    const h = healthYears(cut(0, 180)), m30 = healthYears(month), now = nights(cut(30, 180)) >= 21 ? m30 : null;
     // pace: 1 is steady; each half year gained or lost against the six months moves it by a quarter
-    return { nights: n, age: age + h.years, years: h.years, rows: h.rows, pace: now ? clamp(1 + (now.years - h.years) / 2, -1, 3) : null };
+    return { nights: n, age: age + h.years, years: h.years, rows: h.rows.map((r) => Object.assign({ now: (m30.rows.find((q) => q.id === r.id) || {}).value }, r)), pace: now ? clamp(1 + (now.years - h.years) / 2, -1, 3) : null };
   }
 
   // Journal: recovery the morning after "yes" days against "no" days. Needs
