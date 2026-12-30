@@ -10,6 +10,7 @@ import * as records from '../functions/api/records.js';
 import * as journal from '../functions/api/journal.js';
 import { createRequire } from 'node:module';
 import * as exp from '../functions/api/export.js';
+import * as whoop from '../functions/api/whoop.js';
 
 function fakeD1() {
   const db = new DatabaseSync(':memory:');
@@ -122,5 +123,21 @@ await t('journal keeps the newest answers for a day', async () => {
 await t('export returns every sample as CSV', async () => {
   const r = await call(exp, 'GET', '/api/export', { env, key: KEY });
   assert.strictEqual(r.data.trim().split('\n').length, 1 + 61 + 2);
+});
+await t('WHOOP export rows: key needed, repeat is a no-op, pages come back in order', async () => {
+  const row = (i) => ({ kind: 'cycle', key: String(1762100000000 + i * 86400000), day: '2026-11-' + String(3 + (i % 20)).padStart(2, '0'), data: { kind: 'cycle', rec: 50 + (i % 40) } });
+  assert.strictEqual((await call(whoop, 'POST', '/api/whoop', { env, body: { rows: [row(0)] } })).status, 401);
+  assert.strictEqual((await call(whoop, 'GET', '/api/whoop', { env })).status, 401);
+  assert.strictEqual((await call(whoop, 'POST', '/api/whoop', { env, body: { rows: [{ kind: 'band', key: '1', day: '', data: {} }] }, key: KEY })).status, 400);
+  assert.strictEqual((await call(whoop, 'POST', '/api/whoop', { env, body: { rows: Array.from({ length: 501 }, (_, i) => row(i)) }, key: KEY })).status, 400);
+  const all = Array.from({ length: 620 }, (_, i) => row(i));
+  for (let i = 0; i < all.length; i += 500) assert.strictEqual((await call(whoop, 'POST', '/api/whoop', { env, body: { rows: all.slice(i, i + 500) }, key: KEY })).status, 200);
+  assert.strictEqual((await call(whoop, 'POST', '/api/whoop', { env, body: { rows: all.slice(0, 10) }, key: KEY })).status, 200);
+  const j = { kind: 'journal', key: '1762100000000|Have any alcoholic drinks?', day: '2026-11-03', data: { kind: 'journal', yes: false } };
+  await call(whoop, 'POST', '/api/whoop', { env, body: { rows: [j, Object.assign({}, row(1), { data: { kind: 'cycle', rec: 99 } })] }, key: KEY });
+  const got = []; let after = '';
+  for (;;) { const r = await call(whoop, 'GET', '/api/whoop?after=' + encodeURIComponent(after), { env, key: KEY }); got.push(...r.data.rows); if (!r.data.next) break; after = r.data.next; }
+  assert.strictEqual(got.length, 621); assert.strictEqual(new Set(got.map((r) => r.kind + r.key)).size, 621);
+  assert.strictEqual(got.find((r) => r.key === row(1).key).data.rec, 99); assert.strictEqual(got.find((r) => r.kind === 'journal').data.yes, false);
 });
 console.log(n + ' passed');

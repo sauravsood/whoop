@@ -72,6 +72,19 @@
   const at = (key, hhmm) => { const p = hhmm.split(':').map(Number), d = new Date(S.dayStart(key)); d.setHours(p[0], p[1]); return d.getTime(); };
   const profileNow = () => (sample ? sample.first ? {} : { age: 40, sex: 'm', weight: 75, height: 178, wakeGoal: '06:45' } : profile);
   const dayOf = (key) => days.find((d) => d.day === key) || { day: key, hrMin: 0, vitals: {}, need: { total: 456, base: 456, debt: 0, extra: 0, nap: 0 } };
+  // WHOOP's own values for a day, from its data export (src/whoop.js). Always
+  // labelled as WHOOP's, never used in this app's own scores.
+  const WH = () => (sample ? null : window.StrapWhoop || null);
+  let whoopMsg = '';
+  const whoopSays = (key, what) => {
+    const w = WH() && WH().day(key); if (!w) return '';
+    const y = w.cycle || {}, s = w.sleeps.find((x) => !x.nap) || {};
+    const v = what === 'recovery' ? [['Recovery', y.rec == null ? null : y.rec + '%'], ['HRV', y.hrv == null ? null : n0(y.hrv) + ' ms'], ['Resting', y.rhr == null ? null : n0(y.rhr) + ' bpm']]
+      : what === 'strain' ? [['Day strain', y.strain == null ? null : n1(y.strain)], ['Calories', y.kcal == null ? null : n0(y.kcal)], ['Activities', w.workouts.length ? w.workouts.map((x) => esc(x.name || 'Activity') + ' ' + n1(x.strain)).join(', ') : null]]
+      : [['Sleep performance', s.perf == null ? null : s.perf + '%'], ['Asleep', s.asleep == null ? null : hm(s.asleep)], ['Deep / REM', s.deep == null ? null : hm(s.deep) + ' / ' + hm(s.rem)]];
+    const got = v.filter((x) => x[1] != null); if (!got.length) return '';
+    return '<button class="card wsays" data-tab="whoop"><h3>WHOOP said</h3>' + got.map((x) => '<div class="q"><span>' + x[0] + '</span><b class="num">' + x[1] + '</b></div>').join('') + '<p class="note">From your WHOOP export, not worked out here.</p></button>';
+  };
   function redoFrom(key) { const k = [key]; if (key < today) k.push(S.addDays(key, 1)); return refresh(k); }
 
   // ---------- formatting ----------
@@ -544,17 +557,17 @@
     sleep() {
       const d = dayOf(view);
       return hero({ frac: d.sleepPct == null ? null : d.sleepPct / 100, color: COL.sleep, text: d.sleepPct == null ? '--' : d.sleepPct + '<small>%</small>', label: 'Sleep performance', level: d.sleepPct == null ? null : S.levelOf('perf', d.sleepPct), sub: '' }) +
-        '<section class="card rows notch">' + SLP.map(([k, id]) => row({ icon: MET[k].icon, name: MET[k].name, extra: levels(S.levelOf(id, MET[k].get(d))), value: val(k, d), metric: k })).join('') + LV + '</section>' + gbox(sleepText(d), 'Explore my sleep insights', 'sleepMore') + (d.sleep ? '<div class="ch" style="margin:28px 0 12px"><div><h3 style="margin:0">' + (view === today ? 'Last night\'s sleep' : 'The night') + '</h3><p class="note" style="margin:2px 0 0"><b>' + dayName(view) + '</b> vs. prior 30 days</p></div><button class="cz" data-tab="sleepMore" data-to="editSleep">Edit ' + ic('pencil') + '</button></div>' + sleepParts(d) : '') + weekly(['sleepPct', 'hoursPct', 'restore', 'consistency', 'inBed', 'efficiency', 'debt']);
+        '<section class="card rows notch">' + SLP.map(([k, id]) => row({ icon: MET[k].icon, name: MET[k].name, extra: levels(S.levelOf(id, MET[k].get(d))), value: val(k, d), metric: k })).join('') + LV + '</section>' + gbox(sleepText(d), 'Explore my sleep insights', 'sleepMore') + (d.sleep ? '<div class="ch" style="margin:28px 0 12px"><div><h3 style="margin:0">' + (view === today ? 'Last night\'s sleep' : 'The night') + '</h3><p class="note" style="margin:2px 0 0"><b>' + dayName(view) + '</b> vs. prior 30 days</p></div><button class="cz" data-tab="sleepMore" data-to="editSleep">Edit ' + ic('pencil') + '</button></div>' + sleepParts(d) : '') + whoopSays(view, 'sleep') + weekly(['sleepPct', 'hoursPct', 'restore', 'consistency', 'inBed', 'efficiency', 'debt']);
     },
     recovery() {
       const d = dayOf(view), ln = learning(d);
       return hero({ frac: d.recovery == null ? null : d.recovery / 100, color: COL[d.band], learn: ln, text: ln ? ofN(ln) : d.recovery == null ? '--' : d.recovery + '<small>%</small>', label: ln ? 'Nights recorded' : 'Recovery', sub: d.recovery != null ? whyRecovery(d) : '' }) +
-        '<section class="card rows notch">' + ['hrv', 'rhr', 'resp', 'sleepPct'].map((k) => mrow(k, d)).join('') + VS + '</section>' + gbox(recoveryText(d), 'Break down my recovery', 'recoveryMore') + weekly(['recovery', 'hrv', 'rhr', 'resp', 'sleepPct']);
+        '<section class="card rows notch">' + ['hrv', 'rhr', 'resp', 'sleepPct'].map((k) => mrow(k, d)).join('') + VS + '</section>' + gbox(recoveryText(d), 'Break down my recovery', 'recoveryMore') + whoopSays(view, 'recovery') + weekly(['recovery', 'hrv', 'rhr', 'resp', 'sleepPct']);
     },
     strain() {
       const d = dayOf(view), t = d.target;
       return hero({ frac: d.strain == null ? null : d.strain / 21, color: COL.strain, text: n1(d.strain), label: 'Day strain', band: t && [t.lo / 21, t.hi / 21], tick: t && t.mid / 21, sub: d.strain != null ? whyStrain(d) : '' }) +
-        '<section class="card rows notch">' + ['zlow', 'zhigh', 'strength', 'steps'].map((k) => mrow(k, d)).join('') + VS + '</section>' + (d.strain == null && d.hrMin && !profileNow().age ? gbox('Strain is measured against your maximum heart rate, which starts from your age.', 'Add my age', 'you') : gbox(strainText(d), 'Explore my strain', 'strainMore')) + weekly(['strain', 'zlow', 'zhigh', 'steps', 'kcal', 'strength']);
+        '<section class="card rows notch">' + ['zlow', 'zhigh', 'strength', 'steps'].map((k) => mrow(k, d)).join('') + VS + '</section>' + (d.strain == null && d.hrMin && !profileNow().age ? gbox('Strain is measured against your maximum heart rate, which starts from your age.', 'Add my age', 'you') : gbox(strainText(d), 'Explore my strain', 'strainMore')) + whoopSays(view, 'strain') + weekly(['strain', 'zlow', 'zhigh', 'steps', 'kcal', 'strength']);
     },
     sleepMore() {
       const d = dayOf(view), s = d.sleep, t = (x) => { const e = new Date(x); return pad(e.getHours()) + ':' + pad(e.getMinutes()); };
@@ -686,9 +699,31 @@
           : card('', '<p class="sub">A habit shows up once it has 5 "yes" and 5 "no" days, each followed by a recovery score.</p>')) +
         (locked.length ? '<h2 class="gh">Keep logging to unlock</h2><p class="note" style="margin:0 0 10px">' + (days.some((d) => d.recovery != null) ? 'A day counts once the next morning has a recovery score.' : 'A day counts once the next morning has a recovery score. Yours start after 4 nights, so everything reads 0 until then.') + '</p>' + locked.map((r) => '<div class="card lk1"><b>' + esc(r[0]) + '</b>' + [['Yes', r[1].yes], ['No', r[1].no]].map((q) => '<span>' + q[0] + ' <i>' + [0, 1, 2, 3, 4].map((i) => '<u' + (i < q[1] ? ' class="on"' : '') + '></u>').join('') + '</i><b class="num">' + Math.min(5, q[1]) + '/5</b></span>').join('') + '</div>').join('') : '');
     },
+    whoop() {
+      const X = WH(), st = X ? X.stats() : null, all = X ? X.days() : [], c = st ? st.counts : {};
+      const pick = '<label class="ghost wpick" for="whoopFile">' + (all.length ? 'Import a newer export' : 'Import WHOOP export') + '</label><input type="file" id="whoopFile" accept=".zip,.csv,application/zip,text/csv" multiple hidden>';
+      let h = card('From WHOOP\'s own app', '<p class="sub">In the WHOOP app: More, App Settings, Data Export. WHOOP emails a link. Open it, save the zip to Files, then pick it here. Importing again is safe: nothing is counted twice.</p>' + pick +
+        (whoopMsg ? '<p class="note wmsg">' + whoopMsg + '</p>' : '') +
+        (all.length ? '<p class="note">' + dateOf(st.from, { day: 'numeric', month: 'short', year: 'numeric' }) + ' to ' + dateOf(st.to, { day: 'numeric', month: 'short', year: 'numeric' }) + ': ' + c.cycle + ' days, ' + c.sleep + ' sleeps, ' + c.workout + (c.workout === 1 ? ' activity, ' : ' activities, ') + c.journal + ' journal answers. These are WHOOP\'s numbers, shown apart from what this app works out.</p>' : ''));
+      if (!all.length) return h;
+      // Overlap: the same day scored by WHOOP and by this app.
+      const both = all.filter((w) => w.cycle && days.some((d) => d.day === w.day && d.hrMin > 60)).slice(-14).reverse();
+      if (both.length) h += card('WHOOP vs this app', '<div class="scroll"><table><tr><th>Day</th><th>Recovery</th><th>Strain</th><th>HRV</th><th>Resting</th><th>Asleep</th></tr>' + both.map((w) => {
+        const d = dayOf(w.day), y = w.cycle, pair = (a, b, f) => '<td><b>' + f(b) + '</b> <span class="dimt">' + f(a) + '</span></td>';
+        return '<tr><td>' + dateOf(w.day, { day: 'numeric', month: 'short' }) + '</td>' + pair(d.recovery, y.rec, n0) + pair(d.strain, y.strain, n1) + pair(MET.hrv.get(d), y.hrv, n0) + pair(MET.rhr.get(d), y.rhr, n0) + pair(MET.asleep.get(d), y.asleep, hm) + '</tr>';
+      }).join('') + '</table></div><p class="note"><b>Bold</b> is WHOOP, grey is this app.</p>');
+      // Every month of WHOOP history, newest first.
+      const months = {}; all.forEach((w) => { if (!w.cycle) return; const m = w.day.slice(0, 7); (months[m] = months[m] || []).push(w.cycle); });
+      const avg = (a, k) => { const v = a.map((x) => x[k]).filter((x) => x != null); return v.length ? S.mean(v) : null; };
+      h += card('Month by month', '<div class="scroll"><table><tr><th>Month</th><th>Recovery</th><th>Strain</th><th>HRV</th><th>Resting</th><th>Asleep</th></tr>' + Object.keys(months).sort().reverse().map((m) => { const a = months[m];
+        return '<tr><td>' + new Date(m + '-15T12:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) + '</td><td>' + n0(avg(a, 'rec')) + '%</td><td>' + n1(avg(a, 'strain')) + '</td><td>' + n0(avg(a, 'hrv')) + '</td><td>' + n0(avg(a, 'rhr')) + '</td><td>' + hm(avg(a, 'asleep')) + '</td></tr>'; }).join('') + '</table></div><p class="note">Averages of WHOOP\'s daily values.</p>');
+      h += card('Latest days from WHOOP', '<div class="scroll"><table><tr><th>Day</th><th>Recovery</th><th>Strain</th><th>Asleep</th><th>Activities</th></tr>' + all.slice(-30).reverse().map((w) => { const y = w.cycle || {};
+        return '<tr><td>' + dateOf(w.day, { weekday: 'short', day: 'numeric', month: 'short' }) + '</td><td>' + n0(y.rec) + '</td><td>' + n1(y.strain) + '</td><td>' + hm(y.asleep) + '</td><td style="white-space:normal">' + esc(w.workouts.map((x) => x.name || 'Activity').join(', ') || '') + '</td></tr>'; }).join('') + '</table></div>');
+      return h;
+    },
     more() {
       const l = (icon, name, sub, tab2) => row({ icon, name, sub, tab: tab2, extra: '<span class="dimt" style="width:13px">' + ic('next') + '</span>' });
-      return '<section class="card rows" style="margin-top:0;padding-bottom:4px">' + l('person', 'Your details', 'Age, height, weight, max heart rate', 'you') + l('band', 'Band and backup', 'Connect, sync, export, cloud', 'band') + l('book', 'Journal', 'Habits', 'journal') + l('target', 'Journal insights', 'What helps and hurts recovery', 'insights') + l('nights', 'Habit calendar', 'Each habit, day by day', 'habits') + l('moon', 'Sleep planner', '', 'planner') + l('target', 'Highlights', 'Your peaks over 180 and 30 days', 'highlights') + l('flame', 'Streaks', '', 'streaks') + l('bars', 'Monthly report', '', 'month') + l('heart', 'Health report', 'To share', 'report') + l('heart', 'Healthspan', 'Body age and pace of aging', 'healthspan') + l('wave', 'Breathing session', '', 'breathe') + '</section>' + (sample ? '' : '<button class="ghost" id="goSample">See the app with sample data</button>') + '<p class="note">Not affiliated with WHOOP. Scores are estimates and not medical advice.</p>';
+      return '<section class="card rows" style="margin-top:0;padding-bottom:4px">' + l('person', 'Your details', 'Age, height, weight, max heart rate', 'you') + l('band', 'Band and backup', 'Connect, sync, export, cloud', 'band') + l('book', 'Journal', 'Habits', 'journal') + l('target', 'Journal insights', 'What helps and hurts recovery', 'insights') + l('nights', 'Habit calendar', 'Each habit, day by day', 'habits') + l('moon', 'Sleep planner', '', 'planner') + l('target', 'Highlights', 'Your peaks over 180 and 30 days', 'highlights') + l('flame', 'Streaks', '', 'streaks') + l('bars', 'Monthly report', '', 'month') + l('heart', 'Health report', 'To share', 'report') + l('heart', 'Healthspan', 'Body age and pace of aging', 'healthspan') + l('wave', 'Breathing session', '', 'breathe') + l('bars', 'WHOOP history', 'Import your export from WHOOP\'s app', 'whoop') + '</section>' + (sample ? '' : '<button class="ghost" id="goSample">See the app with sample data</button>') + '<p class="note">Not affiliated with WHOOP. Scores are estimates and not medical advice.</p>';
     },
     you() {
       const p = profile, f = (id, l, v, x) => '<label>' + l + '<input id="' + id + '" type="number" inputmode="decimal" ' + x + ' value="' + (v || '') + '"></label>';
@@ -696,7 +731,7 @@
         f('pWeight', 'Weight (kg)', p.weight, 'min="30" max="250"') + f('pHeight', 'Height (cm)', p.height, 'min="120" max="230"') + f('pMax', 'Max heart rate, if known', p.hrMax, 'min="120" max="220"') + f('pNeed', 'Usual sleep need (hours)', p.sleepNeed || 7.6, 'min="5" max="11" step="0.1"') + '</div><div class="row"><button class="primary" id="saveYou">Save</button></div><p class="note" id="youMsg">Saved only on this phone. Height and weight are used for calories and VO₂ max.</p>');
     },
   };
-  const TITLE = { sleep: '@', recovery: '@', strain: '@', activity: '#', metric: '#', sleepMore: 'Sleep insights', recoveryMore: 'Recovery', strainMore: 'Strain', outlook: 'Daily outlook', editDash: 'My dashboard', health: 'Health', monitor: 'Health monitor', healthspan: 'Healthspan', stress: 'Stress monitor', breathe: 'Breathing', planner: 'Tonight\'s sleep', plus: 'Add', log: 'Add activity', trends: 'Trends', journal: 'Journal', insights: 'Journal insights', more: 'More', you: 'Your details', band: 'Band', heart: 'Heart rate', streaks: 'Streaks', highlights: 'Highlights', month: 'Monthly report', report: 'Health report', habits: 'Habit calendar', editPlan: 'My plan' };
+  const TITLE = { sleep: '@', recovery: '@', strain: '@', activity: '#', metric: '#', sleepMore: 'Sleep insights', recoveryMore: 'Recovery', strainMore: 'Strain', outlook: 'Daily outlook', editDash: 'My dashboard', health: 'Health', monitor: 'Health monitor', healthspan: 'Healthspan', stress: 'Stress monitor', breathe: 'Breathing', planner: 'Tonight\'s sleep', plus: 'Add', log: 'Add activity', trends: 'Trends', journal: 'Journal', insights: 'Journal insights', more: 'More', you: 'Your details', band: 'Band', heart: 'Heart rate', streaks: 'Streaks', highlights: 'Highlights', month: 'Monthly report', report: 'Health report', habits: 'Habit calendar', editPlan: 'My plan', whoop: 'WHOOP history' };
   const INFO = {
     sleep: ['Sleep performance', 'Four parts: hours against need (50%), consistency over four days (20%), efficiency (15%) and high stress while asleep (15%). 85 and up is optimal, 70 to 84 sufficient.', 'The parts and their thresholds are the ones WHOOP publishes. The weights are our own estimate, because WHOOP\'s are private.'],
     recovery: ['Recovery', 'HRV (55%) and resting heart rate (25%) are compared with your own last 30 days, and sleep performance (20%) with a good night. Breathing rate and skin temperature only lower the score, when they are far off your normal.', 'Green is 67 and up, yellow 34 to 66, red below 34. These bands match WHOOP\'s. The weights are our own estimate.'],
@@ -968,7 +1003,7 @@
   }
 
   // ---------- navigation ----------
-  const HOME = { health: 'health', monitor: 'health', healthspan: 'health', stress: 'health', breathe: 'health', trends: 'trends', plus: 'plus', log: 'plus', more: 'more', journal: 'more', insights: 'more', you: 'more', band: 'more', habits: 'more', highlights: 'more', month: 'more', report: 'more' };
+  const HOME = { health: 'health', monitor: 'health', healthspan: 'health', stress: 'health', breathe: 'health', trends: 'trends', plus: 'plus', log: 'plus', more: 'more', journal: 'more', insights: 'more', you: 'more', band: 'more', habits: 'more', highlights: 'more', month: 'more', report: 'more', whoop: 'more' };
   const ROOTS = ['today', 'health', 'trends', 'more', 'plus'], stack = [];
   const breathe = { start: 0, kind: 'calm' };
   function show(name, back) {
@@ -1088,6 +1123,14 @@
   });
 
   document.addEventListener('change', (e) => {
+    if (e.target.id === 'whoopFile') {
+      const fl = e.target.files; if (!fl || !fl.length || !WH()) return;
+      whoopMsg = 'Reading ' + fl.length + (fl.length === 1 ? ' file' : ' files') + '...'; render();
+      WH().importFiles(fl).then((r) => {
+        whoopMsg = 'Imported: ' + r.added + ' new, ' + r.changed + ' updated, ' + r.same + ' already here. ' + r.tables.map((t) => esc(t.name) + ' ' + t.rows).join(', ') + '.' + (r.notes.length ? ' ' + r.notes.map(esc).join(' ') : '');
+      }).catch((err) => { whoopMsg = 'Not imported: ' + esc(err && err.message || 'unknown error'); }).finally(() => { render(); });
+      return;
+    }
     if (e.target.id === 'mPick') { metric = e.target.value; spanBack = 0; e.target.blur(); return render(); }
     if (e.target.id === 'hPick') { habit = e.target.value; e.target.blur(); return render(); }
     if (e.target.id !== 'wakeGoal' && e.target.id !== 'aim') return;
@@ -1103,6 +1146,7 @@
   }, 250);
 
   // ---------- staying up to date ----------
+  window.addEventListener('strap:whoop', () => { if (!sample) render(); });
   window.addEventListener('strap:data', (e) => {
     if (sample) return;
     const d = e.detail || {}, now = S.dayKey(Date.now()), keys = [];
