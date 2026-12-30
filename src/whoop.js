@@ -1,0 +1,311 @@
+// whoop.js: reads the data export from WHOOP's own app (More > App Settings >
+// Data Export: a zip of CSV files) and keeps it on the phone as WHOOP's values,
+// apart from anything the band recorded for us. window.StrapWhoop is what the
+// screens read. The real export never goes into this repository.
+//
+// Format, from public descriptions of the export (docs/whoop-export.md):
+// physiological_cycles.csv, sleeps.csv, workouts.csv, journal_entries.csv.
+// Times are local wall-clock "YYYY-MM-DD HH:MM:SS" and each row names its zone
+// in "Cycle timezone" ("UTC+05:30"). Durations are minutes. Booleans true/false.
+(function (root) {
+  'use strict';
+  const node = typeof module !== 'undefined' && module.exports;
+  const MIN = 60000;
+
+  // ---------- zip ----------
+  // Only what an export zip needs: stored or deflated entries, read from the
+  // central directory so sizes are always known.
+  async function inflate(bytes) {
+    const s = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(s).arrayBuffer());
+  }
+  async function unzip(buf) {
+    const b = buf instanceof Uint8Array ? buf : new Uint8Array(buf), v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    let e = -1;
+    for (let i = b.length - 22; i >= Math.max(0, b.length - 65557); i--) if (v.getUint32(i, true) === 0x06054b50) { e = i; break; }
+    if (e < 0) throw new Error('This is not a zip file.');
+    let n = v.getUint16(e + 10, true), p = v.getUint32(e + 16, true);
+    const out = {}, dec = new TextDecoder();
+    while (n-- > 0) {
+      if (v.getUint32(p, true) !== 0x02014b50) throw new Error('The zip file is damaged.');
+      const method = v.getUint16(p + 10, true), csize = v.getUint32(p + 20, true), nl = v.getUint16(p + 28, true),
+        xl = v.getUint16(p + 30, true), cl = v.getUint16(p + 32, true), lo = v.getUint32(p + 42, true);
+      const name = dec.decode(b.subarray(p + 46, p + 46 + nl));
+      p += 46 + nl + xl + cl;
+      if (name.endsWith('/') || /(^|\/)(__MACOSX|\._)/.test(name)) continue;
+      const start = lo + 30 + v.getUint16(lo + 26, true) + v.getUint16(lo + 28, true), raw = b.subarray(start, start + csize);
+      if (method === 0) out[name] = raw;
+      else if (method === 8) out[name] = await inflate(raw);
+      else throw new Error('The zip uses a packing this app can\'t open (' + method + ').');
+    }
+    return out;
+  }
+
+  // ---------- CSV ----------
+  function csv(text) {
+    if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+    const rows = []; let row = [], f = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+      else if (c === '"') q = true;
+      else if (c === ',') { row.push(f); f = ''; }
+      else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+      else f += c;
+    }
+    if (f !== '' || row.length) { row.push(f); rows.push(row); }
+    return rows.filter((r) => r.some((x) => x.trim() !== ''));
+  }
+
+  // ---------- values ----------
+  // Header names are compared without case, accents or spacing, so a re-saved
+  // file or a slightly renamed column still matches.
+  const norm = (h) => h.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9%]+/g, '');
+  const zone = (s) => {
+    const m = /^(?:UTC|GMT)?\s*(?:([+-])(\d{1,2}):?(\d{2})?)?$|^Z$/i.exec(String(s || '').trim());
+    if (!m) return null;
+    return m[1] ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] || 0)) : 0;
+  };
+  // A wall-clock time plus its zone, kept both ways: t (ms since 1970) for
+  // ordering and lengths, and the local text for the day it belongs to.
+  function when(s, tz) {
+    const m = /^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)(?::(\d\d))?(?:\.\d+)?\s*(Z|[+-]\d\d:?\d\d)?$/.exec(String(s || '').trim());
+    if (!m) return null;
+    const own = m[7] ? zone(m[7]) : tz;
+    const wall = Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+    // No zone given anywhere: the phone's own zone is the best guess.
+    return { t: own == null ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)).getTime() : wall - own * MIN, wall };
+  }
+  const num = (s) => { const x = String(s == null ? '' : s).trim().replace(/%$/, ''); if (x === '') return null; const v = Number(x); return Number.isFinite(v) ? v : null; };
+  const bool = (s) => { const x = String(s || '').trim().toLowerCase(); return x === 'true' || x === 'yes' || x === '1' ? true : x === 'false' || x === 'no' || x === '0' ? false : null; };
+  const dayOfWall = (wall) => new Date(wall).toISOString().slice(0, 10);
+
+  // Our name, then the export's column. Field types: n number, t time, b yes/no, s text.
+  // A 1 after the type: only some exports have it (GPS activities), so not missing.
+  const SLEEP = [['onset', 'Sleep onset', 't'], ['wake', 'Wake onset', 't'], ['perf', 'Sleep performance %', 'n'], ['resp', 'Respiratory rate (rpm)', 'n'],
+    ['asleep', 'Asleep duration (min)', 'n'], ['inBed', 'In bed duration (min)', 'n'], ['light', 'Light sleep duration (min)', 'n'], ['deep', 'Deep (SWS) duration (min)', 'n'],
+    ['rem', 'REM duration (min)', 'n'], ['awake', 'Awake duration (min)', 'n'], ['need', 'Sleep need (min)', 'n'], ['debt', 'Sleep debt (min)', 'n'],
+    ['eff', 'Sleep efficiency %', 'n'], ['cons', 'Sleep consistency %', 'n']];
+  const CYCLE = [['start', 'Cycle start time', 't'], ['end', 'Cycle end time', 't']];
+  const KINDS = {
+    cycle: { file: 'physiological_cycles', marker: 'Recovery score %', cols: CYCLE.concat([['rec', 'Recovery score %', 'n'], ['rhr', 'Resting heart rate (bpm)', 'n'],
+      ['hrv', 'Heart rate variability (ms)', 'n'], ['temp', 'Skin temp (celsius)', 'n'], ['spo2', 'Blood oxygen %', 'n'], ['strain', 'Day Strain', 'n'],
+      ['kcal', 'Energy burned (cal)', 'n'], ['maxHr', 'Max HR (bpm)', 'n'], ['avgHr', 'Average HR (bpm)', 'n']], SLEEP) },
+    sleep: { file: 'sleeps', marker: 'Nap', cols: CYCLE.concat(SLEEP, [['nap', 'Nap', 'b']]) },
+    workout: { file: 'workouts', marker: 'Workout start time', cols: CYCLE.concat([['wStart', 'Workout start time', 't'], ['wEnd', 'Workout end time', 't'],
+      ['dur', 'Duration (min)', 'n'], ['name', 'Activity name', 's'], ['strain', 'Activity Strain', 'n'], ['kcal', 'Energy burned (cal)', 'n'],
+      ['maxHr', 'Max HR (bpm)', 'n'], ['avgHr', 'Average HR (bpm)', 'n'], ['z1', 'HR Zone 1 %', 'n'], ['z2', 'HR Zone 2 %', 'n'], ['z3', 'HR Zone 3 %', 'n'],
+      ['z4', 'HR Zone 4 %', 'n'], ['z5', 'HR Zone 5 %', 'n'], ['gps', 'GPS enabled', 'b'], ['dist', 'Distance (meters)', 'n', 1], ['altGain', 'Altitude gain (meters)', 'n', 1],
+      ['altChange', 'Altitude change (meters)', 'n', 1]]) },
+    journal: { file: 'journal_entries', marker: 'Question text', cols: CYCLE.concat([['q', 'Question text', 's'], ['yes', 'Answered yes', 'b'], ['notes', 'Notes', 's']]) },
+  };
+
+  // Which kind a table is: by the column only that file has, else by file name.
+  function kindOf(name, header) {
+    const h = header.map(norm);
+    for (const k of Object.keys(KINDS)) if (h.includes(norm(KINDS[k].marker))) return k;
+    const base = String(name || '').toLowerCase().replace(/^.*\//, '').replace(/\.csv$/, '');
+    for (const k of Object.keys(KINDS)) if (base === KINDS[k].file) return k;
+    return null;
+  }
+
+  // The app's day for a row: the morning it belongs to. WHOOP's cycle runs
+  // from falling asleep to falling asleep, so the day is the wake-up date.
+  function dayFor(r) {
+    const w = r.wake || r.wEnd || null;
+    if (w) return dayOfWall(w.wall);
+    if (r.start) return dayOfWall(r.start.wall + 12 * 60 * MIN);
+    return null;
+  }
+
+  // One table of text rows into plain records. Problems are counted, never thrown
+  // for a single row, and no cell value ever goes into a message.
+  function readTable(kind, rows) {
+    const spec = KINDS[kind], head = rows[0].map(norm), tzCol = head.indexOf(norm('Cycle timezone'));
+    const idx = spec.cols.map((c) => head.indexOf(norm(c[1])));
+    const missing = spec.cols.filter((c, i) => idx[i] < 0 && !c[3]).map((c) => c[1]);
+    const out = [], bad = { rows: 0, why: {} };
+    const fail = (why) => { bad.rows++; bad.why[why] = (bad.why[why] || 0) + 1; };
+    for (const row of rows.slice(1)) {
+      const tz = tzCol >= 0 ? zone(row[tzCol]) : null;
+      if (tzCol >= 0 && String(row[tzCol] || '').trim() && tz == null) { fail('time zone not understood'); continue; }
+      const r = { kind, tz };
+      spec.cols.forEach((c, i) => {
+        const raw = idx[i] < 0 ? '' : row[idx[i]];
+        r[c[0]] = c[2] === 'n' ? num(raw) : c[2] === 'b' ? bool(raw) : c[2] === 't' ? when(raw, tz) : (String(raw || '').trim() || null);
+      });
+      const first = kind === 'workout' ? r.wStart : kind === 'sleep' ? r.onset : r.start;
+      if (!first || first.t == null) { fail(kind === 'workout' ? 'no start time' : kind === 'sleep' ? 'no sleep onset' : 'no cycle start'); continue; }
+      if (kind === 'journal' && !r.q) { fail('no question'); continue; }
+      r.day = dayFor(r);
+      r.key = kind === 'journal' ? r.start.t + '|' + r.q : String(first.t);
+      out.push(flat(r));
+    }
+    return { rows: out, missing, bad };
+  }
+  // Times become ms numbers (UTC); the local text is not needed once day is known.
+  function flat(r) {
+    const o = {};
+    for (const k of Object.keys(r)) { const v = r[k]; if (v == null) continue; o[k] = v && typeof v === 'object' && 'wall' in v ? v.t : v; }
+    if (o.notes) o.notes = o.notes.slice(0, 500);
+    return o;
+  }
+
+  // Files in, records out: a zip, several CSVs, or a mix. Each file is
+  // { name, bytes } (Uint8Array).
+  async function readExport(files) {
+    const tables = [], seen = [], notes = [];
+    const add = (name, bytes) => {
+      const text = new TextDecoder('utf-8').decode(bytes), rows = csv(text);
+      if (!rows.length) { notes.push(base(name) + ' is empty.'); return; }
+      const kind = kindOf(name, rows[0]);
+      if (!kind) { notes.push(base(name) + ' is not a WHOOP table this app knows; skipped.'); return; }
+      const t = readTable(kind, rows); t.kind = kind; t.name = base(name); tables.push(t); seen.push(kind);
+      if (t.missing.length) notes.push(t.name + ': columns not found: ' + t.missing.join(', ') + '.');
+      if (t.bad.rows) notes.push(t.name + ': ' + t.bad.rows + ' row(s) skipped (' + Object.entries(t.bad.why).map((e) => e[0] + ' ' + e[1]).join(', ') + ').');
+    };
+    for (const f of files) {
+      const b = f.bytes instanceof Uint8Array ? f.bytes : new Uint8Array(f.bytes);
+      if (b[0] === 0x50 && b[1] === 0x4b) { const inner = await unzip(b); for (const n of Object.keys(inner)) if (/\.csv$/i.test(n)) add(n, inner[n]); }
+      else add(f.name, b);
+    }
+    if (!tables.length) throw new Error('No WHOOP tables found. Pick the zip from WHOOP\'s export email, or its CSV files.');
+    // The same row twice (two copies of a file): the last one wins.
+    const records = {}, cycleDay = {};
+    for (const t of tables) for (const r of t.rows) { records[r.kind + ':' + r.key] = r; if (r.kind === 'cycle' && r.day) cycleDay[r.start] = r.day; }
+    // Journal answers belong to the day of the cycle they were given in.
+    for (const r of Object.values(records)) if (r.kind === 'journal' && cycleDay[r.start]) r.day = cycleDay[r.start];
+    return { records: Object.values(records), tables: tables.map((t) => ({ name: t.name, kind: t.kind, rows: t.rows.length, skipped: t.bad.rows })), notes };
+  }
+  const base = (n) => String(n || 'file').replace(/^.*\//, '');
+
+  // ---------- merging ----------
+  // Stored as { 'kind:key': record }. A repeat import of the same export
+  // changes nothing; a newer export updates rows WHOOP has re-scored.
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  function merge(store, records) {
+    const c = { added: 0, changed: 0, same: 0 }, days = new Set();
+    for (const r of records) {
+      const id = r.kind + ':' + r.key, old = store[id];
+      if (!old) c.added++; else if (same(old, r)) { c.same++; continue; } else c.changed++;
+      store[id] = r; if (r.day) days.add(r.day);
+    }
+    c.days = Array.from(days).sort();
+    return c;
+  }
+
+  // ---------- views for the screens ----------
+  function index(store) {
+    const by = {};
+    for (const r of Object.values(store)) {
+      if (!r.day) continue;
+      const d = by[r.day] || (by[r.day] = { day: r.day, cycle: null, sleeps: [], workouts: [], journal: [] });
+      if (r.kind === 'cycle') { if (!d.cycle || r.start > d.cycle.start) d.cycle = r; }
+      else if (r.kind === 'sleep') d.sleeps.push(r);
+      else if (r.kind === 'workout') d.workouts.push(r);
+      else if (r.kind === 'journal') d.journal.push(r);
+    }
+    for (const d of Object.values(by)) { d.sleeps.sort((a, b) => a.onset - b.onset); d.workouts.sort((a, b) => a.wStart - b.wStart); }
+    return by;
+  }
+  function summary(store) {
+    const all = Object.values(store), c = { cycle: 0, sleep: 0, workout: 0, journal: 0 };
+    let from = null, to = null;
+    for (const r of all) { c[r.kind]++; if (r.day) { if (!from || r.day < from) from = r.day; if (!to || r.day > to) to = r.day; } }
+    return { counts: c, from, to };
+  }
+
+  const api = { unzip, csv, zone, when, readExport, merge, index, summary, KINDS, norm, dayFor };
+  if (node) { module.exports = api; return; }
+
+  // ---------- on the phone ----------
+  // Kept in IndexedDB ('strap-whoop'), apart from the band's own database.
+  const DBNAME = 'strap-whoop', KEYSTORE = 'strap.cloud.key';
+  let store = {}, byDay = {}, loaded = null;
+  function idb() {
+    return new Promise((ok, no) => {
+      const q = indexedDB.open(DBNAME, 1);
+      q.onupgradeneeded = () => q.result.createObjectStore('kv');
+      q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error);
+    });
+  }
+  async function kv(mode, fn) {
+    const db = await idb();
+    try {
+      return await new Promise((ok, no) => {
+        const tx = db.transaction('kv', mode), s = tx.objectStore('kv'), r = fn(s);
+        tx.oncomplete = () => ok(r && r.result); tx.onerror = () => no(tx.error); tx.onabort = () => no(tx.error || new Error('aborted'));
+      });
+    } finally { db.close(); }
+  }
+  const load = () => loaded || (loaded = kv('readonly', (s) => s.get('rows')).then((v) => { store = v || {}; byDay = index(store); }).catch((e) => { console.error('whoop load', e); }));
+  async function save() { await kv('readwrite', (s) => s.put(store, 'rows')); byDay = index(store); }
+  const tell = (days) => { try { root.dispatchEvent(new CustomEvent('strap:whoop', { detail: { days } })); } catch (e) {} };
+
+  // Import picked files: read everything first, store only if all of it was read.
+  async function importFiles(fileList) {
+    await load();
+    const files = [];
+    for (const f of Array.from(fileList)) files.push({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
+    const got = await readExport(files);
+    const before = JSON.stringify(store).length;
+    const c = merge(store, got.records);
+    try { await save(); } catch (e) { loaded = null; await load(); throw new Error('The phone refused to store it (' + (e && e.name || 'error') + '). Nothing was changed.'); }
+    tell(c.days);
+    upload().catch(() => {});
+    return Object.assign(c, { tables: got.tables, notes: got.notes, bytes: JSON.stringify(store).length - before });
+  }
+
+  // ---------- cloud copy ----------
+  // Rows go to /api/whoop in batches; the phone remembers which ids are in the
+  // cloud, so a repeat sends nothing. A new phone gets them back from there.
+  const SENT = 'strap.whoop.sent.v1';
+  const key = () => { try { return localStorage.getItem(KEYSTORE) || ''; } catch (e) { return ''; } };
+  let uploading = null;
+  function upload() {
+    if (uploading) return uploading;
+    uploading = (async () => {
+      const k = key(); if (!k || location.protocol !== 'https:') return { sent: 0, waiting: true };
+      await load();
+      let sent = {}; try { sent = JSON.parse(localStorage.getItem(SENT)) || {}; } catch (e) {}
+      const todo = Object.keys(store).filter((id) => sent[id] !== hash(store[id]));
+      let n = 0;
+      for (let i = 0; i < todo.length; i += 200) {
+        const part = todo.slice(i, i + 200), rows = part.map((id) => ({ kind: store[id].kind, key: store[id].key, day: store[id].day || '', data: store[id] }));
+        const r = await fetch('/api/whoop', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + k }, body: JSON.stringify({ rows }) });
+        if (!r.ok) throw new Error('upload ' + r.status);
+        part.forEach((id) => { sent[id] = hash(store[id]); }); n += part.length;
+        try { localStorage.setItem(SENT, JSON.stringify(sent)); } catch (e) {}
+      }
+      return { sent: n };
+    })().finally(() => { uploading = null; });
+    return uploading;
+  }
+  // Short fingerprint of a row, to know whether the cloud has this version.
+  function hash(o) { const s = JSON.stringify(o); let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+  async function restore() {
+    const k = key(); if (!k || location.protocol !== 'https:') return;
+    await load();
+    const got = []; let after = '';
+    for (let guard = 0; guard < 200; guard++) {
+      const r = await fetch('/api/whoop?after=' + encodeURIComponent(after), { headers: { authorization: 'Bearer ' + k } });
+      if (!r.ok) return;
+      const j = await r.json(); (j.rows || []).forEach((x) => got.push(x.data)); if (!j.next) break; after = j.next;
+    }
+    const fresh = got.filter((x) => x && x.kind && x.key && !store[x.kind + ':' + x.key]);
+    if (!fresh.length) return;
+    const c = merge(store, fresh); await save();
+    let sent = {}; try { sent = JSON.parse(localStorage.getItem(SENT)) || {}; } catch (e) {}
+    fresh.forEach((x) => { sent[x.kind + ':' + x.key] = hash(store[x.kind + ':' + x.key]); }); try { localStorage.setItem(SENT, JSON.stringify(sent)); } catch (e) {}
+    tell(c.days);
+  }
+
+  root.StrapWhoop = Object.assign({}, api, {
+    ready: () => load(),
+    day: (d) => byDay[d] || null,
+    days: () => Object.keys(byDay).sort().map((d) => byDay[d]),
+    stats: () => summary(store),
+    importFiles, upload, restore,
+  });
+  load().then(() => { if (Object.keys(store).length) tell(Object.keys(byDay)); restore().catch(() => {}).then(() => upload().catch(() => {})); });
+})(typeof window !== 'undefined' ? window : globalThis);

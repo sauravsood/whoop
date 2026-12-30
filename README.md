@@ -24,7 +24,7 @@ Setup: create a D1 database, run `schema.sql` on it, bind it to the Pages projec
 `GET /api/sessions` lists what arrived and `GET /api/export` returns every sample as CSV (header `Authorization: Bearer <key>`).
 
 ## Scores
-Today, Recovery, Sleep, Strain, Trends and Journal are worked out on the phone. Methods and limits: [docs/scores.md](docs/scores.md). Feature list: [docs/features.md](docs/features.md). Add `#sample` to the address to see the app with invented data.
+Today, Recovery, Sleep, Strain, Trends and Journal are worked out on the phone. Methods and limits: [docs/scores.md](docs/scores.md). Feature list: [docs/features.md](docs/features.md). Add `#sample` to the address to see the app with invented data. More > WHOOP history imports WHOOP's own data export: [docs/whoop-export.md](docs/whoop-export.md).
 
 ## Files
 - `index.html`: the built single-file app (what Cloudflare Pages serves; every push to `main` deploys).
@@ -46,7 +46,7 @@ The band records one summary per second by itself, whether or not a phone is nea
 - Off the wrist the band writes no per-second records, and its step counter starts again at 0 when it goes back on. So a gap in time with record numbers that run on, followed by a step reset, means it was taken off: no data was lost, and it did not restart. Events 9 (on) and 10 (off) mark the moments; 15 would be a start-up and 13 a lost clock. `tools/band-events.js` lists them for any short window.
 - `StrapData.range(from, to)` merges stored records with live sessions for the screens. The `strap:data` event says which span was added.
 - If the band accepts the request but sends nothing, the app says so. Firmware 50.43 is reported to do that without a WHOOP membership.
-- Tests: `node test/test.js`, `node --no-warnings test/api.test.mjs`, `node test/ui-link.js`, `node test/ui-cloud.js`, `node test/ui-version.js`, `node test/ui.js`.
+- Tests: `node test/test.js`, `node --no-warnings test/api.test.mjs`, `node test/ui-link.js`, `node test/ui-cloud.js`, `node test/ui-version.js`, `node test/ui.js`, `node test/whoop.test.js`, `node test/ui-whoop.js`.
 
 ## Fonts and data
 
