@@ -69,5 +69,11 @@ const { zip, EXPORT, CYC, SNAPSHOT } = require('./whoop-fixture.js');
     assert.strictEqual(W.summary(store).counts.snapshot, 1); assert.strictEqual(W.summary(store).from, '2026-11-03'); assert.ok(!W.index(store)['2026-11-20']);
     const bad = await W.readExport([{ name: 'x.json', bytes: Buffer.from('{"kind":"other"}') }, { name: 'e.zip', bytes: zip(EXPORT) }]); assert.ok(bad.notes.some((x) => /not a WHOOP snapshot/.test(x)));
   });
+  await t('a column WHOOP adds later is named, not silently dropped', async () => {
+    const lines = CYC.split('\n'), wide = lines.map((l, i) => (l.trim() ? l.replace(/\r$/, '') + (i ? ',1' : ',Stress score') : l)).join('\n');
+    const r = await W.readExport([{ name: 'physiological_cycles.csv', bytes: Buffer.from(wide) }]);
+    assert.ok(r.notes.some((x) => /new columns this app doesn't read yet: Stress score/.test(x)), r.notes.join(' | '));
+    const plain = await W.readExport([{ name: 'e.zip', bytes: zip(EXPORT) }]); assert.ok(!plain.notes.some((x) => /new columns/.test(x)), plain.notes.join(' | '));
+  });
   console.log(n + ' passed');
 })();
