@@ -20,7 +20,7 @@ Screens were compared with the App Store screenshots of 29 December 2026, WHOOP'
 | Home | My Plan | Close | Same card with percent accomplished. Same four plan names, days left in the week, or your own pick of eight goals; the goals inside each plan are ours |
 | Home | My Dashboard you can edit | Matched | |
 | Home | Day heart rate: lowest, average, highest, sideways full-day view with the three scores | Close | WHOOP [describes the sideways view](https://ww2.whoop.com/thelocker/10-whoop-features-you-need-to-know/); its look, and whether it marks sleep and activities, was not seen |
-| Home | Streaks from the flame, highlights for all time and 30 days | Close | Same counts as [WHOOP describes](https://ww2.whoop.com/thelocker/10-whoop-features-you-need-to-know/), own layout; all time reaches back 180 days |
+| Home | Streaks from the flame, highlights for 180 and 30 days | Close | Same counts as [WHOOP describes](https://ww2.whoop.com/thelocker/10-whoop-features-you-need-to-know/), own layout; WHOOP's go back to the start |
 | Home | Picture of a day or an activity to share | Close | Own design; the share sheet is not tried in Bluefy |
 | Home | Daily Outlook, Your Day In Review | Close | Fixed rules instead of an AI writer. The change to the evening review at 8 pm is our guess: it was seen at 10:13 pm |
 | Recovery | Page, four drivers, arrows against 30 days, weekly trends | Matched | A 5:10, 7:35. The behaviour chips there are on Journal insights here |
@@ -33,7 +33,7 @@ Screens were compared with the App Store screenshots of 29 December 2026, WHOOP'
 | Sleep | Sleep planner with goals and bedtime | Close | Layout as in C; shows your usual times where WHOOP shows an optimal window; no alarm |
 | Sleep | Naps | Estimated | Need the band's stored history |
 | Strain | Page, zones, strength time, steps, target, weekly trends | Matched | A 8:05, 11:12. Zone time counts logged activities only, as WHOOP states on that screen |
-| Strain | Activity page: strain, heart rate, zones with typical range, date and how it was captured, edit type and times | Close | A 12:40; editing and source as in [WHOOP's 2026 updates](https://www.whoop.com/us/en/thelocker/2026-whats-new/); key statistics and steps against 30 days as in [E](https://www.youtube.com/watch?v=GqKZ-NXWn-g). No split into heart and muscle load, doesn't ask where the band was worn, start and end must be on the same day |
+| Strain | Activity page: strain, heart rate, zones with typical range, date and how it was captured, edit type and times | Close | A 12:40; editing and source as in [WHOOP's 2026 updates](https://www.whoop.com/us/en/thelocker/2026-whats-new/); key statistics and steps against 30 days as in [E](https://www.youtube.com/watch?v=GqKZ-NXWn-g). No split into heart and muscle load, doesn't ask where the band was worn, start and end must be on the same day. Editing is tested on invented data only |
 | Strain | The score | Estimated | Heart part only |
 | Strain | Muscle load, Strength Trainer | Not possible to match | WHOOP works it out from movement with a private method and exercise library |
 | Strain | Start, log, detect and name activities | Close | Fewer sports; detection from heart rate |

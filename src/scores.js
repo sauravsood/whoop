@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 15; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 16; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -407,7 +407,7 @@
       const n0 = Math.max(0, blk.a - (s.lay || 0) - 60), n1 = Math.min(b.n, blk.b + 60);
       s.near = { from: w.from + n0 * MIN, hr: b.m.slice(n0, n1).map((x) => (x == null ? null : Math.round(x))) };
       s.curve = [];
-      for (let i = blk.a; i < blk.b; i += 5) { const v = b.m.slice(i, Math.min(i + 5, blk.b)).filter((x) => x != null); s.curve.push(v.length ? Math.round(mean(v)) : null); }
+      for (let i = blk.a; i < blk.b; i += 5) { const v = b.m.slice(i, Math.min(i + 5, blk.b)).filter((x) => x != null); s.curve.push(v.length && (i + 3 <= blk.b || !s.curve.length) ? Math.round(mean(v)) : null); }
 
       // five-minute windows inside sleep; restless ones are left out
       const still = (data.motion || []).filter((x) => x[0] >= s.bed && x[0] < s.wake);
@@ -861,7 +861,7 @@
     const avg = (f) => { const v = ds.map(f).filter((x) => x != null); return v.length >= 10 ? mean(v) : null; };
     ds = ds.filter((d) => d.hrMin || d.sleep); // days before the band was worn don't count
     const full = ds.filter((d) => d.hrMin >= 600 && d.zones), wk = (f) => (full.length >= 10 ? 7 * mean(full.map(f)) : null);
-    const v = { hours: avg((d) => (d.sleep && d.sleep.asleep != null ? d.sleep.asleep / 60 : null)), consistency: avg((d) => d.consistency), rhr: avg((d) => d.sleep && d.sleep.rhr), steps: avg((d) => d.steps),
+    const v = { hours: avg((d) => (d.sleep && d.sleep.asleep != null ? d.sleep.asleep / 60 : null)), consistency: avg((d) => d.consistency), rhr: avg((d) => d.sleep && d.sleep.rhr), steps: avg((d) => (d.hrMin >= 600 ? d.steps : null)),
       easy: wk((d) => d.zones[0] + d.zones[1] + d.zones[2]), hard: wk((d) => d.zones[3] + d.zones[4]), strength: ds.length ? strengthOf(ds) * 7 / ds.length : null };
     const rows = [], add = (id, value, ln) => { if (value != null) rows.push({ id, value, years: 0.7 * ln / YEAR }); };
     add('hours', v.hours, v.hours == null ? 0 : v.hours < 7 ? (7 - v.hours) * Math.log(1.06) : Math.max(0, v.hours - 8) * Math.log(1.13));
