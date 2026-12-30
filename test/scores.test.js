@@ -181,4 +181,15 @@ t('a first day reads only its night against its calm hours, and keeps that out o
   assert.ok(!full.stress && full.sleepStress.early && full.sleepStress.pct === 0); assert.strictEqual(full.sleepPct, short.sleepPct);
   assert.strictEqual(full.sleep.near.hr.length, 420 + 60 + 60);
 });
+t('runs of days: today can only end a run once its score is final', () => {
+  const d = [['2026-06-01', 70], ['2026-06-02', 80], ['2026-06-04', 90], ['2026-06-05', 90], ['2026-06-06', 90], ['2026-06-07', 20]].map((x) => ({ day: x[0], v: x[1] })), hit = (x) => x.v >= 67;
+  assert.deepStrictEqual(S.runs(d, '2026-06-07', hit), { now: 3, best: 3, total: 5 }); assert.strictEqual(S.runs(d, '2026-06-07', hit, (x) => x.v != null).now, 0); assert.strictEqual(S.runs(d.slice(0, 5), '2026-06-08', hit).now, 0);
+});
+t('fitness level by age and sex, nothing outside the table', () => {
+  assert.deepStrictEqual([S.vo2Level(41, 40, 'm'), S.vo2Level(42.4, 40, 'm'), S.vo2Level(53, 49, 'm'), S.vo2Level(32, 40, 'f'), S.vo2Level(40, 45, 'f')], ['Fair', 'Good', 'Superior', 'Poor', 'Excellent']); assert.strictEqual(S.vo2Level(45, 85, 'm'), null); assert.strictEqual(S.vo2Level(45, 40, ''), null);
+});
+t('a found activity can be ruled out, and stays out', () => {
+  const f = one.workouts[0]; assert.ok(f); const r = S.analyzeDay(K, full, P, null, [{ id: 1, hide: true, start: f.start, end: f.end }]);
+  assert.strictEqual(r.workouts.length, one.workouts.length - 1);
+});
 console.log(n + ' passed');

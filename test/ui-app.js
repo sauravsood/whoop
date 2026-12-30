@@ -11,7 +11,7 @@ const OUT = process.env.SHOTS || '/tmp';
     if (init) await page.addInitScript(init, arg);
     await page.goto(url + hash); await page.waitForTimeout(800); return page;
   };
-  const tabs = ['today', 'health', 'plus', 'trends', 'more', 'recovery', 'recoveryMore', 'sleep', 'sleepMore', 'strain', 'strainMore', 'stress', 'monitor', 'healthspan', 'metric', 'outlook', 'editDash', 'insights', 'planner', 'journal', 'you', 'breathe', 'log'], NONE = ['--', '--', '--'];
+  const tabs = ['today', 'health', 'plus', 'trends', 'more', 'recovery', 'recoveryMore', 'sleep', 'sleepMore', 'strain', 'strainMore', 'stress', 'monitor', 'healthspan', 'metric', 'outlook', 'editDash', 'insights', 'planner', 'journal', 'you', 'breathe', 'log', 'heart', 'streaks', 'highlights', 'month', 'report', 'habits', 'editPlan'], NONE = ['--', '--', '--'];
   const go = (p, t) => p.evaluate((x) => { const b = document.body.appendChild(Object.assign(document.createElement('button'), { hidden: true })); b.dataset.tab = x; b.click(); b.remove(); }, t);
   const fits = async (p, t) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), t + ' scrolls sideways');
 
@@ -50,7 +50,13 @@ const OUT = process.env.SHOTS || '/tmp';
 
   await go(p, 'log'); await p.fill('#aFrom', '10:00'); await p.fill('#aTo', '10:40'); await p.selectOption('#aType', 'Yoga'); await p.click('#saveAct'); await p.waitForTimeout(900);
   assert.match(await p.textContent('#screen'), /Yoga/); await p.click('.act:has-text("Yoga")'); assert.match(await p.textContent('#screen'), /0:40/); await p.screenshot({ path: OUT + '/activity.png', fullPage: true });
-  await p.click('#delAct'); await p.waitForTimeout(900); assert.ok(!/Yoga/.test(await p.textContent('#screen'))); console.log('ok   an activity can be logged, opened and deleted');
+  assert.match(await p.textContent('#screen'), /Added by you/); await p.click('summary:has-text("Edit activity")'); await p.selectOption('#eType', 'Rowing'); await p.fill('#eFrom', '10:10'); await p.fill('#eTo', '11:00'); await p.click('#editAct'); await p.waitForTimeout(900);
+  assert.ok(!/Yoga/.test(await p.textContent('#screen'))); await p.click('.act:has-text("Row")'); assert.match(await p.textContent('#screen'), /0:50/);
+  await p.click('summary:has-text("Edit activity")'); await p.fill('#eTo', '10:05'); await p.click('#editAct'); assert.match(await p.textContent('#actMsg'), /later end/); console.log('ok   an activity can be edited, bad times are refused');
+  await p.click('#delAct'); await p.waitForTimeout(900); assert.ok(!/Row/.test(await p.textContent('#screen'))); console.log('ok   an activity can be logged, opened and deleted');
+  await go(p, 'journal'); assert.strictEqual(await p.getAttribute('[data-q="alcohol"][data-a="1"]', 'aria-pressed'), 'true'); await p.click('[data-amt="alcohol"][data-by="1"]'); await p.click('[data-amt="alcohol"][data-by="1"]'); assert.strictEqual(await p.textContent('.am b'), '2');
+  await go(p, 'habits'); await p.selectOption('#hPick', 'alcohol'); assert.match(await p.textContent('#screen'), /2\.0|Drinks a time/); await go(p, 'journal'); await p.click('[data-q="alcohol"][data-a="1"]'); assert.strictEqual(await p.locator('.am').count(), 0); console.log('ok   journal amounts are kept and go with the answer');
+  await go(p, 'editPlan'); await p.click('[data-goal="steps"]'); assert.strictEqual(await p.getAttribute('[data-goal="steps"]', 'aria-pressed'), 'true'); console.log('ok   plan goals can be picked');
   await go(p, 'planner'); await p.fill('#wakeGoal', '07:00'); await p.dispatchEvent('#wakeGoal', 'change'); assert.match(await p.textContent('.bed'), /\d+:\d\d/); console.log('ok   sleep planner gives a bedtime');
 
   p = await open('', require('./fake-bluetooth.js')); await p.click('#goConnect'); await p.waitForTimeout(5000);
