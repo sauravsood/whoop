@@ -1520,7 +1520,7 @@
   }
   function linkState() {
     const ours = wantConnected && !demo && device;
-    const s = live ? 'live' : !wasPaired() ? 'new' : (ours && device._ready && fails < 8) || ((seeking || (ours && fails < 2)) && !autoFails()) ? 'finding' : 'tap';
+    const s = live ? 'live' : !wasPaired() ? 'new' : (ours && device._ready && fails < 8) || ((seeking || (ours && fails < 1)) && !autoFails()) ? 'finding' : 'tap';
     const same = document.body.dataset.band === s;
     document.body.dataset.band = s; connectButton();
     if (!same) window.dispatchEvent(new Event('strap:link'));
@@ -1536,6 +1536,7 @@
       if (!r.ok) return false;
       const { version: v, min } = await r.json();
       // Just after an update, some servers still give the older number: that is no reason to move.
+      if (!Number.isFinite(+v) || v == null) return false; // not an answer
       if (v === VERSION || +v < +VERSION) return true;
       // Never cut off a sync that is really running: the new version can wait a few minutes.
       if (histBusy && band && !band.gone && Date.now() - lastMove < 20000) { log('Version ' + v + ' is out. It loads when this sync is done.'); reloadDue = true; return true; }
@@ -1730,12 +1731,15 @@
     try { Promise.resolve(dev.watchAdvertisements({ signal: stop.signal })).catch((e) => { bad = e; }); } catch (e) { bad = e; }
     while (!got && !bad && current() && Date.now() - t0 < ms) await C.sleep(100);
     dev._quiet = () => { try { stop.abort(); } catch (e) {} if (dev.removeEventListener) dev.removeEventListener('advertisementreceived', on); };
+    dev._silent = !bad && !got;
     return bad ? 'listening failed: ' + C.errText(bad) : got ? 'heard after ' + (Date.now() - t0) + ' ms' + (got.rssi != null ? ', ' + got.rssi + ' dBm' : '') : 'not heard in ' + (Date.now() - t0) + ' ms';
   }
   async function openWebBluetooth(dev, mine) {
     const current = () => mine() || (!wantConnected && !picking);
     let server;
-    if (!dev._ready) { log('Remembered band: ' + await hear(dev, fails < 2 ? 12000 : 4000, mine)); if (!mine()) { dev._quiet && dev._quiet(); throw new Error('overtaken'); } }
+    if (!dev._ready) { log('Remembered band: ' + await hear(dev, fails < 2 ? 12000 : 7000, mine)); if (!mine()) { dev._quiet && dev._quiet(); throw new Error('overtaken'); }
+      // Not heard means it would be refused anyway, or keep the browser busy for 15 s.
+      if (dev._silent) { if (dev._quiet) dev._quiet(); throw new Error('not heard'); } }
     try { server = await limit(15000, 'Connecting', dev.gatt.connect()); }
     catch (e) { if (current()) { try { dev.gatt.disconnect(); } catch (x) {} } throw e; } // or the next try would meet this one
     finally { if (dev._quiet) { dev._quiet(); dev._quiet = null; } }
