@@ -572,13 +572,13 @@
   // Lifting works muscles harder than the heart rate shows. WHOOP adds a muscle load; without
   // sets and weights this is its usual amount per minute, found the same way as the rest.
   // Muscle load from a strength log. A set counts by its weight against your best on that exercise so far
-  // (estimated one-rep maximum, kg * (1 + reps / 30)); a hold by its seconds. A set at your best is worth
-  // three average minutes, as one set takes with its rest. Ours: WHOOP doesn't publish its own.
-  const SET = 270, BODY = 0.65; // BODY: share of body weight moved in a push-up or squat
+  // (estimated one-rep maximum, kg * (1 + reps / 30)); a hold by its seconds. An everyday set, about 85% of your best,
+  // is worth the three average minutes it takes with its rest, so an ordinary session reads as before. Ours: WHOOP doesn't publish its own.
+  const SET = (3 * 90) / (0.85 * 0.85), BODY = 0.65; // BODY: share of body weight moved in a push-up or squat
   const liftedOf = (s, kg) => (s.s ? s.s : s.r ? ((s.kg || 0) + (s.bw && kg ? BODY * kg : 0)) * (1 + Math.min(s.r, 30) / 30) : 0);
   function setsLoad(a, best, kg) {
     const w = (a.sets || []).filter((s) => s.r || s.s); if (!w.length || a.recovery) return null;
-    const sum = w.reduce((t, s) => { const top = best[s.x], x = liftedOf(s, kg); return t + SET * (top && x ? Math.max(0.1, Math.pow(x / top, 2)) : 0.5); }, 0);
+    const sum = w.reduce((t, s) => { const top = best[s.x], x = liftedOf(s, kg); return t + SET * (top && x ? Math.max(0.1, Math.pow(x / top, 2)) : 0.7); }, 0);
     const avg = (LIFT * (a.end - a.start)) / MIN; // a half-filled log or a slip in typing stays near the average
     return clamp(sum, 0.4 * avg, 2.5 * avg);
   }

@@ -84,6 +84,8 @@ const fs = require('fs');
   console.log('bad key msg:', await page.textContent('#cloud'));
   configured = false; await page.reload(); await page.waitForTimeout(500);
   console.log('not configured msg:', await page.textContent('#cloud'));
+  const mem = await page.evaluate(() => JSON.parse(localStorage.getItem('strap.band.memory.v1')));
+  const memOk = !!(mem && mem.up && mem.reads.length === 1 && mem.reads[0][2]); console.log('memory plan kept:', memOk); if (!memOk) process.exitCode = 1;
   console.log('errors:', errors);
   await browser.close();
 })();

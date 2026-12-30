@@ -57,4 +57,4 @@ Text is set in Metropolis (Unlicense). Numbers use a renamed subset of D-DIN (SI
 - `src/outside.js` posts a short summary of each changed day to `/api/summary` (table `daily`).
 - A second key, worked out from `SYNC_TOKEN` (`/api/readkey`, main key only), opens just the summary, the Apple Health feed and notifications. A new `SYNC_TOKEN` also ends the old read key.
 - `widget.js`: script for the Scriptable app. `home/`: the Home Screen copy with notifications. `/api/health`: one finished day at a time for a Shortcut that writes to Apple Health; HRV is left out because Apple Health keeps SDNN and this app works out RMSSD.
-- `worker/`: the timer that sends notifications (`functions/_lib/notify.js`). Pages has no timer, so it is deployed separately: fill in `database_id`, then `npx wrangler deploy` in that folder.
+- `worker/`: the timer that sends notifications (`functions/_lib/notify.js`). Pages has no timer, so it is deployed separately (again after changes to `notify.js` or `push.js`): fill in `database_id`, then `npx wrangler deploy` in that folder.
