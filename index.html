@@ -3534,6 +3534,7 @@
     if (o.at != null) g += '<line x1="' + x(o.at) + '" x2="' + x(o.at) + '" y1="' + T + '" y2="' + (H - B) + '" stroke="#fff" stroke-opacity=".7" stroke-dasharray="3 3"/><circle cx="' + x(o.at) + '" cy="' + (H - B) + '" r="2" fill="#fff"/>';
     if (o.now) g += '<rect x="' + (x(n - 1) - 15) + '" width="30" y="0" height="' + (H + 8) + '" rx="5" fill="#fff" fill-opacity=".08"/>';
     const label = (p, i, top) => { if (o.values && p.v != null) g += '<text class="vl" x="' + x(i) + '" y="' + top + '" text-anchor="middle">' + o.values(p.v, p) + '</text>'; };
+    const peak = (i) => { const q = [o.pts[i - 1], o.pts[i + 1]].filter((p) => p && p.v != null).map((p) => p.v); return !q.length || q.reduce((a, v) => a + v, 0) / q.length <= o.pts[i].v; };
     if (o.type === 'bar') {
       const w = Math.min(26, ((W - L) / n) * 0.72);
       o.pts.forEach((p, i) => {
@@ -3551,7 +3552,7 @@
         d += (on ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(p.v).toFixed(1); on = true;
         const alone = (!i || o.pts[i - 1].v == null) && (i === n - 1 || o.pts[i + 1].v == null);
         if ((alone && !o.segs) || n <= 31) dots += '<circle cx="' + x(i) + '" cy="' + y(p.v) + '" r="' + (n <= 7 ? 3.5 : n <= 31 ? 2.4 : 1) + '" fill="#121619" stroke="' + (p.color || o.color) + '" stroke-width="' + (n <= 7 ? 2 : 1.6) + '"/>';
-        label(p, i, y(p.v) + (o.two && o.two.v[i] >= p.v && y(p.v) - y(o.two.v[i]) < 36 ? 17 : -9));
+        label(p, i, y(p.v) + (o.two && !(peak(i) && y(p.v) - y(o.two.v[i]) > 28) ? 17 : -9));
       });
       const gid = 'g' + id, flat = d.split('M').slice(1).map((q) => { const xs = q.match(/[\d.]+(?= )/g); return 'M' + q + 'L' + xs[xs.length - 1] + ' ' + y(lo) + 'L' + xs[0] + ' ' + y(lo) + 'Z'; }).join('');
       if (!o.levels && !o.flat && !o.usual && !o.segs && n > 7) g += '<defs><linearGradient id="' + gid + '" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="' + o.color + '" stop-opacity=".28"/><stop offset="1" stop-color="' + o.color + '" stop-opacity="0"/></linearGradient></defs><path d="' + flat + '" fill="url(#' + gid + ')"/>';
