@@ -210,7 +210,7 @@
   function index(store) {
     const by = {};
     for (const r of Object.values(store)) {
-      if (!r.day || r.kind === 'snapshot') continue;
+      if (!r.day || r.kind === 'snapshot' || /^api_/.test(r.kind)) continue; // API rows are shown on their own (linkReport)
       const d = by[r.day] || (by[r.day] = { day: r.day, cycle: null, sleeps: [], workouts: [], journal: [] });
       if (r.kind === 'cycle') { if (!d.cycle || r.start > d.cycle.start) d.cycle = r; }
       else if (r.kind === 'sleep') d.sleeps.push(r);
@@ -223,7 +223,7 @@
   function summary(store) {
     const all = Object.values(store), c = { cycle: 0, sleep: 0, workout: 0, journal: 0, snapshot: 0, badges: 0 };
     let from = null, to = null;
-    for (const r of all) { c[r.kind]++; if (r.day && r.kind !== 'snapshot' && r.kind !== 'badges') { if (!from || r.day < from) from = r.day; if (!to || r.day > to) to = r.day; } }
+    for (const r of all) { if (/^api_/.test(r.kind)) continue; c[r.kind] = (c[r.kind] || 0) + 1; if (r.day && r.kind !== 'snapshot' && r.kind !== 'badges') { if (!from || r.day < from) from = r.day; if (!to || r.day > to) to = r.day; } }
     return { counts: c, from, to };
   }
 
@@ -315,7 +315,7 @@
       const k = key(); if (!k || location.protocol !== 'https:') return { sent: 0, waiting: true };
       await load();
       let sent = {}; try { sent = JSON.parse(localStorage.getItem(SENT)) || {}; } catch (e) {}
-      const todo = Object.keys(store).filter((id) => sent[id] !== hash(store[id]));
+      const todo = Object.keys(store).filter((id) => !/^api_/.test(store[id].kind) && sent[id] !== hash(store[id])); // API rows live in the cloud first
       let n = 0;
       for (let i = 0; i < todo.length; i += 200) {
         const part = todo.slice(i, i + 200), rows = part.map((id) => ({ kind: store[id].kind, key: store[id].key, day: store[id].day || '', data: store[id] }));
@@ -351,7 +351,61 @@
     say('WHOOP history on this phone: ' + per(Object.values(store)) + ', ' + Object.keys(byDay).length + ' days.');
   }
 
+  // ---------- one-off fetch from WHOOP's developer API ----------
+  // The sign-in goes through WHOOP's own page and comes back to /#whooplink; then each
+  // record type is fetched in the cloud, page by page, and copied here by restore().
+  const LINK_TYPES = ['workout', 'sleep', 'recovery', 'cycle', 'profile', 'body'];
+  let link = { phase: '', text: '' };
+  const linkSay = (phase, text) => { link = { phase, text }; tell([]); };
+  const post = async (body) => {
+    const r = await fetch('/api/whoop-link', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key() }, body: JSON.stringify(body) });
+    let j = {}; try { j = await r.json(); } catch (e) {} j.status = r.status; return j;
+  };
+  async function linkStart() {
+    if (!key()) return linkSay('error', 'This phone isn\'t linked to the app\'s cloud yet.');
+    const j = await post({ action: 'start' });
+    if (j.url) { location.href = j.url; return; }
+    linkSay('error', j.error === 'keys missing' ? 'The WHOOP Client ID and Secret aren\'t in Cloudflare yet (step 4 of the guide).' : 'Couldn\'t start (' + (j.error || j.status) + ').');
+  }
+  async function linkPull() {
+    const say = (m) => { try { root.dispatchEvent(new CustomEvent('strap:log', { detail: m })); } catch (e) {} };
+    const got = {};
+    for (const type of LINK_TYPES) {
+      let next = null, tries = 0;
+      do {
+        linkSay('busy', 'Fetching ' + type + ' from WHOOP… ' + (got[type] || 0));
+        const j = await post({ action: 'pull', type, next });
+        if (j.status === 409) return linkSay('error', 'The WHOOP sign-in has expired or wasn\'t finished. Press Connect again.');
+        if (j.error) { say('WHOOP API: ' + type + ' failed (' + j.error + ').'); if (++tries > 3) break; await new Promise((f) => setTimeout(f, 3000)); continue; }
+        got[type] = (got[type] || 0) + (j.saved || 0);
+        if (j.wait) { await new Promise((f) => setTimeout(f, 15000)); continue; }
+        next = j.next;
+      } while (next);
+    }
+    await post({ action: 'done' });
+    await restore().catch(() => {});
+    const rep = linkReport();
+    say('WHOOP API fetch: ' + LINK_TYPES.map((t) => t + ' ' + (got[t] || 0)).join(', ') + '. Activity types: ' + rep.sports.map((x) => x[0] + ' ' + x[1]).join(', ') + '. Recovery-type sessions with dates: ' + rep.recovery + '.');
+    linkSay('done', 'Fetched from WHOOP: ' + LINK_TYPES.map((t) => (got[t] || 0) + ' ' + t).join(', ') + '.');
+  }
+  const RECOVERY_RE = /sauna|steam|cold|ice ?bath|plunge|stretch|meditat|massage|recovery|breath|compression|percussive|yoga ?nidra/i;
+  // What the API gave, by kind and by activity name: the answer to "are the recovery sessions there?"
+  function linkReport() {
+    const kinds = {}, sp = {}, rec = []; let first = null, last = null;
+    for (const r of Object.values(store)) {
+      if (!/^api_/.test(r.kind)) continue; kinds[r.kind.slice(4)] = (kinds[r.kind.slice(4)] || 0) + 1;
+      if (r.kind !== 'api_workout' || !r.raw) continue;
+      const n = String(r.raw.sport_name || r.raw.sport_id || 'unknown'); sp[n] = (sp[n] || 0) + 1;
+      if (r.day && (!first || r.day < first)) first = r.day; if (r.day && (!last || r.day > last)) last = r.day;
+      if (RECOVERY_RE.test(n)) rec.push({ day: r.day, name: n, start: r.raw.start, end: r.raw.end, scored: r.raw.score_state });
+    }
+    rec.sort((a, b) => (a.start < b.start ? -1 : 1));
+    return { kinds, sports: Object.entries(sp).sort((a, b) => b[1] - a[1]), recovery: rec.length, sessions: rec, first, last };
+  }
+  if (root.location && root.location.hash === '#whooplink') load().then(() => { try { history.replaceState(null, '', location.pathname); } catch (e) {} return linkPull(); }).catch((e) => linkSay('error', 'Fetch stopped: ' + (e && e.message)));
+
   root.StrapWhoop = Object.assign({}, api, {
+    linkStart, linkPull, linkReport, linkInfo: () => link,
     ready: () => load(),
     day: (d) => byDay[d] || null,
     // WHOOP's days as this app's day objects (from: 'whoop'), oldest first, and one by key.

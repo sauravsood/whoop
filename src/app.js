@@ -158,6 +158,17 @@
       h.rows.map((r) => '<div class="q"><span>' + (N[r.id] ? N[r.id][0] + ' <span class="dimt">' + N[r.id][1](r.value) + '</span>' : esc(r.id)) + '</span><b class="num">' + sg(r.years) + '</b></div>').join('') + '<div class="q"><span>Steps a day</span><b class="num">--</b></div></div>' +
       '<p class="note">Worked out here with this app\'s method from WHOOP\'s days, for the six months up to ' + dateOf(end, { day: 'numeric', month: 'short', year: 'numeric' }) + '. <b>Without steps</b>: WHOOP\'s export has none. Zone time counts activities only. Not WHOOP\'s own number, which is above.</p>');
   }
+  // The one-off fetch from WHOOP's developer API: connect, progress, and what came back.
+  function linkCard(X) {
+    const li = X.linkInfo(), r = X.linkReport(), got = Object.keys(r.kinds).length;
+    let b = '<p class="sub">Fetches every record WHOOP\'s developer API gives, to look for the recovery sessions the export leaves out. You sign in on WHOOP\'s own page; this app only gets read access.</p>' +
+      (li.phase === 'busy' ? '' : '<button class="ghost" data-wlink="1" style="margin-top:12px">' + (got ? 'Fetch from WHOOP again' : 'Connect WHOOP account') + '</button>') +
+      (li.text ? '<p class="note wmsg">' + esc(li.text) + '</p>' : '');
+    if (got) b += '<div class="wsnap"><h3>Saved from WHOOP\'s API</h3>' + Object.keys(r.kinds).sort().map((k) => '<div class="q"><span>' + esc(k) + '</span><b class="num">' + r.kinds[k] + '</b></div>').join('') +
+      (r.sports.length ? '<h3>Activities by name' + (r.first ? ', ' + dateOf(r.first, { day: 'numeric', month: 'short', year: 'numeric' }) + ' to ' + dateOf(r.last, { day: 'numeric', month: 'short', year: 'numeric' }) : '') + '</h3>' + r.sports.map((x) => '<div class="q"><span>' + esc(x[0]) + '</span><b class="num">' + x[1] + '</b></div>').join('') : '') +
+      '<h3>Recovery sessions with dates</h3>' + (r.recovery ? r.sessions.slice().reverse().map((x) => '<div class="q"><span>' + esc(x.name) + ' <span class="dimt">' + dateOf(x.day, { day: 'numeric', month: 'short', year: 'numeric' }) + '</span></span><b class="num">' + (x.start && x.end ? words((Date.parse(x.end) - Date.parse(x.start)) / 60000) : '--') + '</b></div>').join('') : '<p class="sub">None: WHOOP\'s API gave no sauna, stretching, cold, steam, meditation or other recovery sessions.</p>') + '</div>';
+    return card('WHOOP account (one-off fetch)', b);
+  }
   function snapView(sn) {
     const q = (n, v) => (v == null || v === '' ? '' : '<div class="q"><span>' + esc(n) + '</span><b class="num">' + v + '</b></div>');
     const pair = (x) => (Array.isArray(x) ? x : [x]), on = (x) => (pair(x)[1] ? ' <span class="dimt">' + esc(pair(x)[1]) + '</span>' : '');
@@ -855,6 +866,7 @@
         (whoopMsg ? '<p class="note wmsg">' + whoopMsg + '</p>' : '') +
         (all.length ? '<p class="note">' + dateOf(st.from, { day: 'numeric', month: 'short', year: 'numeric' }) + ' to ' + dateOf(st.to, { day: 'numeric', month: 'short', year: 'numeric' }) + ': ' + c.cycle + ' days, ' + c.sleep + ' sleeps, ' + c.workout + (c.workout === 1 ? ' activity, ' : ' activities, ') + c.journal + ' journal answers. These are WHOOP\'s numbers, shown apart from what this app works out.</p>' : ''));
       const sn = X && X.snapshot(); if (sn) h += snapView(sn);
+      if (X && X.linkReport && !sample) h += linkCard(X);
       if (!all.length) return h;
       // Overlap: the same day scored by WHOOP and by this app.
       const both = all.filter((w) => w.cycle && days.some((d) => d.day === w.day && d.hrMin > 60)).slice(-14).reverse();
@@ -1331,6 +1343,7 @@
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'status') return show('band');
     if (b.dataset.back) return goBack();
+    if (b.dataset.wlink) return WH() && WH().linkStart();
     if (b.dataset.info) return sheet(b.dataset.info);
     if (b.dataset.tab) { if (b.dataset.tab === 'breathe') breathe.kind = 'calm'; show(b.dataset.tab); const to = b.dataset.to && $(b.dataset.to); if (to) to.scrollIntoView({ block: 'center' }); return; }
     if (b.dataset.go) { view = S.addDays(view, Number(b.dataset.go)); if (view > today) view = today; render(); return sweep(); }
@@ -1478,7 +1491,7 @@
   document.body.classList.add('app');
   const demo = /^#(sample|first)$/.test(location.hash);
   if (!demo) fromCache();
-  show(location.hash === '#band' ? 'band' : 'today');
+  show(location.hash === '#band' ? 'band' : /^#whoop(link)?$/.test(location.hash) ? 'whoop' : 'today');
   if (demo) setSample(true, location.hash === '#first'); else setTimeout(() => refresh(), 0);
   loadJournal().then(syncJournal).then(syncSettings);
 })();
