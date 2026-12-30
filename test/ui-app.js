@@ -40,6 +40,11 @@ const OUT = process.env.SHOTS || '/tmp';
   p = await open('', (a) => { window.calls = 0; window.StrapData = { range: async (f, t) => { window.calls++; const k = (l) => l.filter((x) => x[0] >= f && x[0] < t); return { hr: k(a.hr), rr: k(a.rr) }; }, extent: async () => ({ from: a.hr[0][0], to: a.hr[a.hr.length - 1][0] }) }; const stub = window.StrapData; Object.defineProperty(window, 'StrapData', { get: () => stub, set() {} }); localStorage.setItem('strap.profile.v1', JSON.stringify(window.prof || { age: 40, sex: 'm', weight: 75 })); }, all);
   await p.waitForTimeout(1500); await p.click('[data-go="-1"]');
   const n = await p.$$eval('.dial .n', (a) => a.map((x) => x.textContent)); n.forEach((x) => assert.match(x, /^\d+(\.\d)?%?$/)); console.log('ok   stored data: yesterday reads ' + n.join(', '));
+  // cards ticked off on Home
+  const kinds = async () => { const l = []; while (await p.locator('[data-seen]').count()) { l.push((await p.getAttribute('[data-seen]', 'data-seen')).slice(11)); await p.click('[data-seen]'); } return l; };
+  assert.deepStrictEqual(await kinds(), ['strain', 'recovery', 'sleep']); assert.strictEqual(await p.locator('.ins').count(), 0); await p.reload(); await p.waitForTimeout(1500); await p.click('[data-go="-1"]'); assert.strictEqual(await p.locator('.ins').count(), 0);
+  await p.evaluate(() => { const k = 'strap.seen.v1', l = JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(l.filter((x) => !/strain/.test(x)).concat('2020-01-01 sleep'))); }); await p.reload(); await p.waitForTimeout(1500); await p.click('[data-go="-1"]');
+  assert.deepStrictEqual(await kinds(), ['strain']); assert.ok(!/2020/.test(await p.evaluate(() => localStorage.getItem('strap.seen.v1')))); console.log('ok   a ticked card stays away after a reload, and when another joins');
   const calls = await p.evaluate(() => window.calls);
   await p.evaluate(() => window.dispatchEvent(new CustomEvent('strap:data', { detail: { from: Date.now() - 1000, to: Date.now() } }))); await p.waitForTimeout(500);
   assert.ok(await p.evaluate(() => window.calls) - calls <= 2, 'recomputed too much'); console.log('ok   new data redoes only its own days');
