@@ -36,5 +36,20 @@ const fs = require('fs'), assert = require('assert');
   assert.strictEqual(await page2.evaluate(() => window.sim.commandsSeen.includes(0x16)), false);
   assert.ok(asks <= 4, 'asked ' + asks + ' times'); fresh = true;
   await page2.waitForFunction(() => window.sim.commandsSeen.includes(0x16), null, { timeout: 45000 }); console.log('ok  an old copy that will not go away: no hang, few questions, then it syncs');
+  // A new version comes out while the band is in use: the link is kept, unless this copy is too old.
+  const page3 = await browser.newPage(); let out = cur, min = cur, loads = 0;
+  await page3.addInitScript(require('./fake-bluetooth.js'));
+  await page3.route('https://whoop.test/**', (route) => {
+    const u = new URL(route.request().url());
+    if (u.pathname === '/version.json') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ version: out, min }) });
+    if (u.pathname === '/') { loads++; return route.fulfill({ contentType: 'text/html', body: html }); }
+    if (u.pathname === '/api/status') return route.fulfill({ contentType: 'application/json', body: '{"configured":true,"authorized":true}' });
+    route.fulfill({ contentType: 'application/json', body: '{"ok":true,"records":[]}' });
+  });
+  const back = () => page3.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page3.goto('https://whoop.test/#band'); await page3.waitForTimeout(800); await page3.click('#connect'); await page3.waitForTimeout(2000);
+  out = '999'; await back(); await page3.waitForTimeout(3500);
+  assert.strictEqual(loads, 1); assert.match(await page3.textContent('#status'), /^(Live|Sync)/); assert.ok(await page3.isVisible('#update')); console.log('ok  a new version waits while the band is in use');
+  min = '999'; await back(); await page3.waitForTimeout(2000); assert.strictEqual(loads, 2); console.log('ok  a copy that is too old reloads anyway');
   await browser.close();
 })().catch((e) => { console.log('FAIL ' + e.message); process.exit(1); });

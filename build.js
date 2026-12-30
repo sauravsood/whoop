@@ -11,6 +11,9 @@ for (const [slot, file] of [['F500', 'text-500'], ['F600', 'text-600'], ['F700',
 fs.writeFileSync(__dirname + '/index.html', html);
 console.log('index.html', html.length, 'bytes');
 
+// The oldest version that may still sync while a newer one waits for the next opening.
+// Raise it when an older copy could lose or damage data.
+const MIN = '12';
 // The page compares itself with this file before it talks to the band.
 const version = /VERSION = '([^']+)'/.exec(read('index.html'))[1];
-fs.writeFileSync(__dirname + '/version.json', JSON.stringify({ version }) + '\n');
+fs.writeFileSync(__dirname + '/version.json', JSON.stringify({ version, min: MIN }) + '\n');

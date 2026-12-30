@@ -9,11 +9,13 @@ module.exports = () => {
   const drop = () => { dev.gatt.connected = false; if (listeners.gattserverdisconnected) listeners.gattserverdisconnected(); };
   const dev = {
     name: 'WHOOP TEST', id: 'x',
-    addEventListener: (k, f) => (listeners[k] = f),
+    addEventListener: (k, f) => (listeners[k] = f), removeEventListener: (k) => { delete listeners[k]; },
     gatt: {
       connected: false,
       connect: async () => {
         if (window.refuse > 0) { window.refuse--; window.refused = (window.refused || 0) + 1; throw 2; } // what Bluefy does right after opening
+        // Bluefy: a band not picked since opening is refused, unless its signal was heard ('hears').
+        if (window.bluefy && !window.picks && !(window.bluefy === 'hears' && window.heard)) { window.refused = (window.refused || 0) + 1; throw 2; }
         const o = window.simOpts || {}, opts = Array.isArray(o) ? o[Math.min(links, o.length - 1)] : o;
         links++; window.simLinks = links;
         sim = window.WhoopSim.createSimTransport(Object.assign({ mtu: 20, flash: window.simFlash }, opts));
@@ -44,5 +46,11 @@ module.exports = () => {
       disconnect: () => { if (sim) sim.disconnect(); if (dev.gatt.connected) drop(); },
     },
   };
-  Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: { requestDevice: async () => dev, getDevices: async () => (window.known ? [dev] : []) } });
+  Object.defineProperty(dev, 'watchAdvertisements', { get: () => !window.bluefy ? undefined : async () => {
+    if (window.bluefy !== 'hears') throw 2;
+    setTimeout(() => { window.heard = true; if (listeners.advertisementreceived) listeners.advertisementreceived({ rssi: -60 }); }, 1200);
+  } });
+  Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: { requestDevice: async () => { window.picks = (window.picks || 0) + 1; return dev; },
+    // window.late: how many times the list is not ready yet (first an error, then empty)
+    getDevices: async () => { window.asks = (window.asks || 0) + 1; if (window.late > 0) { window.late--; if (window.asks === 1) throw 2; return []; } return window.known ? [dev] : []; } } });
 };
