@@ -32,7 +32,7 @@
   const fixOf = (key) => { const j = (sample ? sample.journal : journal)[key]; return j && j.answers && j.answers._sleep; };
   const actsOf = (key) => { const j = (sample ? sample.journal : journal)[key]; return (j && j.answers && j.answers._acts) || []; };
   // Days are worked out once and kept; only days with new data are redone.
-  const cacheTag = () => [S.VERSION, profile.age, profile.hrMax].join('|');
+  const cacheTag = () => [S.VERSION, profile.age, profile.hrMax].concat(hrSeen() || []).join('|');
   // What was worked out last time is shown at once, before anything is read again.
   function fromCache() {
     const c = read(CACHE, {}), keys = c.tag === cacheTag() && c.days ? Object.keys(c.days).sort() : [];
@@ -72,7 +72,9 @@
     return running;
   }
   const at = (key, hhmm) => { const p = hhmm.split(':').map(Number), d = new Date(S.dayStart(key)); d.setHours(p[0], p[1]); return d.getTime(); };
-  const profileNow = () => (sample ? sample.first ? {} : { age: 40, sex: 'm', weight: 75, height: 178, wakeGoal: '06:45' } : profile);
+  const profileNow = () => (sample ? sample.first ? {} : { age: 40, sex: 'm', weight: 75, height: 178, wakeGoal: '06:45' } : Object.assign({}, profile, { hrSeen: hrSeen() }));
+  // the maximum heart rate WHOOP had on record, once its history is imported
+  const hrSeen = () => { const w = window.StrapWhoop, x = w && w.snapshot && w.snapshot(), v = x && x.allTime && x.allTime.maxHr; return v >= 120 && v <= 220 ? v : null; };
   const dayOf = (key) => days.find((d) => d.day === key) || { day: key, hrMin: 0, vitals: {}, need: { total: 456, base: 456, debt: 0, extra: 0, nap: 0 } };
   // WHOOP's own values for a day, from its data export (src/whoop.js). Always
   // labelled as WHOOP's, never used in this app's own scores.
@@ -1227,7 +1229,7 @@
   }, 250);
 
   // ---------- staying up to date ----------
-  window.addEventListener('strap:whoop', () => { if (!sample) render(); });
+  let hadSeen = null; window.addEventListener('strap:whoop', () => { if (sample) return; const v = hrSeen(); if (v !== hadSeen) { hadSeen = v; refresh(); } render(); });
   window.addEventListener('strap:data', (e) => {
     if (sample) return;
     const d = e.detail || {}, now = S.dayKey(Date.now()), keys = [];
