@@ -40,4 +40,13 @@ function shifted(day) {
   const ms = Date.UTC(+day.slice(0, 4), day.slice(5, 7) - 1, +day.slice(8, 10)) - Date.UTC(2026, 10, 3), move = (txt) => txt.replace(/(\d{4})-(\d\d)-(\d\d)( \d\d:\d\d:\d\d)/g, (m, y, mo, d, rest) => new Date(Date.UTC(+y, mo - 1, +d) + ms).toISOString().slice(0, 10) + rest);
   const out = {}; for (const [k, v] of Object.entries(EXPORT)) out[k] = move(v); return out;
 }
-module.exports = { zip, EXPORT, CYC, shifted };
+// An invented snapshot of WHOOP's own totals and records (src/whoop.js).
+const SNAPSHOT = { kind: 'snapshot', key: '2026-11-20', source: 'invented',
+  allTime: { bestSleep: 91, peakRecovery: 96, maxStrain: 19.4, streaks: { sleep70: 12, green: 3, strain10: 4 }, lowestRhr: 47, highestRhr: 79, lowestHrv: 30, highestHrv: 140, maxHr: 188, longestSleepMin: 540, lowestRecovery: 4,
+    activities: { total: 15, list: [['Running', 9, 11.1], ['Cold Shower', 6, null]] } },
+  year: { year: 2026, level: 7, recoveries: 120, dayStreak: 90, bestSleep: [91, 'Mar 3'], maxStrain: [19.4, 'Jun 1'], longestSleepMin: [541, 'Feb 2'], topActivity: ['Running', 9],
+    sleep: { peak100: 1, perform85: 20, getBy70: 80, under70: 19, mostSleepDay: 'Sunday', totalAsleepH: 800, totalAsleepHLastYear: 300 },
+    recovery: { green: 50, yellow: 60, red: 10, bestMonth: 'Mar', bestMonthLastYear: 'Apr', highestHrv: 140, highestHrvLastYear: 120 },
+    strain: { zoneMin: [3000, 1500, 700, 200, 50], avgDayStrain: 11.2, avgDayStrainLastYear: 10.9, volumeLoadKg: 50000 } },
+  health: { whoopAge: 33.3, yearsYounger: 1.5, paceOfAging: 0.8, contributors: [['Steps', -0.5, 0.1], ['Hours of Sleep', 0.2, 0.3]], contributorsTotal: [-1.5, 0.4] } };
+module.exports = { zip, EXPORT, CYC, shifted, SNAPSHOT };
