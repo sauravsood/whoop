@@ -3844,9 +3844,14 @@
     ['strain', 'Strain', '#2aa8ff'],
     ['healthspan', 'Healthspan', '#19d3c5'],
     ['activities', 'Activities', '#c48bff'],
+    ['challenges', 'Challenges', '#ff6b8b'],
     ['other', 'Other', '#ffb340'],
   ];
-  const SPORT_ICON = { Walk: 'shoe', Run: 'run', Hiking: 'shoe', Strength: 'weight', Yoga: 'wave', Swimming: 'drop', Rowing: 'drop', Cycling: 'bolt', HIIT: 'flame', Dance: 'wave' };
+  // Kinds of activity beyond the ones this app can log, as WHOOP's export names them.
+  const MORE_SPORTS = ['Weightlifting', 'Stretching', 'Cold Shower', 'Sauna', 'Steam Room', 'Functional Fitness', 'Rock Climbing', 'Dog Walking', 'Golf', 'Paddle Tennis', 'Meditation'];
+  const ALIAS = { Walking: 'Walk', Running: 'Run', 'Strength Trainer': 'Strength', 'Infrared Sauna': 'Sauna', Stretching: 'Stretching', Pickleball: 'Paddle Tennis', Padel: 'Paddle Tennis' };
+  const kindOf = (t) => ALIAS[t] || t;
+  const SPORT_ICON = { Walk: 'shoe', Run: 'run', Hiking: 'shoe', Strength: 'weight', Yoga: 'wave', Swimming: 'drop', Rowing: 'drop', Cycling: 'bolt', HIIT: 'flame', Dance: 'wave', Weightlifting: 'weight', 'Functional Fitness': 'weight', Stretching: 'wave', 'Cold Shower': 'drop', Sauna: 'temp', 'Steam Room': 'temp', Meditation: 'wave', 'Dog Walking': 'shoe', 'Rock Climbing': 'zhigh', Golf: 'target', 'Paddle Tennis': 'target', Tennis: 'target', Badminton: 'target' };
   const isGreen = (d) => d.recovery != null && d.recovery >= 67;
   const count = (f) => (ds) => ds.filter(f).length;
   // A run of seven green mornings counts once; the eighth starts a new run.
@@ -3866,6 +3871,7 @@
     { id: 'tenK', group: 'strain', name: 'Five Figures', icon: 'shoe', rule: 'A day with 10,000 steps or more.', ours: true, whoop: 'Steady Stepper', of: count((d) => d.steps >= 10000) },
     { id: 'effort', group: 'strain', name: 'Put In the Work', icon: 'flame', rule: 'A day strain of 14 or more.', ours: true, whoop: 'Strain Seeker', of: count((d) => d.strain >= 14) },
     { id: 'allIn', group: 'strain', name: 'Redline', icon: 'zhigh', rule: 'A day strain of 20 or more.', ours: true, whoop: 'All Out Day', of: count((d) => d.strain >= 20) },
+    { id: 'birthday', group: 'strain', name: 'Birthday Effort', icon: 'sun', rule: 'An activity on your birthday. The app doesn\'t know your birthday, so this one is counted in WHOOP only.', ours: true, whoop: 'Birthday Burn' },
     { id: 'younger', group: 'healthspan', name: 'Turning Back Time', icon: 'clock', kind: 'years', row: null, rule: 'Your body age is below your age. Needs your age and 21 nights within 30 days.', whoop: 'Time Traveler' },
     { id: 'hYears', group: 'healthspan', name: 'Rested Years', icon: 'moon', kind: 'years', row: 'hours', rule: 'Hours of sleep take years off your body age.', whoop: 'Circadian Slumber' },
     { id: 'hRegular', group: 'healthspan', name: 'Steady Nights', icon: 'nights', kind: 'years', row: 'consistency', rule: 'Sleep consistency takes years off your body age.', whoop: 'Dream Chaser' },
@@ -3873,19 +3879,23 @@
     { id: 'hEasy', group: 'healthspan', name: 'Easy Miles', icon: 'zlow', kind: 'years', row: 'easy', rule: 'Time in heart rate zones 1 to 3 takes years off your body age.', whoop: 'Cardio Crusher' },
     { id: 'hHard', group: 'healthspan', name: 'Hard Yards', icon: 'zhigh', kind: 'years', row: 'hard', rule: 'Time in heart rate zones 4 and 5 takes years off your body age.', whoop: 'Intensity Junkie' },
     { id: 'hStrong', group: 'healthspan', name: 'Built Strong', icon: 'weight', kind: 'years', row: 'strength', rule: 'Strength training takes years off your body age.', whoop: 'Force of Nature' },
+    { id: 'hFit', group: 'healthspan', name: 'Bigger Engine', icon: 'lungs', kind: 'years', row: 'vo2', rule: 'Your VO2 max takes years off your body age. Shown from WHOOP until the app works it into body age.', whoop: 'VO2 Riser' },
+    { id: 'hLean', group: 'healthspan', name: 'Lean Build', icon: 'person', kind: 'years', row: 'lean', rule: 'Your body composition takes years off your body age. Shown from WHOOP only; the band can\'t measure it.', whoop: 'Lean and Mean' },
     { id: 'hHeart', group: 'healthspan', name: 'Calm Heart', icon: 'heart', kind: 'years', row: 'rhr', rule: 'Your resting heart rate takes years off your body age.', whoop: 'Zen Seeker' },
-    { id: 'allRound', group: 'other', name: 'All-Rounder', icon: 'target', rule: 'Each kind of activity you have logged at least once.', ours: true, whoop: 'Jack of All Trades', of: (ds) => new Set(acts(ds).map((w) => w.type)).size },
+    { id: 'challenge', group: 'challenges', name: 'Team Challenge', icon: 'target', rule: 'Points from a WHOOP community challenge. Counted in WHOOP only.', whoop: 'Stars & Strides' },
+    { id: 'allRound', group: 'other', name: 'All-Rounder', icon: 'target', rule: 'Each kind of activity you have logged at least once.', ours: true, whoop: 'Jack of All Trades', of: (ds) => new Set(acts(ds)).size },
     { id: 'worn', group: 'other', name: 'Always On', icon: 'band', rule: 'A day with 20 hours or more recorded.', ours: true, of: count((d) => d.hrMin >= 1200) },
   ];
-  const acts = (ds) => ds.reduce((a, d) => a.concat((d.workouts || []).filter((w) => w.type && w.type !== 'Other' && w.type !== 'Detected')), []);
+  const acts = (ds) => ds.reduce((a, d) => a.concat((d.workouts || []).filter((w) => w.type && !/^(Other|Detected|Activity)\b/.test(w.type)).map((w) => kindOf(w.type))), []);
   const stride = (ctx) => (ctx.height ? ctx.height * 0.00414 : 0.76); // metres a step, a common rule of thumb
   function sports(ctx) {
-    return (ctx.sports || []).filter((s) => s !== 'Other').map((s) => ({ id: 'sport' + s.replace(/\W/g, ''), group: 'activities', name: s, sport: s, icon: SPORT_ICON[s] || 'run', tiers: SPORT_TIERS, rule: 'Each ' + s.toLowerCase() + ' activity logged or found.', of: (ds) => acts(ds).filter((w) => w.type === s).length }));
+    const l = (ctx.sports || []).filter((s) => s !== 'Other'); MORE_SPORTS.forEach((s) => { if (!l.includes(s)) l.push(s); });
+    return l.map((s) => ({ id: 'sport' + s.replace(/\W/g, ''), group: 'activities', name: s, sport: s, icon: SPORT_ICON[s] || 'run', tiers: SPORT_TIERS, rule: 'Each ' + s.toLowerCase() + ' activity logged or found.', of: (ds) => acts(ds).filter((t) => t === s).length }));
   }
 
   function imported() {
     const w = window.StrapWhoop && window.StrapWhoop.badges && window.StrapWhoop.badges();
-    if (w && w.badges) return { at: w.at || w.key, badges: w.badges };
+    if (w && w.badges) return { at: w.at || w.key, badges: w.badges, summary: w.summary || null };
     try { return JSON.parse(localStorage.getItem(IMPORT)) || null; } catch (e) { return null; }
   }
   const tierOf = (v, tiers) => { let i = -1; tiers.forEach((t, j) => { if (v >= t) i = j; }); return i; };
@@ -3895,22 +3905,31 @@
   // Works every badge out. ctx: { sports, height, age, bodyAge(days) }
   function list(days, ctx) {
     ctx = ctx || {};
-    const imp = ctx.imported !== undefined ? ctx.imported : imported(), ds = days.filter((d) => d.hrMin || d.sleep), h = ctx.bodyAge ? ctx.bodyAge() : null;
+    const imp = ctx.imported !== undefined ? ctx.imported : imported(), own = days.filter((d) => d.hrMin || d.sleep), h = ctx.bodyAge ? ctx.bodyAge() : null;
+    // Days from WHOOP's own export, if any, come first; the band's days follow on from the last of them.
+    const wd = ctx.whoopDays !== undefined ? ctx.whoopDays : (window.StrapWhoop && window.StrapWhoop.badgeDays && window.StrapWhoop.badgeDays()) || [];
+    const lastW = wd.length ? wd[wd.length - 1].day : null, ds = lastW ? wd.concat(own.filter((d) => d.day > lastW)) : own;
     return BADGES.concat(sports(ctx)).map((b) => {
       const o = { id: b.id, group: b.group, name: b.name, icon: b.icon, rule: b.rule, ours: !!b.ours, kind: b.kind || 'count' };
       if (o.kind === 'years') {
         const r = !h || h.age == null ? null : b.row ? (h.rows || []).find((x) => x.id === b.row) : { years: h.years };
         const x = imp && imp.badges && imp.badges[b.id];
-        o.value = r ? r.years : x && x.years != null ? x.years : null; o.earned = o.value != null && o.value < 0;
-        if (!r && x) o.from = { count: null, years: x.years, top: x.top || null, at: imp.at };
+        const wy = x && x.years != null ? (x.years === '<0' ? -0.01 : Number(x.years)) : null;
+        o.value = r ? r.years : wy; o.earned = o.value != null && o.value < 0;
+        if (!r && x) o.from = { count: null, years: wy, top: x.top || null, at: imp.at };
         o.need = h && h.age == null ? (ctx.age ? 'Needs 21 nights within 30 days (' + (h.nights || 0) + ' so far)' : 'Needs your age and 21 nights') : r ? '' : 'Not enough data yet';
         o.tier = o.earned ? Math.min(9, Math.floor(-o.value)) : -1; o.stars = o.earned ? (-o.value >= 3 ? 2 : -o.value >= 1 ? 1 : 0) : 0;
         return o;
       }
-      const x = imp && imp.badges && imp.badges[b.id], since = x && imp.at ? ds.filter((d) => d.day > imp.at) : ds, tiers = b.tiers || (o.kind === 'km' ? KM : TIERS);
-      o.value = (x ? x.count || 0 : 0) + b.of(since, ctx);
-      if (x) { o.from = { count: x.count || 0, top: x.top || null, at: imp.at }; }
+      const x = imp && imp.badges && imp.badges[b.id], tiers = b.tiers || (o.kind === 'km' ? KM : TIERS);
+      // With WHOOP's own days up to the carried-over date, counts come from the days
+      // themselves; otherwise WHOOP's carried-over count, plus the days after it.
+      const carry = x && (!b.of || !lastW || lastW < imp.at) && x.count != null ? x.count : 0, since = carry && imp.at ? ds.filter((d) => d.day > imp.at) : ds;
+      o.value = carry + (b.of ? b.of(since, ctx) : 0); o.whoopOnly = !b.of;
+      if (!SHAPE[b.group]) throw new Error('no outline for ' + b.group);
+      if (x) o.from = { count: carry || null, top: x.top || null, at: imp.at, floor: !!x.floor && !!carry };
       o.tier = tierOf(o.value, tiers); o.earned = o.tier >= 0; o.stars = starsOf(o.tier);
+      if (!o.earned && x && x.earned) { o.earned = true; o.tier = 0; o.noCount = true; } // earned in WHOOP, no number shown
       o.next = tiers[o.tier + 1] || null; o.first = tiers[0];
       return o;
     });
@@ -3924,6 +3943,7 @@
     strain: 'M48 4 L86 26 L86 70 L48 92 L10 70 L10 26 Z', // hexagon on its point
     healthspan: 'M30 8 H66 A22 22 0 0 1 88 30 V66 A22 22 0 0 1 66 88 H30 A22 22 0 0 1 8 66 V30 A22 22 0 0 1 30 8 Z', // rounded square
     activities: gear(),
+    challenges: 'M48 4 L60 34 L92 36 L67 57 L76 90 L48 72 L20 90 L29 57 L4 36 L36 34 Z', // five-point star
     other: 'M48 4 L92 48 L48 92 L4 48 Z',
   };
   function gear() { let d = ''; for (let i = 0; i < 32; i++) { const a = (i / 32) * Math.PI * 2 - Math.PI / 2, r = i % 2 ? 40 : 44; d += (i ? 'L' : 'M') + (48 + r * Math.cos(a)).toFixed(1) + ' ' + (48 + r * Math.sin(a)).toFixed(1) + ' '; } return d + 'Z'; }
@@ -3942,12 +3962,15 @@
   const big = (n) => (n >= 1000 ? Math.round(n).toLocaleString('en-US') : String(Math.floor(n)));
   function label(b) {
     if (b.kind === 'years') return b.value == null || !b.earned ? '' : b.value > -1 ? '&lt;0<small>yrs</small>' : '−' + Math.floor(-b.value) + '<small>' + (Math.floor(-b.value) === 1 ? 'yr' : 'yrs') + '</small>';
+    if (b.noCount) return '';
     if (b.kind === 'km') return big(b.value) + '<small>km</small>';
     return big(b.value);
   }
   function sub(b) {
     if (b.from && b.from.top) return '<span class="bt">WHOOP: top ' + esc(b.from.top) + '</span>';
-    if (b.kind === 'years') return b.earned ? (b.from ? '<span class="bt">From WHOOP</span>' : '') : '<span class="bt">' + esc(b.from ? 'Not yet in WHOOP' : b.need || 'Not yet') + '</span>';
+    if (b.kind === 'years') return b.earned ? (b.from ? '<span class="bt">From WHOOP</span>' : '') : '<span class="bt">' + esc(b.from ? 'Locked in WHOOP' : b.need || 'Not yet') + '</span>';
+    if (b.noCount) return '<span class="bt">Earned in WHOOP</span>';
+    if (!b.earned && b.whoopOnly) return '<span class="bt">Counted in WHOOP only</span>';
     if (!b.earned && b.first > 1) return '<span class="bt"><b>' + big(b.value) + '</b> of ' + b.first + (b.kind === 'km' ? ' km' : '') + '</span>';
     return '';
   }
@@ -3967,8 +3990,9 @@
   let filter = 'all';
   function screen(days, ctx) {
     style(); const l = list(days, ctx), icon = ctx.icon, earned = l.filter((b) => b.earned), total = l.filter((b) => b.kind === 'count' || b.kind === 'km').reduce((a, b) => a + (b.kind === 'km' ? Math.max(0, b.tier + 1) : b.value), 0), imp = imported();
-    const chips = '<div class="bdgF" role="group" aria-label="Filter">' + [['all', 'All']].concat(GROUPS.slice(0, 5).map((g) => [g[0], g[1]])).map(([k, n]) => '<button data-bf="' + k + '" aria-pressed="' + (filter === k) + '">' + n + '</button>').join('') + '</div>';
-    const head = '<div class="bdgH"><div><b class="num">' + big(total) + '</b><span>Total</span></div><div><b class="num">' + earned.length + '</b><span>Earned</span></div><div><b class="num">' + (l.length - earned.length) + '</b><span>To unlock</span></div></div>';
+    const chips = '<div class="bdgF" role="group" aria-label="Filter">' + [['all', 'All']].concat(GROUPS.slice(0, 6).map((g) => [g[0], g[1]])).map(([k, n]) => '<button data-bf="' + k + '" aria-pressed="' + (filter === k) + '">' + n + '</button>').join('') + '</div>';
+    const w = imp && imp.summary, wl = w ? '<p class="note" style="text-align:center;margin:-8px 0 16px">In WHOOP on ' + esc(imp.at) + ': ' + [w.level != null ? 'level ' + w.level + (w.recoveries != null ? ' (' + big(w.recoveries) + ' recoveries)' : '') : '', w.total != null ? big(w.total) + ' badges' : '', w.unique != null ? w.unique + ' unique' : '', w.rare != null ? w.rare + ' rare' : ''].filter(Boolean).join(', ') + '</p>' : '';
+    const head = '<div class="bdgH"><div><b class="num">' + big(total) + '</b><span>Total</span></div><div><b class="num">' + earned.length + '</b><span>Earned</span></div><div><b class="num">' + (l.length - earned.length) + '</b><span>To unlock</span></div></div>' + wl;
     const body = GROUPS.filter((g) => filter === 'all' || filter === g[0]).map((g) => { const bs = l.filter((b) => b.group === g[0]); if (!bs.length) return ''; bs.sort((a, b) => (b.earned - a.earned)); return '<h4 class="bdgS"><span>' + g[1] + '</span></h4><div class="bdgG">' + bs.map((b) => tile(b, icon)).join('') + '</div>'; }).join('');
     return head + chips + body + '<p class="note">Counts come from the days this app has worked out' + (imp && imp.at ? ', added to the totals carried over from WHOOP on ' + esc(imp.at) : '') + '. Tap a badge for its rule. Our own names and drawings; rules marked as ours are our reading, since WHOOP does not publish its own.</p>';
   }
@@ -3980,8 +4004,8 @@
   function detail(days, ctx, id) {
     const b = list(days, ctx).find((x) => x.id === id); if (!b) return null;
     const nextLine = b.kind === 'years' ? (b.earned ? 'Now ' + Math.abs(b.value).toFixed(1) + ' years off your body age.' : b.need || '') : b.next ? 'Next step at ' + big(b.next) + (b.kind === 'km' ? ' km' : '') + ': ' + big(Math.max(0, b.next - b.value)) + ' to go.' : b.earned ? 'Highest step reached.' : '';
-    const whoopLine = b.from && b.kind === 'years' ? ' WHOOP showed ' + (b.from.years > -1 && b.from.years < 0 ? 'under a year' : Math.abs(b.from.years) + ' years') + ' on ' + esc(b.from.at) + '; ours shows once it has enough nights.' : '';
-    return [b.name, esc(b.rule) + (b.ours ? ' <i>(Our reading of the rule.)</i>' : ''), nextLine + (b.from && b.from.count != null ? ' Includes ' + big(b.from.count) + ' carried over from WHOOP on ' + esc(b.from.at) + '.' : '') + whoopLine];
+    const whoopLine = b.from && b.kind === 'years' ? ' WHOOP showed ' + (b.from.years > -1 && b.from.years < 0 ? 'less than a year younger' : Math.abs(b.from.years) + ' years') + ' on ' + esc(b.from.at) + '; ours shows once it has enough nights.' : '';
+    return [b.name, esc(b.rule) + (b.ours ? ' <i>(Our reading of the rule.)</i>' : ''), nextLine + (b.from && b.from.count != null ? ' Includes ' + (b.from.floor ? 'at least ' : '') + big(b.from.count) + ' carried over from WHOOP on ' + esc(b.from.at) + '.' : '') + (b.noCount ? ' Earned in WHOOP before ' + esc(b.from.at) + '.' : '') + (b.from && b.from.top ? ' WHOOP placed you in the top ' + esc(b.from.top) + ' of members.' : '') + whoopLine];
   }
   function setFilter(k) { filter = k; }
 
