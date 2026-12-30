@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 26; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 27; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -297,6 +297,8 @@
       return x.map((q) => q / all);
     });
   }
+  // Off: on a real night with this band it found far too little REM. Heart rate alone is used until that is solved.
+  const MOVE = { on: false };
   // accel: [ms, x, y, z] in g, about one a second. For each 30 seconds: the share of seconds that moved by
   // more than 0.02 and 0.1 g, and how far the arm's position changed since the piece before.
   // null when more than a fifth of the night has no movement data.
@@ -341,7 +343,7 @@
       for (let k = lastAt + 1; k < i; k++) h[k] = lastAt < 0 ? h[i] : i === n ? h[lastAt] : h[lastAt] + ((h[i] - h[lastAt]) * (k - lastAt)) / (i - lastAt);
       lastAt = i;
     }
-    const mv = accel && accel.length ? moves(accel, s.bed, n) : null;
+    const mv = MOVE.on && accel && accel.length ? moves(accel, s.bed, n) : null;
     let st = stagesOf(h, mv); if (!st) return; s.by = mv ? 'move' : 'hr';
     if (labels) st = st.split('').map((x, i) => { const l = labels[i >> 1]; return l === false ? 'w' : l === true && x === 'w' ? 'l' : x; }).join('');
     s.stages = st; s.min = { w: 0, l: 0, d: 0, r: 0 };
@@ -1010,7 +1012,7 @@
   }
 
   const api = { VERSION, impactBy, dayKey, dayStart, addDays, dayWindow, analyzeDay, finalize, impact, hrMaxOf, vo2Of, dayCalories, strainOf, scaleOf, liftOf, caloriesOf,
-    recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, usual, stageProbs, stagesOf, moves, bodyAge, healthYears, leanOf, strengthOf, baseline, stressOf, targetOf, week, streak, runs, vo2Level, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
+    recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, usual, stageProbs, stagesOf, moves, MOVE, bodyAge, healthYears, leanOf, strengthOf, baseline, stressOf, targetOf, week, streak, runs, vo2Level, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StrapScores = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -9,7 +9,7 @@ Nothing here is WHOOP's code. WHOOP publishes which inputs it uses, the scales a
 | Sleep performance | Hours against need, consistency, efficiency (time to fall asleep counts as time in bed), high sleep stress; all thresholds (85/70, 80/70, 90/80, 1%/5%) | Weights 50/20/15/15. WHOOP's own screenshot (74%, 45%, 98%, 0%) shows 75; ours gives 76 | 80% of the night recorded |
 | Sleep consistency | Chance of being in the same state at the same time over four days; needs 3 nights in a row | Scaled like the Sleep Regularity Index (Phillips 2017) | 3 nights |
 | Sleep need | Usual need + strain + debt - naps | 7.6 h to start (editable), up to 1 h debt (average shortfall of the last 7 nights, over at least 3), up to 40 min for strain | Always |
-| Sleep stages | Awake, light, deep (SWS), REM | Own model on heart rate and movement, see below | 80% of the night, 2 h or more |
+| Sleep stages | Awake, light, deep (SWS), REM | Own model on heart rate, see below | 80% of the night, 2 h or more |
 | Strain | 0 to 21, hard to climb at the top, whole day; words for light, moderate, strenuous, all out | Every recorded minute adds `0.86 + 1000 * x^3.5`, where x is the share of your own heart rate reserve in use (0 at your resting rate, 1 at your maximum); then `4 + 17 / (1 + (12270 / load)^1.284)`, where the 4 fades in over an activity's first minutes, and over the night and first hours of a day. See "Strain" below. Strength sessions add 90 per minute for muscle load, an average, not a measurement | Age set |
 | Heart rate zones | Shares of heart rate reserve: 40, 60, 70, 80, 90%. Zone time adds up logged and detected activities, not the whole day | | Age set |
 | Strain target | Rises with recovery | 10 at 34%, 14 at 67%, 17 at 100%, plus or minus 1 | Recovery exists |
@@ -77,6 +77,8 @@ Checked on 30 December 2026. "Follows" means our way of measuring matches what W
 | Sleep stages, wake events, time to fall asleep, steps, journal impact, bedtime | Method not published in enough detail | Our estimate |
 
 ## Sleep stages
+
+**In use: heart rate alone.** The version with movement did better in the test below, but on a real night with this band it found far too little REM sleep, so it is switched off (`MOVE` in `src/scores.js`) until that is explained.
 
 A logistic model on heart rate and wrist movement, smoothed with a hidden Markov model. Trained by `tools/train-stages.py` on 30 nights that have a wrist heart rate, wrist movement and a sleep-lab recording (Walch et al. 2019, sleep-accel on PhysioNet, Open Data Commons Attribution License). Movement is, for each 30 seconds, the share of seconds that moved by more than 0.02 and 0.1 g, how far the arm turned, and how long since and until the next real movement. Tested by leaving each person out in turn:
 
