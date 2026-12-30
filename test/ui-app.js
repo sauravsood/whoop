@@ -15,7 +15,12 @@ const OUT = process.env.SHOTS || '/tmp';
   const go = (p, t) => p.evaluate((x) => { const b = document.body.appendChild(Object.assign(document.createElement('button'), { hidden: true })); b.dataset.tab = x; b.click(); b.remove(); }, t);
   const fits = async (p, t) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), t + ' scrolls sideways');
 
-  let p = await open('');
+  // Three parts that don't need each other. PART=A, B or C runs one, so they can run side by side.
+  const PART = process.env.PART || 'ABC'; let p;
+  const today = S.dayKey(Date.now() - 4 * 3600000), all = { hr: [], rr: [] };
+  for (let i = 8; i >= 1; i--) { const d = M.day(S.addDays(today, -i), { bed: -1, wake: 6.5, sleepHr: 52 + i % 3, rmssd: 55 + i, resp: 14.4, workout: i % 2 ? [18, 45, 148] : null }, i); const from = i === 8 ? 0 : S.dayStart(S.addDays(today, -i)) - 6 * 3600000; all.hr = all.hr.filter((x) => x[0] < from).concat(d.hr); all.rr = all.rr.concat(d.rr); }
+  if (PART.includes('A')) {
+  p = await open('');
   for (const t of tabs) { await go(p, t); await fits(p, t); assert.ok(!/NaN|undefined|null|Infinity/.test(await p.textContent('#screen')), t); }
   await go(p, 'today'); assert.deepStrictEqual(await p.$$eval('.dial .n', (a) => a.map((x) => x.textContent)), NONE);
   await p.screenshot({ path: OUT + '/empty.png', fullPage: true });
@@ -34,9 +39,9 @@ const OUT = process.env.SHOTS || '/tmp';
   assert.ok(!/recovery|hist/.test(await p.evaluate(() => JSON.stringify(localStorage))), 'sample data was saved');
   console.log('ok   sample: labelled on every screen, never saved');
 
+  }
+  if (PART.includes('B')) {
   // eight days in the store, as the sync code will provide them
-  const today = S.dayKey(Date.now() - 4 * 3600000), all = { hr: [], rr: [] };
-  for (let i = 8; i >= 1; i--) { const d = M.day(S.addDays(today, -i), { bed: -1, wake: 6.5, sleepHr: 52 + i % 3, rmssd: 55 + i, resp: 14.4, workout: i % 2 ? [18, 45, 148] : null }, i); const from = i === 8 ? 0 : S.dayStart(S.addDays(today, -i)) - 6 * 3600000; all.hr = all.hr.filter((x) => x[0] < from).concat(d.hr); all.rr = all.rr.concat(d.rr); }
   p = await open('', (a) => { window.calls = 0; window.StrapData = { range: async (f, t) => { window.calls++; const k = (l) => l.filter((x) => x[0] >= f && x[0] < t); return { hr: k(a.hr), rr: k(a.rr) }; }, extent: async () => ({ from: a.hr[0][0], to: a.hr[a.hr.length - 1][0] }) }; const stub = window.StrapData; Object.defineProperty(window, 'StrapData', { get: () => stub, set() {} }); localStorage.setItem('strap.profile.v1', JSON.stringify(window.prof || { age: 40, sex: 'm', weight: 75 })); }, all);
   await p.waitForTimeout(1500); await p.click('[data-go="-1"]');
   const n = await p.$$eval('.dial .n', (a) => a.map((x) => x.textContent)); n.forEach((x) => assert.match(x, /^\d+(\.\d)?%?$/)); console.log('ok   stored data: yesterday reads ' + n.join(', '));
@@ -53,12 +58,14 @@ const OUT = process.env.SHOTS || '/tmp';
   await go(p, 'journal'); await p.click('[data-q="alcohol"][data-a="1"]'); await p.click('summary'); await p.fill('#addQ', '<img src=x onerror=alert(1)>'); await p.click('#addQGo'); await p.reload(); await p.waitForTimeout(800); await go(p, 'journal'); await p.click('[data-go="-1"]');
   assert.strictEqual(await p.getAttribute('[data-q="alcohol"][data-a="1"]', 'aria-pressed'), 'true'); assert.strictEqual(await p.locator('#screen img').count(), 0); console.log('ok   journal survives a reload, own questions are escaped');
 
-  await go(p, 'log'); await p.fill('#aFrom', '10:00'); await p.fill('#aTo', '10:40'); await p.selectOption('#aType', 'Yoga'); await p.click('#saveAct'); await p.waitForTimeout(900);
-  assert.match(await p.textContent('#screen'), /Yoga/); await p.click('.act:has-text("Yoga")'); assert.match(await p.textContent('#screen'), /0:40/); await p.screenshot({ path: OUT + '/activity.png', fullPage: true });
-  assert.match(await p.textContent('#screen'), /Added by you/); await p.click('summary:has-text("Edit activity")'); await p.selectOption('#eType', 'Rowing'); await p.fill('#eFrom', '10:10'); await p.fill('#eTo', '11:00'); await p.click('#editAct'); await p.waitForTimeout(900);
-  assert.ok(!/Yoga/.test(await p.textContent('#screen'))); await p.click('.act:has-text("Row")'); assert.match(await p.textContent('#screen'), /0:50/);
-  await p.click('summary:has-text("Edit activity")'); await p.fill('#eTo', '10:05'); await p.click('#editAct'); assert.match(await p.textContent('#actMsg'), /later end/); console.log('ok   an activity can be edited, bad times are refused');
-  await p.click('#delAct'); await p.waitForTimeout(900); assert.ok(!/Row/.test(await p.textContent('#screen'))); console.log('ok   an activity can be logged, opened and deleted');
+  // logging.js: times carry their date, so an activity may cross midnight.
+  const dayOfForm = async () => (await p.inputValue('#lgFrom')).slice(0, 10), set = async (id, d, hm) => p.fill(id, d + 'T' + hm);
+  await go(p, 'log'); let dd = await dayOfForm(); await set('#lgFrom', dd, '10:00'); await set('#lgTo', dd, '10:40'); await p.selectOption('#lgType', 'Yoga'); await p.click('#lgSave'); await p.waitForTimeout(900);
+  assert.match(await p.textContent('#top'), /Yoga/); await p.screenshot({ path: OUT + '/activity.png', fullPage: true }); assert.match(await p.textContent('#screen'), /0:40/);
+  assert.match(await p.textContent('#screen'), /Added by you/); await p.click('#lgMenu'); assert.match(await p.textContent('.sheet'), /Export for Strava/); await p.click('[data-lgdo="edit"]'); await p.selectOption('#lgType', 'Rowing'); await set('#lgFrom', dd, '10:10'); await set('#lgTo', dd, '11:00'); await p.click('#lgEdit'); await p.waitForTimeout(900);
+  assert.match(await p.textContent('#top'), /Rowing/); assert.match(await p.textContent('#screen'), /0:50/);
+  await p.click('#lgMenu'); await p.click('[data-lgdo="edit"]'); await set('#lgTo', dd, '10:05'); await p.click('#lgEdit'); assert.match(await p.textContent('#lgMsg'), /end must be after/); console.log('ok   an activity can be edited, bad times are refused');
+  await p.click('#lgMenu'); await p.click('[data-lgdo="ask"]'); await p.click('[data-lgdo="del"]'); await p.waitForTimeout(900); assert.ok(!/Rowing/.test(await p.textContent('#screen'))); console.log('ok   an activity can be logged, opened and deleted');
   await go(p, 'journal'); assert.strictEqual(await p.getAttribute('[data-q="alcohol"][data-a="1"]', 'aria-pressed'), 'true'); await p.click('[data-amt="alcohol"][data-by="1"]'); await p.click('[data-amt="alcohol"][data-by="1"]'); assert.strictEqual(await p.textContent('.am b'), '2');
   await go(p, 'habits'); await p.selectOption('#hPick', 'alcohol'); assert.match(await p.textContent('#screen'), /2\.0|Drinks a time/); await go(p, 'journal'); await p.click('[data-q="alcohol"][data-a="1"]'); assert.strictEqual(await p.locator('.am').count(), 0); console.log('ok   journal amounts are kept and go with the answer');
   await go(p, 'editPlan'); await p.click('[data-plan="2"]'); await go(p, 'today'); await p.click('[data-go="1"]'); assert.match(await p.textContent('.plan'), /Sleep deeper/); await p.click('[data-go="-1"]'); await go(p, 'sleep'); await p.click('[data-info="hoursPct"]'); assert.match(await p.textContent('.sheet'), /Optimal/); assert.ok(await p.isVisible('.sheet')); await p.click('.sheet button');
@@ -67,9 +74,11 @@ const OUT = process.env.SHOTS || '/tmp';
 
   p = await open('', require('./fake-bluetooth.js')); await p.click('#goConnect'); await p.waitForTimeout(5000);
   assert.match(await p.textContent('.liveHr'), /^\d+$/);
-  await go(p, 'plus'); await p.click('[data-start="Run"]'); await p.waitForTimeout(2200); assert.match(await p.textContent('#actClock'), /^00:0[1-4]$/); await p.click('#stopAct'); await p.waitForTimeout(800);
-  assert.match(await p.textContent('#screen'), /Run/); console.log('ok   an activity can be started and finished live'); console.log('ok   connecting from Today shows live heart rate');
+  await go(p, 'plus'); await p.click('[data-lgstart="Run"]'); await p.waitForTimeout(2200); assert.match(await p.textContent('#actClock'), /^00:0[1-4]$/); await p.click('#stopAct'); await p.waitForTimeout(800);
+  assert.match(await p.textContent('#top'), /Run/); assert.match(await p.textContent('#screen'), /Recorded live/); console.log('ok   an activity can be started and finished live'); console.log('ok   connecting from Today shows live heart rate');
 
+  }
+  if (PART.includes('C')) {
   // The day turns with the sleep: the same app at different hours.
   const at = async (hour, hash, data) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }), page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(e.message));
@@ -112,5 +121,6 @@ const OUT = process.env.SHOTS || '/tmp';
   await go(p, 'today'); await p.evaluate(() => scrollTo(0, 600)); await p.waitForFunction(() => document.querySelector('#mini').classList.contains('on')); await p.evaluate(() => scrollTo(0, 0)); await p.waitForFunction(() => !document.querySelector('#mini').classList.contains('on'));
   await p.click('.jw button'); assert.match(await p.textContent('#screen'), /What happened/); assert.strictEqual(await p.$$eval('.js [aria-current]', (a) => a.length), 1);
   console.log('ok   sleep analysis: one night, stage tap, own range later');
+  }
   assert.deepStrictEqual(errors, []); await browser.close();
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

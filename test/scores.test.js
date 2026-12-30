@@ -47,6 +47,12 @@ t('saved activities count without the band and past midnight', () => {
   d = S.analyzeDay(K, { hr, rr: [] }, { age: 40 }, null, [{ id: 2, type: 'Run', start: ds + 23.5 * H, end: ds + 24.5 * H }]); assert.strictEqual(d.workouts.length, 1); near(d.workouts[0].secs, 3600, 10);
   d = S.analyzeDay(K, { hr: hr.map((x) => [x[0] - 24 * H, x[1]]).filter((x) => x[0] >= ds - 6 * H), rr: [] }, { age: 40 }, null, [{ id: 2, type: 'Run', carried: true, start: ds - 0.5 * H, end: ds + 0.5 * H }]); assert.strictEqual(d.workouts.length, 0, 'the day before has it');
 });
+t('body age counts fitness and lean mass once height and weight are known', () => {
+  const ds = Array.from({ length: 30 }, () => ({ hrMin: 900, zones: [30, 0, 0, 0, 0], consistency: 81, sleep: { asleep: 450, rhr: 60 }, vo2: 50, workouts: [] })), p = { age: 40, sex: 'm', weight: 80, height: 180 };
+  const ids = (q) => S.healthYears(ds, q).rows.map((r) => r.id), row = (q, id) => S.healthYears(ds, q).rows.find((r) => r.id === id).years;
+  assert.ok(!ids({ age: 40 }).includes('lean')); assert.ok(ids(p).includes('lean') && ids(p).includes('vo2')); near(S.leanOf(p), 61.4, 0.1); near(S.leanOf({ ...p, fat: 10 }), 72, 0.01);
+  assert.ok(row({ ...p, fat: 10 }, 'lean') < row({ ...p, fat: 30 }, 'lean'), 'more lean mass is younger'); assert.ok(row(p, 'vo2') < 0, 'fitter than the middle');
+});
 t('activities add up like WHOOP\'s examples', () => {
   const load = (s) => { let a = 0, b = 1e7; for (let i = 0; i < 80; i++) { const m = (a + b) / 2; if (S.scaleOf(m) < s) a = m; else b = m; } return a; }, sum = (...l) => S.scaleOf(l.reduce((a, s) => a + load(s), 0));
   near(sum(20.4, 20.4), 20.6, 0.15); near(sum(10.2, 8.4, 5.1, 5.5), 14.1, 0.6); const two = sum(6, 6, 4.8); assert.ok(two >= 8 && two < 9.5, 'two of 6 and a light day: ' + two);

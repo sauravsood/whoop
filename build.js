@@ -2,7 +2,7 @@ const fs = require('fs');
 const read = (f) => fs.readFileSync(__dirname + '/src/' + f, 'utf8');
 let html = read('index.html');
 html = html.replace('/*CORE*/', () => read('core.js')).replace('/*STORE*/', () => read('store.js')).replace('/*SIM*/', () => read('sim.js'));
-for (const [slot, file] of [['APPCSS', 'app.css'], ['WHOOP', 'whoop.js'], ['SCORES', 'scores.js'], ['SAMPLE', 'sample.js'], ['BADGES', 'badges.js'], ['PROFILE', 'profile.js'], ['OUTSIDE', 'outside.js'], ['APP', 'app.js']]) {
+for (const [slot, file] of [['APPCSS', 'app.css'], ['WHOOP', 'whoop.js'], ['SCORES', 'scores.js'], ['SAMPLE', 'sample.js'], ['BADGES', 'badges.js'], ['PROFILE', 'profile.js'], ['OUTSIDE', 'outside.js'], ['LOGGING', 'logging.js'], ['APP', 'app.js']]) {
   html = html.replace('/*' + slot + '*/', () => read(file));
 }
 for (const [slot, file] of [['F500', 'text-500'], ['F600', 'text-600'], ['F700', 'text-700'], ['FNUM', 'num-700']]) {

@@ -896,7 +896,14 @@
     for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) return pts[i - 1][1] + ((pts[i][1] - pts[i - 1][1]) * (x - pts[i - 1][0])) / (pts[i][0] - pts[i - 1][0]);
     return pts[pts.length - 1][1];
   }
-  function healthYears(ds) {
+  // Lean body mass in kg: from a typed body fat share, else Boer 1984 from height and weight.
+  function leanOf(p) {
+    if (!p || !p.weight || !p.height) return null;
+    if (p.fat) return p.weight * (1 - p.fat / 100);
+    const m = 0.407 * p.weight + 0.267 * p.height - 19.2, f = 0.252 * p.weight + 0.473 * p.height - 48.3;
+    return p.sex === 'm' ? m : p.sex === 'f' ? f : (m + f) / 2;
+  }
+  function healthYears(ds, p) {
     const avg = (f) => { const v = ds.map(f).filter((x) => x != null); return v.length >= 10 ? mean(v) : null; };
     ds = ds.filter((d) => d.hrMin || d.sleep); // days before the band was worn don't count
     const full = ds.filter((d) => d.hrMin >= 600 && d.zones), wk = (f) => (full.length >= 10 ? 7 * mean(full.map(f)) : null);
@@ -911,15 +918,23 @@
     add('easy', v.easy, act * (1 - part)); add('hard', v.hard, act * part);
     add('strength', v.strength, along(v.strength || 0, [[0, 0], [45, -0.16]]));
     add('rhr', v.rhr, v.rhr == null ? 0 : ((v.rhr - 65) / 10) * Math.log(1.09));
+    // fitness: 11% lower risk for each MET, against the middle of the age group. Half counts, because this
+    // VO2 max is itself worked out from resting rate, activity and build.
+    const vo = avg((d) => d.vo2), q = (sex) => { const t = VO2_LEVELS[sex], a = p && p.age ? t[clamp(Math.floor(p.age / 10) - 2, 0, 5)] : null; return a ? (a[0] + a[1]) / 2 : null; }, mid = p && p.age ? (p.sex === 'm' || p.sex === 'f' ? q(p.sex) : (q('m') + q('f')) / 2) : null;
+    if (vo != null && mid != null) add('vo2', vo, 0.5 * ((vo - mid) / 3.5) * Math.log(0.89));
+    // lean mass: risk 0.70 at 21.9 against 16.1 kg for each square metre of height; zero is a typical young adult
+    const lean = leanOf(p); if (lean != null) { const i = lean / Math.pow(p.height / 100, 2), t = p.sex === 'm' ? 18.9 : p.sex === 'f' ? 15.4 : 17.15; add('lean', lean, clamp(i - t, -4, 4) * Math.log(0.7) / 5.8); }
     return { rows, years: clamp(rows.reduce((a, x) => a + x.years, 0), -15, 15) };
   }
   const strengthOf = (ds) => ds.reduce((a, d) => a + (d.workouts || []).filter((w) => !w.recovery && isLift(w.type)).reduce((b, w) => b + (w.end - w.start) / MIN, 0), 0);
-  function bodyAge(days, key, age) {
+  // who: an age, or the whole profile, which adds fitness and lean mass
+  function bodyAge(days, key, who) {
+    const p = who && typeof who === 'object' ? who : { age: who }, age = p.age;
     const cut = (a, b) => days.filter((d) => d.day <= addDays(key, -a) && d.day > addDays(key, -b)), nights = (ds) => ds.filter((d) => d.sleep && d.sleep.asleep != null).length;
     const month = cut(0, 30), n = nights(month);
     if (!age || n < 21) return { nights: n, age: null };
     // as WHOOP describes it: the age from six months, the pace from the last 30 days against them
-    const h = healthYears(cut(0, 180)), m30 = healthYears(month), now = nights(cut(30, 180)) >= 21 ? m30 : null;
+    const h = healthYears(cut(0, 180), p), m30 = healthYears(month, p), now = nights(cut(30, 180)) >= 21 ? m30 : null;
     // pace: 1 is steady; each half year gained or lost against the six months moves it by a quarter
     return { nights: n, age: age + h.years, years: h.years, rows: h.rows.map((r) => Object.assign({ now: (m30.rows.find((q) => q.id === r.id) || {}).value }, r)), pace: now ? clamp(1 + (now.years - h.years) / 2, -1, 3) : null };
   }
@@ -946,7 +961,7 @@
   }
 
   const api = { VERSION, impactBy, dayKey, dayStart, addDays, dayWindow, analyzeDay, finalize, impact, hrMaxOf, vo2Of, dayCalories, strainOf, scaleOf, liftOf, caloriesOf,
-    recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, usual, stageProbs, stagesOf, bodyAge, healthYears, strengthOf, baseline, stressOf, targetOf, week, streak, runs, vo2Level, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
+    recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, usual, stageProbs, stagesOf, bodyAge, healthYears, leanOf, strengthOf, baseline, stressOf, targetOf, week, streak, runs, vo2Level, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StrapScores = api;
 })(typeof window !== 'undefined' ? window : globalThis);
