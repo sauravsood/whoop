@@ -2537,7 +2537,7 @@
   // file or a slightly renamed column still matches.
   const norm = (h) => h.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9%]+/g, '');
   const zone = (s) => {
-    const m = /^(?:UTC|GMT)?\s*(?:([+-])(\d{1,2}):?(\d{2})?)?$|^Z$/i.exec(String(s || '').trim());
+    const m = /^(?:UTC|GMT)?\s*(?:([+-])(\d{1,2}):?(\d{2})?|Z)?$/i.exec(String(s || '').trim()); // 'UTCZ' is in real exports
     if (!m) return null;
     return m[1] ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] || 0)) : 0;
   };
