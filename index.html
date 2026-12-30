@@ -2375,7 +2375,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 12; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 13; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -2778,7 +2778,7 @@
       const n0 = Math.max(0, blk.a - (s.lay || 0) - 60), n1 = Math.min(b.n, blk.b + 60);
       s.near = { from: w.from + n0 * MIN, hr: b.m.slice(n0, n1).map((x) => (x == null ? null : Math.round(x))) };
       s.curve = [];
-      for (let i = blk.a; i < blk.b; i += 5) { const v = b.m.slice(i, i + 5).filter((x) => x != null); s.curve.push(v.length ? Math.round(mean(v)) : null); }
+      for (let i = blk.a; i < blk.b; i += 5) { const v = b.m.slice(i, Math.min(i + 5, blk.b)).filter((x) => x != null); s.curve.push(v.length ? Math.round(mean(v)) : null); }
 
       // five-minute windows inside sleep; restless ones are left out
       const still = (data.motion || []).filter((x) => x[0] >= s.bed && x[0] < s.wake);
@@ -3155,14 +3155,13 @@
       const past = [];
       for (let n = 1; n <= 14; n++) past.push.apply(past, calm[addDays(o.day, -n)] || []);
       o.stress = stressOf(calm[o.day], past);
-      // The first day has nothing behind it. Once it holds three calm waking hours of its own, it gives an early
-      // reading against those; the next days use earlier days only. An early sleep stress stays out of the sleep score.
+      // The first day has nothing behind it. Its waking hours can't be judged against themselves, but its night can be
+      // read against them once there are three calm ones. That early sleep stress stays out of the sleep score.
       if (!o.stress) {
-        const all = past.concat(calm[o.day]), nights = o.sleep && !o.sleepStress ? all : null;
-        o.stress = stressOf(calm[o.day], all);
-        if (o.stress) o.stress.early = true; else o.stressWait = all.length;
-        if (o.stress && nights) {
-          const c = o.sleep.curve.map((h, k) => (h == null ? null : o.stress.zOf(h, o.sleep.ln5 && o.sleep.ln5[k]))), v = c.filter((q) => q != null);
+        const all = past.concat(calm[o.day]); o.stressWait = past.length; o.calmMin = all.length;
+        const ref = o.sleep && !o.sleepStress ? stressOf([{ i: 0, hr: 60, ln: null }], all) : null;
+        if (ref) {
+          const c = o.sleep.curve.map((h, k) => (h == null ? null : ref.zOf(h, o.sleep.ln5 && o.sleep.ln5[k]))), v = c.filter((q) => q != null);
           if (v.length >= 24) o.sleepStress = { curve: c, avg: mean(v), pct: Math.round(100 * v.filter((q) => q >= 2).length / v.length), early: true };
         }
       }
@@ -3526,7 +3525,7 @@
     }
     (o.segs || []).forEach((q) => { const y1 = y(q.v), xa = x(q.a), xb = Math.max(xa + 8, x(q.b)); g += '<line x1="' + xa + '" x2="' + xb + '" y1="' + y1 + '" y2="' + y1 + '" stroke="' + q.color + '" stroke-width="2.5"/><text class="vl" x="' + (xa + xb) / 2 + '" y="' + (y1 - 6) + '" text-anchor="middle">' + q.text + '</text>' + (q.sub ? '<text class="vl" x="' + (xa + xb) / 2 + '" y="' + (y1 + 14) + '" text-anchor="middle" style="font-size:11px;fill:' + q.color + '">' + q.sub + '</text>' : ''); });
     if (o.avg != null && o.avg >= lo && o.avg <= hi) g += '<line x1="' + L + '" x2="' + W + '" y1="' + y(o.avg) + '" y2="' + y(o.avg) + '" stroke="#fff" stroke-opacity=".75" stroke-dasharray="3 3"/><rect x="-4" y="' + (y(o.avg) - 8) + '" width="32" height="16" rx="3" fill="#fff"/><text x="12" y="' + (y(o.avg) + 3.5) + '" text-anchor="middle" style="fill:#121619;font-size:9.5px;font-weight:700">AVG.</text>';
-    if (o.edges) { const e = o.edges.map(x); g += '<rect x="' + L + '" width="' + Math.max(0, e[0] - L) + '" y="' + T + '" height="' + (H - B - T) + '" fill="#1b1f22" fill-opacity=".62" class="veil"/><rect x="' + e[1] + '" width="' + Math.max(0, W - e[1]) + '" y="' + T + '" height="' + (H - B - T) + '" fill="#1b1f22" fill-opacity=".62" class="veil"/>' + e.map((q) => '<line x1="' + q + '" x2="' + q + '" y1="' + T + '" y2="' + (H - B) + '" stroke="#fff" stroke-opacity=".8" stroke-dasharray="3 3"/><circle cx="' + q + '" cy="' + (H - B) + '" r="2" fill="#fff"/>').join(''); }
+    if (o.edges) { const e = o.edges.map(x); g += '<rect x="' + L + '" width="' + Math.max(0, e[0] - L) + '" y="' + T + '" height="' + (H - B - T) + '" fill="#1b1f22" fill-opacity=".5" class="veil"/><rect x="' + e[1] + '" width="' + Math.max(0, W - e[1]) + '" y="' + T + '" height="' + (H - B - T) + '" fill="#1b1f22" fill-opacity=".5" class="veil"/>' + e.map((q) => '<line x1="' + q + '" x2="' + q + '" y1="' + T + '" y2="' + (H - B) + '" stroke="#fff" stroke-opacity=".8" stroke-dasharray="3 3"/><circle cx="' + q + '" cy="' + (H - B) + '" r="2" fill="#fff"/>').join(''); }
     (o.ticks || []).forEach((t) => { g += '<text x="' + x(t[0]) + '" y="' + (H + 2) + '" text-anchor="' + (n < 10 ? 'middle' : t[0] < n * 0.1 ? 'start' : t[0] > n * 0.9 ? 'end' : 'middle') + '">' + esc(t[1]) + '</text>'; });
     return '<div class="chart" data-c="' + id + '" role="img" aria-label="' + esc(o.name) + '"><svg viewBox="0 0 ' + W + ' ' + (H + 6) + '">' + g + '<line class="x" y1="' + T + '" y2="' + (H - B) + '" stroke="#fff" stroke-width="1" visibility="hidden"/></svg><div class="tip" hidden></div></div>';
   }
@@ -3607,7 +3606,7 @@
       const v = share(s, 'd') + share(s, 'r'), u = S.usual(days, view, (x) => (x.sleep && x.sleep.min ? share(x.sleep, 'd') + share(x.sleep, 'r') : null), 3), lo = u.lo != null ? u.lo : 35;
       add(v >= lo ? 2 : u.lo == null || v >= lo - 7 ? 1 : 0, 'Restorative sleep', hm(s.min.d + s.min.r) + ' of deep and REM, about ' + n0(v) + '% of your time in bed.');
     }
-    if (d.sleepStress) add(S.levelOf('stress', d.sleepStress.pct), 'Stress asleep', d.sleepStress.pct ? 'High for ' + n0(d.sleepStress.pct) + '% of the night.' : 'Never high during the night.');
+    if (d.sleepStress && !d.sleepStress.early) add(S.levelOf('stress', d.sleepStress.pct), 'Stress asleep', d.sleepStress.pct ? 'High for ' + n0(d.sleepStress.pct) + '% of the night.' : 'Never high during the night.');
     if (s.latency >= 5) add(s.latency <= 20 ? 2 : s.latency <= 45 ? 1 : 0, 'Falling asleep', 'It took about ' + words(s.latency) + '.'); // under five minutes can also mean you were very tired
     if (s.min && s.wakes != null) { const w = s.lay ? s.min.w : Math.max(0, s.min.w - (s.latency || 0)); add(w <= 20 ? 2 : w <= 50 ? 1 : 0, 'Staying asleep', (s.wakes ? 'Awake for ' + words(Math.round(w)) + ' across ' + s.wakes + (s.wakes > 1 ? ' wake events' : ' wake event') + ' after you fell asleep.' : 'No wake events after you fell asleep.') + (s.lay ? ' That leaves out the ' + words(s.lay) + ' it took to fall asleep.' : '')); }
     if (d.consistency != null) add(S.levelOf('consistency', d.consistency), 'Consistency', 'Your sleep and wake times were ' + n0(d.consistency) + '% alike over four days.');
@@ -3671,7 +3670,7 @@
     if (d.sleepStress) {
       const v = d.sleepStress.curve.filter((x) => x != null), lv = [v.filter((x) => x >= 2).length, v.filter((x) => x >= 1 && x < 2).length, v.filter((x) => x < 1).length];
       h += part(headOf('sleepStress', d) + nightStress(d) + [['High', COL.warn], ['Medium', COL.teal], ['Low', COL.sleep]].map((q, i) => barRow(q[0], q[1], lv[i] * 5, (100 * lv[i]) / v.length, Math.round((100 * lv[i]) / v.length) + '%')).join('') + (d.sleepStress.early ? '<p class="note">An early reading against your calm waking hours so far. It isn\'t in the sleep score yet.</p>' : ''));
-    } else if (s.asleep != null) h += part(headOf('sleepStress', d) + (d.stressWait != null ? progress(Math.min(36, d.stressWait), 36, +(Math.min(36, d.stressWait) / 12).toFixed(1) + ' of 3 calm waking hours') : '') + '<p class="note">Your night on the 0 to 3 stress scale, with the time in bed marked, appears here once 3 calm waking hours are recorded to compare it with.</p>');
+    } else if (s.asleep != null) h += part(headOf('sleepStress', d) + (d.calmMin != null ? progress(Math.min(36, d.calmMin), 36, +(Math.min(36, d.calmMin) / 12).toFixed(1) + ' of 3 calm waking hours') : '') + '<p class="note">Your night on the 0 to 3 stress scale, with the time in bed marked, appears here once 3 calm waking hours are recorded to compare it with.</p>');
     return h;
   }
   // The week in small charts, one a metric; each opens its trend.
@@ -3751,8 +3750,8 @@
   const SLP = [['hoursPct', 'hours', 'hours against need'], ['consistency', 'consistency', 'sleep consistency'], ['efficiency', 'efficiency', 'sleep efficiency'], ['sleepStress', 'stress', 'stress while asleep']];
   function sleepText(d) {
     if (d.sleepPct == null) return whySleep(d) + '.';
-    const l = S.levelOf('perf', d.sleepPct), worst = SLP.map(([k, id, n]) => [S.levelOf(id, MET[k].get(d)), n]).filter((x) => x[0] != null).sort((a, b) => a[0] - b[0])[0];
-    return ['Your sleep fell short of what you needed. ', 'You slept enough to get by, with room to do better. ', 'You slept very well. '][l] + (worst && worst[0] < 2 ? (l === 2 ? 'The part with most room left is your ' + worst[1] + '.' : 'Work on your ' + worst[1] + ' first.') : MET.consistency.get(d) == null || MET.sleepStress.get(d) == null ? 'Consistency and sleep stress join in once there are a few days to compare.' : 'Every part was in the best range.');
+    const l = S.levelOf('perf', d.sleepPct), worst = SLP.filter((x) => x[0] !== 'sleepStress' || !(d.sleepStress && d.sleepStress.early)).map(([k, id, n]) => [S.levelOf(id, MET[k].get(d)), n]).filter((x) => x[0] != null).sort((a, b) => a[0] - b[0])[0];
+    return ['Your sleep fell short of what you needed. ', 'You slept enough to get by, with room to do better. ', 'You slept very well. '][l] + (worst && worst[0] < 2 ? (l === 2 ? 'The part with most room left is your ' + worst[1] + '.' : 'Work on your ' + worst[1] + ' first.') : MET.consistency.get(d) == null || MET.sleepStress.get(d) == null || d.sleepStress.early ? 'Consistency and sleep stress join in once there are a few days to compare.' : 'Every part was in the best range.');
   }
   function strainText(d) {
     if (d.strain == null) return whyStrain(d) + '.';
@@ -3899,7 +3898,7 @@
     stress() {
       const d = dayOf(view), x = d.stress;
       return dayNav() + (x ? gauge(x.last, clock(stressAt(d))) + '<section style="margin:14px 0">' + stressBody(d) + '</section>' + (view === today ? '<p class="say">' + stressSay(x.last) + '</p>' : '') + stressSplit(d) :
-        hero({ frac: null, color: COL.sleep, learn: d.stressWait != null ? [Math.min(5, Math.floor(d.stressWait / 6)), 6] : null, text: d.stressWait != null ? +(d.stressWait / 12).toFixed(1) + '<small>/3 h</small>' : '--', label: d.stressWait != null ? 'Learning your normal' : 'Stress', sub: d.stressWait != null ? 'Calm waking time recorded' : stressWhy(d) }) + '<div style="height:18px"></div>' + (d.hrMin ? card('Heart rate today'.replace('today', view === today ? 'today' : 'that day'), dayCurve(d)) : '')) +
+        hero({ frac: null, color: COL.sleep, learn: d.stressWait != null ? [Math.min(5, Math.floor(d.stressWait / 6)), 6] : null, text: d.stressWait != null ? +(d.stressWait / 12).toFixed(1) + '<small>/3 h</small>' : '--', label: d.stressWait != null ? 'Learning your normal' : 'Stress', sub: d.stressWait != null ? 'Calm waking time from earlier days' : stressWhy(d) }) + '<div style="height:18px"></div>' + (d.hrMin ? card('Heart rate today'.replace('today', view === today ? 'today' : 'that day'), dayCurve(d)) : '')) +
         '<section class="card rows" style="margin-top:0;padding-bottom:4px"><h2 style="padding-top:12px">Trends</h2>' + ['stress', 'stressCalm', 'stressSleep'].map((k) => mrow(k, d)).join('') + '</section><h3>Sessions</h3><div class="half"><button class="card" data-breathe="calm"><span class="lab">Relaxation</span><span class="st">3 min of slow breathing</span></button><button class="card" data-breathe="alert"><span class="lab">Alertness</span><span class="st">2 min with a longer inhale</span></button></div>';
     },
     breathe() {
@@ -3979,7 +3978,7 @@
     sleep: ['Sleep performance', 'Four parts: hours against need (50%), consistency over four days (20%), efficiency (15%) and high stress while asleep (15%). 85 and up is optimal, 70 to 84 sufficient.', 'The parts and their thresholds are the ones WHOOP publishes. The weights are our own estimate, because WHOOP\'s are private.'],
     recovery: ['Recovery', 'HRV (55%) and resting heart rate (25%) are compared with your own last 30 days, and sleep performance (20%) with a good night. Breathing rate and skin temperature only lower the score, when they are far off your normal.', 'Green is 67 and up, yellow 34 to 66, red below 34. These bands match WHOOP\'s. The weights are our own estimate.'],
     strain: ['Day strain', 'Each minute counts by how much of your heart rate reserve it uses, then the total is bent onto a 0 to 21 scale, so the top is much harder to reach.', 'Light is under 10, moderate 10 to 13, strenuous 14 to 17, all out 18 and up. The light grey arc is today\'s target from your recovery, and the white mark is its middle.'],
-    stress: ['Stress monitor', 'From 0 to 3. Your heart rate and HRV are compared with your own calm waking hours of the last 14 days. 1.5 is a usual waking moment for you.', 'Walking is left out. Activities count in the total day but not in non-activity stress. On your first day the comparison is with that day\'s own calm hours. Coffee, heat or illness can raise it too.'],
+    stress: ['Stress monitor', 'From 0 to 3. Your heart rate and HRV are compared with your own calm waking hours of the last 14 days. 1.5 is a usual waking moment for you.', 'Walking is left out. Activities count in the total day but not in non-activity stress. Coffee, heat or illness can raise it too.'],
     healthspan: ['Body age', 'Seven habits and measures from the last six months are turned into years, using published studies that link each one to how long people live.', 'This is our own version of the idea. WHOOP\'s formula is private, so the numbers won\'t be the same.'],
     insights: ['Journal insights', 'Average recovery after "yes" days minus average recovery after "no" days. It needs five of each.', 'Coloured bars are larger than the usual day-to-day noise (two standard errors).'],
   };
@@ -4007,7 +4006,7 @@
   const stressWord = (v) => (v >= 2 ? 'High' : v >= 1 ? 'Medium' : 'Low');
   const stressCol = (v) => (v >= 2 ? COL.warn : v >= 1 ? COL.teal : COL.sleep);
   const stressAt = (d) => S.dayStart(d.day) + d.stress.curve.reduce((a, v, i) => (v != null ? i : a), 0) * 5 * MIN;
-  const stressWhy = (d) => (!d.hrMin ? 'No heart rate recorded on this day.' : d.stressWait != null ? 'Learning your normal: about ' + +(d.stressWait / 12).toFixed(1) + ' of 3 calm waking hours recorded.' : 'No calm waking time recorded yet.');
+  const stressWhy = (d) => (!d.hrMin ? 'No heart rate recorded on this day.' : d.stressWait != null ? 'Learning your normal: about ' + +(d.stressWait / 12).toFixed(1) + ' of 3 calm waking hours recorded on earlier days.' : 'No calm waking time recorded yet.');
   const stressChart = (c, t, ticks, more) => chart(Object.assign({ name: 'Stress', type: 'line', color: COL.sleep, lo: 0, hi: 3, grid: [0, 1, 2, 3], levels: [[0, COL.sleep], [0.3, COL.sleep], [0.5, COL.teal], [0.62, COL.teal], [0.75, COL.warn], [1, '#ff6a2b']], pts: c.map((v, i) => ({ v, label: clock(t(i)), tip: n1(v) + ' ' + stressWord(v).toLowerCase() })), ticks }, more));
   // The night and the activities of a day, as bands over its chart.
   const dayMarks = (d) => {
@@ -4032,7 +4031,7 @@
     const ls = l.map(part).filter((q) => q[0] + q[1] + q[2]), now = share(x), was = ls.length ? [0, 1, 2].map((i) => S.mean(ls.map((q) => share(q)[i]))) : null, c = [COL.sleep, COL.teal, COL.warn], bar = (v, dim) => '<div class="bb"' + (dim ? ' style="opacity:.5;height:7px"' : '') + '>' + v.map((q, i) => (q > 0 ? '<i style="flex:' + q + ';background:' + c[i] + '"></i>' : '')).join('') + '</div>';
     return '<section class="card sp"><h2>Total day</h2><p class="lab">' + dateOf(d.day, { weekday: 'short', day: 'numeric', month: 'short' }) + (was ? ' <span class="dimt">vs. ' + (l === same ? 'a usual ' + wd : 'your last ' + l.length + ' days') + '</span>' : '') + '</p>' + bar(now) + (was ? bar(was, 1) : '') +
       '<div class="s3">' + ['Low', 'Medium', 'High'].map((n, i) => { const df = was ? Math.round(now[i] - was[i]) : null; return '<div><b class="num">' + hm(x[i]) + '</b>' + (df == null ? '' : '<span class="dl1">' + (df > 0 ? '▲ ' : df < 0 ? '▼ ' : '') + Math.abs(df) + ' pts</span>') + '<span class="lab"><u style="background:' + c[i] + '"></u>' + n + '</span></div>'; }).join('') + '</div>' +
-      '<p class="note">Includes sleep and activities, but not walking.' + (d.stress.early ? ' An early reading against today\'s own calm hours.' : '') + (was ? ' Compared as shares of the '+ (d.day === today ? 'day so far, same hours.' : 'day.') : ' A usual day to compare with appears after four days.') + '</p><button class="lk" data-metric="stress">See trends <svg viewBox="0 0 17 12" aria-hidden="true"><path d="M1 6h15M11 1l5 5-5 5"/></svg></button></section>';
+      '<p class="note">Includes sleep and activities, but not walking.' + (was ? ' Compared as shares of the '+ (d.day === today ? 'day so far, same hours.' : 'day.') : ' A usual day to compare with appears after four days.') + '</p><button class="lk" data-metric="stress">See trends <svg viewBox="0 0 17 12" aria-hidden="true"><path d="M1 6h15M11 1l5 5-5 5"/></svg></button></section>';
   }
   const stressSay = (v) => (v >= 2 ? 'Your body is working hard for a moment of rest. Slow breathing can help it settle.' : v >= 1 ? 'You are at a usual waking level.' : 'You are in a low stress state, a good moment to rest or wind down.');
   const stressBody = (d) => (d.stress ? stressChart(d.stress.curve, (i) => S.dayStart(d.day) + i * 5 * MIN, hours(d), { marks: dayMarks(d), at: d.day === today ? d.stress.curve.reduce((a, v, i) => (v != null ? i : a), 0) : null, h: 165 }) : d.stressWait != null ? progress(d.stressWait, 36, +(d.stressWait / 12).toFixed(1) + ' of 3 calm waking hours') : '<p class="sub">' + stressWhy(d) + '</p>');
