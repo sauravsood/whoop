@@ -99,7 +99,10 @@ Each habit's published link with death rates is turned into years with `ln(ratio
 
 The fitness level beside VO2 max uses the Cooper Institute's percentiles by age and sex, [as Garmin prints them](https://www8.garmin.com/manuals/webhelp/venu/EN-US/GUID-1FBCCD9E-19E1-4E4C-BD60-1793B5B97EB3.html): fair from the 40th, good 60th, excellent 80th, superior 95th.
 
-VO2 max and lean body mass, which WHOOP uses, are left out: ours is derived from resting heart rate and activity, which already count, and body composition isn't measured. Pace is 1 plus half the difference in years between the last 30 days and the six months.
+- VO2 max: 11% lower risk for each MET, the more careful of the two figures in [Lang 2024](https://pmc.ncbi.nlm.nih.gov/articles/PMC11103301), against the middle of the age group. Half of it counts, because our VO2 max is itself worked out from resting heart rate, activity and build.
+- Lean body mass: 0.70 at 21.9 against 16.1 kg for each square metre of height ([Sedlmeier 2021](https://pred.uni-regensburg.de/id/eprint/47126/)), read as a straight line. Zero is a typical young adult, [18.9 for men and 15.4 for women](https://link.springer.com/article/10.1038/sj.ijo.0802037). The mass comes from a body fat share typed in Your details, else from height and weight with [Boer's formula](https://www.omnicalculator.com/health/lean-body-mass), which can't see how muscular someone is.
+
+Pace is 1 plus half the difference in years between the last 30 days and the six months.
 
 ## Sleep times from the band
 
