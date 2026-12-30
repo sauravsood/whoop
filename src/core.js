@@ -542,14 +542,16 @@
       const o = Object.assign({ firstMs: 20000, idleMs: 30000, graceMs: 300, writeMs: 8000, batchMs: 180000, maxRefusals: 15 }, opt);
       const out = { result: null, range: null, status: null, packets: 0, records: 0, kinds: {}, batches: 0, refusals: 0, newest: null };
       if (this.sync) return Object.assign(out, { result: 'stopped' });
-      const run = this.sync = { recs: new Map(), offer: new Set(), main: new Set(), before: null, repeats: 0, progress: Date.now(), seen: 0, last: Date.now(), chain: Promise.resolve(),
+      const run = this.sync = { idleMs: o.idleMs, recs: new Map(), offer: new Set(), main: new Set(), before: null, repeats: 0, progress: Date.now(), seen: 0, last: Date.now(), chain: Promise.resolve(),
         lastToken: null, lastAckAt: 0, damaged: this.damaged(), lastIndex: null, streak: 0, gapTries: 0, realGaps: 0, done: null };
       const finish = (r) => { if (!run.done) run.done = r; };
       const store = async () => {
         const all = Array.from(run.recs.values()), keys = Array.from(run.recs.keys());
         if (!all.length) return 0;
         let n = 0;
+        run.saving = true; // a slow upload is not a silent band; batchMs still limits it
         try { n = await o.save(all); } catch (e) { this.log('Could not store a batch: ' + errText(e)); }
+        run.saving = false; run.last = Date.now();
         if (n !== all.length) { this.log('Stored ' + n + ' of ' + all.length + ' packets.'); finish('storage'); return 0; }
         out.packets += n;
         keys.forEach((k) => run.recs.delete(k)); // a packet that arrived meanwhile stays for the next batch
@@ -661,7 +663,7 @@
           if (this.gone) finish('dropped');
           else if (o.stopped && o.stopped()) finish('stopped');
           else if (!run.seen && Date.now() - run.last > o.firstMs) finish(out.range && out.range.used <= 6 ? 'empty' : 'withheld');
-          else if (run.seen && (Date.now() - run.last > o.idleMs || Date.now() - run.progress > o.batchMs)) finish('stalled');
+          else if (run.seen && ((!run.saving && Date.now() - run.last > o.idleMs) || Date.now() - run.progress > o.batchMs)) finish('stalled');
           else await sleep(50);
         }
         await run.chain;
@@ -671,6 +673,12 @@
       } finally { this.sync = null; }
       if (!this.gone && !this.hrsAlive && !this.t.quiet) await this.liveOn(); // some firmware pauses live data meanwhile
       return out;
+    }
+    // Back on screen after a pause: a stream that is still alive shows it within seconds.
+    // If not, the sync ends now and a new one starts, instead of sitting out the full wait.
+    nudge(ms = 5000) {
+      const run = this.sync;
+      if (run && run.seen) run.last = Math.min(run.last, Date.now() - run.idleMs + ms);
     }
     damaged() { return Object.values(this.asm).reduce((a, x) => a + x.damaged, 0); }
     // Record numbers run without a gap, also from the last stored batch.

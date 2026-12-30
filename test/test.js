@@ -141,6 +141,18 @@ async function t(name, fn) {
     assert.strictEqual(saving, 3); assert.strictEqual(h.result, 'complete');
     tr.disconnect();
   }));
+  run(() => t('history: back from the background, a dead stream ends at once and a slow save does not', async () => {
+    const flash = {};
+    const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 200, flash, mtu: 185 });
+    const slow = band.syncHistory({ ...quick, idleMs: 300, save: async (r) => { await C.sleep(700); return r.length; } });
+    assert.strictEqual((await slow).result, 'complete'); // longer than idleMs, but it was saving
+    // Now the band waits for an answer that got lost: nothing comes any more.
+    const b = await connectSim({ historyLocked: false, historyRecords: 2000, flash: {}, mtu: 185, endWaitMs: 50 });
+    const p = b.band.syncHistory({ ...quick, idleMs: 60000, save: async (r) => r.length, onProgress: () => { b.band.sync.onEnd = async () => {}; } });
+    await C.sleep(2500); const t0 = Date.now(); b.band.nudge(200);
+    assert.strictEqual((await p).result, 'stalled'); assert.ok(Date.now() - t0 < 3500);
+    tr.disconnect(); b.tr.disconnect();
+  }));
   run(() => t('history: storage failure stops the sync and the band keeps the data', async () => {
     const flash = {}; let n = 0;
     const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 200, flash, mtu: 185 });
