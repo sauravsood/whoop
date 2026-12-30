@@ -63,3 +63,12 @@ Gemini reviewed every scoring method again, including all changes since the day 
 - **Already there:** heartbeat pairs across dropped beats are skipped, recovery compares each part with your own normal, and beat intervals are evenly resampled before the breathing rate is read.
 - **Not used, because WHOOP describes it differently:** resting heart rate as the lowest part of the night, pace against months that leave out the last 30 days, and strain from sleep to sleep instead of from midnight.
 - **Known limit:** calories for light movement below 30% of heart rate reserve read low. WHOOP doesn't publish how it handles them.
+
+## Polish, 30 December 2026
+
+Every screen was gone over at iPhone size with one invented night (`#first`) and with 60 invented days (`#sample`). Gemini reviewed a written list of the sizes, colours and spacing; its picture review never finished.
+
+- **Changed:** calm grey blanks, "1 of 4 nights" progress while scores learn, one compact card per missing step, a list of first readings instead of charts with a single dot, even card padding, saved days shown at once on opening, and press and back animations.
+- **Used from the review:** a faint light edge on cards, and brighter grey for blanks and tab labels.
+- **Already there:** equal-width digits and the press timing.
+- **Not used, to stay close to WHOOP's look:** 16 px corners and flat card colours.

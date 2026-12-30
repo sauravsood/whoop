@@ -72,5 +72,11 @@ const OUT = process.env.SHOTS || '/tmp';
   assert.ok((await at(8, '', only(-4, 8)))[0], 'the night just read opens the new day');
   assert.ok(!(await at(8, '', only(-4, -2)))[0], 'before that it is still the day before');
   console.log('ok   a new day starts with its sleep, and the sample has a today at any hour');
+  // Home follows the band's own state, and saved days show before anything is read again.
+  p = await open('', (a) => { const stub = { range: (f, t) => new Promise((r) => setTimeout(() => { const c = (l) => l.filter((x) => x[0] >= f && x[0] < t); r({ hr: c(a.hr), rr: c(a.rr) }); }, window.slow || 0)), extent: async () => ({ from: a.hr[0][0], to: a.hr[a.hr.length - 1][0] }) }; Object.defineProperty(window, 'StrapData', { get: () => stub, set() {} }); if (localStorage.getItem('strap.days.v1')) window.slow = 1e6; }, M.day(S.addDays(S.dayKey(Date.now()), -1), { bed: -1.5, wake: 6.8, sleepHr: 54, rmssd: 58, resp: 14.6, workout: null }, 5));
+  await p.waitForFunction(() => !document.body.classList.contains('loading'), null, { timeout: 30000 });
+  for (const [st, card] of [['new', true], ['tap', true], ['finding', false], ['live', false]]) { await p.evaluate((x) => { document.body.dataset.band = x; dispatchEvent(new Event('strap:link')); }, st); assert.strictEqual(!!(await p.$('#goConnect')), card, st); }
+  const cached = await p.evaluate(() => Object.keys(localStorage)); await p.reload(); await p.waitForTimeout(500);
+  assert.ok(!(await p.evaluate(() => document.body.classList.contains('loading'))), 'saved days show at once ' + cached); console.log('ok   connect card follows the band, saved days show at once');
   assert.deepStrictEqual(errors, []); await browser.close();
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });
