@@ -50,3 +50,7 @@ The band marks each second as awake, still, asleep or up. Its asleep marks set w
 - "Up" lingers after a short walk. Minutes marked "up" inside the night with almost no movement and a sleeping heart rate are judged by the stage model instead of counted as awake.
 - Lying still with a sleeping heart rate just before sleep, up to an hour, counts as time to fall asleep.
 
+## Is the HRV real?
+
+`tools/check-beats.js` compares the pattern of beat-to-beat changes with breathing and with detection noise. Breathing repeats after one breath, noise doesn't. On the first real night the pattern was mostly breathing. In a simulation, the mixes that fitted best had 0 to 10% of the reading coming from noise. There is no chest-strap recording to compare with, so this is a consistency check and not a validation.
+

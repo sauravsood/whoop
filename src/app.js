@@ -247,7 +247,9 @@
     stressSleep: { name: 'Sleep stress', icon: 'sleepHeart', get: (d) => (d.sleepStress ? d.sleepStress.avg : null), fmt: n1, type: 'line', lo: 0, hi: 3, grid: [0, 1, 2, 3], color: COL.sleep, better: -1, min: 0.1, about: 'Average stress level while asleep, on the same scale as the day.' },
     vo2: { name: 'VO₂ max', icon: 'lungs', get: (d) => d.vo2, fmt: n0, type: 'line', color: COL.teal, better: 1, min: 1, about: 'A rough estimate from your maximum and resting heart rate. It often reads high.' },
   };
-  const vs = (k, key) => S.versus(days, key || view, MET[k].get, MET[k].better, MET[k].min);
+  // Totals from a partly recorded day say nothing about a usual day.
+  const TOTALS = ['steps', 'kcal', 'strain', 'strength'];
+  const vs = (k, key) => S.versus(TOTALS.includes(k) ? days.filter((d) => d.day === (key || view) || d.hrMin >= 600) : days, key || view, MET[k].get, MET[k].better, MET[k].min);
   const val = (k, d) => { const v = MET[k].get(d); return v == null ? '--' : MET[k].fmt(v); };
   const mrow = (k, d, o) => { const x = vs(k); return row(Object.assign({ icon: MET[k].icon, name: MET[k].name, value: val(k, d), arrow: x, metric: k }, o)); };
   const dash = () => { const l = read(DASH, null); return (l && !sample ? l : ['hrv', 'rhr', 'sleepPct', 'asleep', 'steps', 'kcal', 'resp', 'vo2']).filter((k) => MET[k]); };
@@ -313,7 +315,7 @@
         const w = last(7), cnt = (f) => w.filter(f).length, goal = (n, v2, g, u) => '<div class="pg"><div><span>' + n + '</span><span><span class="num">' + v2 + '</span> <span class="dimt">/ ' + g + (u || '') + '</span></span></div><div class="bar"><i style="width:' + Math.min(100, (100 * v2) / g) + '%"></i></div></div>', J = sample ? sample.journal : journal;
         h += '<h3>My Plan</h3>' + card('Last 7 days', goal('Nights at 85% sleep performance', cnt((x) => x.sleepPct >= 85), 4) + goal('Minutes in heart rate zones 1-3', Math.round(w.reduce((a, x) => a + (zsum(x, 0, 3) || 0), 0)), 150) + goal('Strength activities', w.reduce((a, x) => a + (x.workouts || []).filter((q) => q.type === 'Strength').length, 0), 2) + goal('Journal days', cnt((x) => J[x.day] && Object.keys(J[x.day].answers).some((k) => k[0] !== '_')), 5));
       }
-      h += '<div class="ch" style="margin:28px 0 12px"><h3 style="margin:0">My Dashboard</h3><button data-tab="editDash" aria-label="Choose what shows here">' + ic('pencil') + '</button></div><section class="card rows" style="margin-top:0">' + dash().map((k) => { const x = vs(k); return mrow(k, d, { was: x.mean == null ? '' : MET[k].fmt(x.mean) }); }).join('') + VS + '</section>';
+      h += '<div class="ch" style="margin:28px 0 12px"><h3 style="margin:0">My Dashboard</h3><button data-tab="editDash" aria-label="Choose what shows here">' + ic('pencil') + '</button></div><section class="card rows" style="margin-top:0">' + dash().map((k) => { const x = vs(k); return mrow(k, d, { was: x.n < 4 ? '' : MET[k].fmt(x.mean) }); }).join('') + VS + '</section>';
       h += card('Stress monitor', stressBody(d)) + card('Strain & recovery', strainRecovery()) + card('Heart rate', dayCurve(d));
       return h + '<p class="note" style="text-align:center">Scores are estimates from published methods, not WHOOP\'s own, and not medical advice.</p>';
     },
