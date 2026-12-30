@@ -30,7 +30,7 @@ const OUT = process.env.SHOTS || '/tmp';
 
   await p.reload(); await p.waitForTimeout(1200);
   // The invented export's first morning is yesterday: recovery 71, strain 11.8, Running, sleep 88%.
-  await p.evaluate((d) => { const b = document.body.appendChild(Object.assign(document.createElement('button'), { hidden: true })); b.dataset.jday = d; b.click(); b.remove(); }, yesterday);
+  await p.evaluate((d) => { const b = document.getElementById('screen').appendChild(Object.assign(document.createElement('button'), { hidden: true })); b.dataset.jday = d; b.click(); b.remove(); }, yesterday);
   for (const [tab, re] of [['recovery', /WHOOP said.*Recovery71%.*HRV64 ms/], ['strain', /WHOOP said.*Day strain11\.8.*Running 12\.4/], ['sleep', /WHOOP said.*Sleep performance88%.*Asleep6:50/]]) {
     await go(tab); const t = await p.textContent('#screen'); assert.match(t, re, tab); assert.ok(!/NaN|undefined|Infinity/.test(t), tab);
     await p.locator('.wsays').screenshot({ path: OUT + '/whoop-says-' + tab + '.png' });
