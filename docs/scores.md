@@ -104,3 +104,5 @@ Each stage is a share of the time in bed. Lying still before falling asleep coun
 ## Steps
 
 The band keeps a running count. A day adds up its rises from midnight to midnight, leaving out rises faster than 5 a second plus 15, which would be a misread. How well the band itself counts is not checked.
+
+The range beside the heart rate graph on Sleep is taken from the drawn one-minute averages, from falling asleep until five minutes before waking. Short wake-ups in between are included.
