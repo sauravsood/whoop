@@ -209,12 +209,14 @@
     o += f & 1 ? 2 : 1;
     const contact = (f & 0x06) === 0x06 ? true : (f & 0x06) === 0x04 ? false : null;
     if (f & 0x08) o += 2;
-    const rr = [];
+    const rr = [], chain = [];
+    let whole = true; // an unusable value breaks the chain of beats
     if (f & 0x10) for (; o + 1 < b.length; o += 2) {
-      const v = rrInMs ? u16(b, o) : Math.round(u16(b, o) * 1000 / 1024);
-      if (v >= 250 && v <= 2500) rr.push(v);
+      const v = rrInMs ? u16(b, o) : Math.round(u16(b, o) * 1000 / 1024), good = v >= 250 && v <= 2500;
+      if (good) { rr.push(v); chain.push(whole); }
+      whole = good;
     }
-    return { hr, rr, wearing: contact };
+    return { hr, rr, chain, cut: !whole, wearing: contact };
   }
 
   // ---- stored records ------------------------------------------------------
@@ -274,7 +276,14 @@
     if (b[1] !== 18 || b.length < 109) return r;
     r.hr = b[14] >= 25 && b[14] <= 230 ? b[14] : null;
     r.rr = [];
-    if (b[15] <= 4) for (let i = 0; i < b[15]; i++) { const v = u16(b, 16 + 2 * i); if (v >= 250 && v <= 2500) r.rr.push(v); }
+    r.chain = []; // does this beat directly follow the one before it? An unusable value breaks the chain.
+    r.cut = b[15] > 4; // the chain is broken after the last usable beat
+    let whole = !r.cut;
+    if (b[15] <= 4) for (let i = 0; i < b[15]; i++) {
+      const v = u16(b, 16 + 2 * i), good = v >= 250 && v <= 2500;
+      if (good) { r.rr.push(v); r.chain.push(whole); }
+      whole = good; r.cut = !good;
+    }
     const g = (o) => { const v = f32(b, o); return Number.isFinite(v) && Math.abs(v) <= 16 ? v : null; };
     const m = g(33), a = [g(37), g(41), g(45)];
     r.motion = m != null && m >= 0 ? m : null;
@@ -328,7 +337,7 @@
           const m = parseHrsMeasurement(b, !t.hrsOnly && this.p.gen === 5);
           this.hrsCount++; this.lastHrs = Date.now();
           if (this.hrsCount === 1) this.log('First heart rate packet: ' + hex(b));
-          this.onLive(m.hr, m.rr, m.wearing, false);
+          this.onLive(m.hr, m.rr, m.wearing, false, m.chain, m.cut);
         });
         this.log('Subscribed to standard heart rate (2A37).');
         return { hr: true };
@@ -396,7 +405,7 @@
         this.state.hello = hello;
         this.emit('onHello', hello);
         this.log('Paired. Firmware ' + hello.firmware + ', battery ' + hello.battery + '%');
-        await this.checkClock(hello.clock);
+        await this.checkClock();
       }
       const bat = await this.command(OP.getBattery, [], 3000);
       if (bat && bat.status === 1 && p.gen === 5 && bat.body.length >= 1 && bat.body[0] <= 100) {
@@ -409,14 +418,19 @@
     // A band with a wrong clock keeps no health data at all (its own log says "RTC
     // timestamp is invalid; not saving data to flash"), so this is read on every
     // connection, set when wrong, and read back: a set can be accepted and not take.
-    async checkClock(known) {
+    async checkClock() {
+      if (this.clockBusy) return; // one at a time
+      this.clockBusy = true;
+      try { await this.fixClock(); } finally { this.clockBusy = false; }
+    }
+    async fixClock() {
       const read = async () => {
         const r = await this.command(OP.getClock, [], 3000);
         return r && r.status === 1 && r.body.length >= 4 ? u32(r.body, 0) : null;
       };
       const off = (t) => t - Math.floor(Date.now() / 1000), right = (t) => t != null && Math.abs(off(t)) <= 5;
       let t = await read();
-      if (t == null) { t = known || null; this.log('The band did not answer the clock question.'); }
+      if (t == null) this.log('The band did not answer the clock question.'); // then set it anyway
       let was = t;
       for (let k = 0; k < 2 && !right(t) && !this.gone; k++) { await this.setClock(); await sleep(200); t = await read(); }
       if (this.gone) return;
@@ -481,7 +495,7 @@
           const e = parseEvent(inner);
           if (!e) return;
           if (e.battery != null) this.emit('onBattery', { battery: e.battery, charging: e.charging });
-          if (e.id === 13 && !this.sync && this.state.hello) this.checkClock(null); // clock lost
+          if (e.id === 13 && !this.sync && this.state.hello) this.checkClock(); // clock lost
           if (e.id === EV.wristOn || e.id === EV.wristOff) this.emit('onWrist', e.id === EV.wristOn);
           if (e.id === EV.chargingOn || e.id === EV.chargingOff) this.emit('onBattery', { charging: e.id === EV.chargingOn });
           return;
@@ -500,12 +514,12 @@
         default:
       }
     }
-    onLive(hr, rr, wearing, fromWhoop) {
+    onLive(hr, rr, wearing, fromWhoop, chain, cut) {
       const now = Date.now();
       // Beats from adjacent seconds can be chained; a gap breaks the chain.
-      const chained = now - this.lastBeat < 1600;
-      const beats = rr.map((v, i) => ({ t: now, rr: v, adj: i > 0 || chained }));
-      if (rr.length) this.lastBeat = now;
+      const gap = now - this.lastBeat;
+      const beats = rr.map((v, i) => ({ t: now, rr: v, adj: (!chain || chain[i]) && (i > 0 || gap < v + 1050) }));
+      if (cut) this.lastBeat = 0; else if (rr.length) this.lastBeat = now;
       this.emit('onLive', { t: now, hr, beats, wearing, fromWhoop });
     }
 

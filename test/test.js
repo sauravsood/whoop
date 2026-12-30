@@ -87,6 +87,17 @@ async function t(name, fn) {
     assert.ok(ev.live.length >= 2);
     tr.disconnect();
   }));
+  run(() => t('beats: a missed or unusable beat breaks the chain, a skipped second at a slow pulse does not', () => {
+    const Store = require('../src/store.js'), t0 = 1798560000;
+    const rec = (s, ...rr) => { const b = new Uint8Array(112), v = new DataView(b.buffer); b[0] = 0x2f; b[1] = 18; v.setUint32(3, s, true); v.setUint32(7, t0 + s, true); b[14] = 60; b[15] = rr.length; rr.forEach((x, i) => v.setUint16(16 + 2 * i, x, true)); return b; };
+    const adj = (...recs) => Store.merge(recs, [], t0 * 1000, (t0 + 99) * 1000).rr.map((x) => x[1] + ':' + x[2]).join(' ');
+    assert.strictEqual(adj(rec(1, 800, 100, 810), rec(2, 820)), '800:0 810:0 820:1');
+    assert.strictEqual(adj(rec(1, 800, 100), rec(2, 820)), '800:0 820:0');
+    assert.strictEqual(adj(rec(1, 800), rec(2), rec(3, 800)), '800:0 800:0');
+    assert.strictEqual(adj(rec(1, 1300), rec(2), rec(3, 1300), rec(4, 700, 710)), '1300:0 1300:1 700:1 710:1');
+    const live = C.parseHrsMeasurement(Uint8Array.from([0x10, 60, 0x00, 0x04, 0x10, 0x00, 0x10, 0x04]));
+    assert.deepStrictEqual([live.rr.length, live.chain, live.cut], [2, [true, false], false]);
+  }));
   run(() => t('clock: a wrong clock is set and read back; one that will not take is reported', async () => {
     const a = await connectSim({ mtu: 185 });
     assert.ok(a.ev.clock.ok && a.ev.clock.was < -1e6 && a.ev.logs.some((x) => /was off by .* now right/.test(x)), JSON.stringify(a.ev.clock));

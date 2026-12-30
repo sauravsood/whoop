@@ -21,5 +21,20 @@ const fs = require('fs'), assert = require('assert');
   assert.match(await page.textContent('#hist'), /version check/);
   assert.strictEqual(await page.evaluate(() => window.sim.commandsSeen.includes(0x16)), false); console.log('ok  version unknown: live heart rate only, history untouched');
   mode = 'new'; await page.waitForFunction(() => window.sim.commandsSeen.includes(0x16), null, { timeout: 15000 }); console.log('ok  the network comes back: history starts by itself');
+  // The browser keeps showing an old copy even after the reload: no history, no hang, and it asks again.
+  const page2 = await browser.newPage(); let asks = 0, fresh = false;
+  await page2.addInitScript(require('./fake-bluetooth.js'));
+  await page2.route('https://whoop.test/**', (route) => {
+    const u = new URL(route.request().url());
+    if (u.pathname === '/version.json') { asks++; return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ version: fresh ? '0' : cur }) }); }
+    if (u.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html.replace("VERSION = '" + cur + "'", "VERSION = '0'") });
+    if (u.pathname === '/api/status') return route.fulfill({ contentType: 'application/json', body: '{"configured":true,"authorized":true}' });
+    route.fulfill({ contentType: 'application/json', body: '{"ok":true,"records":[]}' });
+  });
+  await page2.goto('https://whoop.test/#band'); await page2.waitForTimeout(1500);
+  await page2.click('#connect'); await page2.waitForTimeout(1500); await page2.click('#pair'); await page2.click('#pair'); await page2.waitForTimeout(9000);
+  assert.strictEqual(await page2.evaluate(() => window.sim.commandsSeen.includes(0x16)), false);
+  assert.ok(asks <= 4, 'asked ' + asks + ' times'); fresh = true;
+  await page2.waitForFunction(() => window.sim.commandsSeen.includes(0x16), null, { timeout: 45000 }); console.log('ok  an old copy that will not go away: no hang, few questions, then it syncs');
   await browser.close();
 })().catch((e) => { console.log('FAIL ' + e.message); process.exit(1); });

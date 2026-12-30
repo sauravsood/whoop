@@ -501,12 +501,14 @@
     o += f & 1 ? 2 : 1;
     const contact = (f & 0x06) === 0x06 ? true : (f & 0x06) === 0x04 ? false : null;
     if (f & 0x08) o += 2;
-    const rr = [];
+    const rr = [], chain = [];
+    let whole = true; // an unusable value breaks the chain of beats
     if (f & 0x10) for (; o + 1 < b.length; o += 2) {
-      const v = rrInMs ? u16(b, o) : Math.round(u16(b, o) * 1000 / 1024);
-      if (v >= 250 && v <= 2500) rr.push(v);
+      const v = rrInMs ? u16(b, o) : Math.round(u16(b, o) * 1000 / 1024), good = v >= 250 && v <= 2500;
+      if (good) { rr.push(v); chain.push(whole); }
+      whole = good;
     }
-    return { hr, rr, wearing: contact };
+    return { hr, rr, chain, cut: !whole, wearing: contact };
   }
 
   // ---- stored records ------------------------------------------------------
@@ -566,7 +568,14 @@
     if (b[1] !== 18 || b.length < 109) return r;
     r.hr = b[14] >= 25 && b[14] <= 230 ? b[14] : null;
     r.rr = [];
-    if (b[15] <= 4) for (let i = 0; i < b[15]; i++) { const v = u16(b, 16 + 2 * i); if (v >= 250 && v <= 2500) r.rr.push(v); }
+    r.chain = []; // does this beat directly follow the one before it? An unusable value breaks the chain.
+    r.cut = b[15] > 4; // the chain is broken after the last usable beat
+    let whole = !r.cut;
+    if (b[15] <= 4) for (let i = 0; i < b[15]; i++) {
+      const v = u16(b, 16 + 2 * i), good = v >= 250 && v <= 2500;
+      if (good) { r.rr.push(v); r.chain.push(whole); }
+      whole = good; r.cut = !good;
+    }
     const g = (o) => { const v = f32(b, o); return Number.isFinite(v) && Math.abs(v) <= 16 ? v : null; };
     const m = g(33), a = [g(37), g(41), g(45)];
     r.motion = m != null && m >= 0 ? m : null;
@@ -620,7 +629,7 @@
           const m = parseHrsMeasurement(b, !t.hrsOnly && this.p.gen === 5);
           this.hrsCount++; this.lastHrs = Date.now();
           if (this.hrsCount === 1) this.log('First heart rate packet: ' + hex(b));
-          this.onLive(m.hr, m.rr, m.wearing, false);
+          this.onLive(m.hr, m.rr, m.wearing, false, m.chain, m.cut);
         });
         this.log('Subscribed to standard heart rate (2A37).');
         return { hr: true };
@@ -688,7 +697,7 @@
         this.state.hello = hello;
         this.emit('onHello', hello);
         this.log('Paired. Firmware ' + hello.firmware + ', battery ' + hello.battery + '%');
-        await this.checkClock(hello.clock);
+        await this.checkClock();
       }
       const bat = await this.command(OP.getBattery, [], 3000);
       if (bat && bat.status === 1 && p.gen === 5 && bat.body.length >= 1 && bat.body[0] <= 100) {
@@ -701,14 +710,19 @@
     // A band with a wrong clock keeps no health data at all (its own log says "RTC
     // timestamp is invalid; not saving data to flash"), so this is read on every
     // connection, set when wrong, and read back: a set can be accepted and not take.
-    async checkClock(known) {
+    async checkClock() {
+      if (this.clockBusy) return; // one at a time
+      this.clockBusy = true;
+      try { await this.fixClock(); } finally { this.clockBusy = false; }
+    }
+    async fixClock() {
       const read = async () => {
         const r = await this.command(OP.getClock, [], 3000);
         return r && r.status === 1 && r.body.length >= 4 ? u32(r.body, 0) : null;
       };
       const off = (t) => t - Math.floor(Date.now() / 1000), right = (t) => t != null && Math.abs(off(t)) <= 5;
       let t = await read();
-      if (t == null) { t = known || null; this.log('The band did not answer the clock question.'); }
+      if (t == null) this.log('The band did not answer the clock question.'); // then set it anyway
       let was = t;
       for (let k = 0; k < 2 && !right(t) && !this.gone; k++) { await this.setClock(); await sleep(200); t = await read(); }
       if (this.gone) return;
@@ -773,7 +787,7 @@
           const e = parseEvent(inner);
           if (!e) return;
           if (e.battery != null) this.emit('onBattery', { battery: e.battery, charging: e.charging });
-          if (e.id === 13 && !this.sync && this.state.hello) this.checkClock(null); // clock lost
+          if (e.id === 13 && !this.sync && this.state.hello) this.checkClock(); // clock lost
           if (e.id === EV.wristOn || e.id === EV.wristOff) this.emit('onWrist', e.id === EV.wristOn);
           if (e.id === EV.chargingOn || e.id === EV.chargingOff) this.emit('onBattery', { charging: e.id === EV.chargingOn });
           return;
@@ -792,12 +806,12 @@
         default:
       }
     }
-    onLive(hr, rr, wearing, fromWhoop) {
+    onLive(hr, rr, wearing, fromWhoop, chain, cut) {
       const now = Date.now();
       // Beats from adjacent seconds can be chained; a gap breaks the chain.
-      const chained = now - this.lastBeat < 1600;
-      const beats = rr.map((v, i) => ({ t: now, rr: v, adj: i > 0 || chained }));
-      if (rr.length) this.lastBeat = now;
+      const gap = now - this.lastBeat;
+      const beats = rr.map((v, i) => ({ t: now, rr: v, adj: (!chain || chain[i]) && (i > 0 || gap < v + 1050) }));
+      if (cut) this.lastBeat = 0; else if (rr.length) this.lastBeat = now;
       this.emit('onLive', { t: now, hr, beats, wearing, fromWhoop });
     }
 
@@ -1041,8 +1055,10 @@
       const t = r.t;
       secs.add(Math.floor(t / 1000));
       if (r.hr) out.hr.push([t, r.hr]);
-      r.rr.forEach((v, i) => out.rr.push([t, v, i > 0 || t - lastBeat < v + 1500 ? 1 : 0]));
-      if (r.rr.length) lastBeat = t;
+      // A record covers one second, so two beats that follow each other sit in records
+      // that lie less than their interval plus one second apart. Further means a missed beat.
+      r.rr.forEach((v, i) => out.rr.push([t, v, r.chain[i] && (i > 0 || t - lastBeat < v + 1050) ? 1 : 0]));
+      if (r.cut) lastBeat = -Infinity; else if (r.rr.length) lastBeat = t;
       if (r.motion != null) out.motion.push([t, r.motion]);
       if (r.accel) out.accel.push([t].concat(r.accel));
       if (r.skinTemp != null) out.temp.push([t, r.skinTemp]);
@@ -1392,7 +1408,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '9';
+  const LOGKEY = 'strap.log.v1', VERSION = '10';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -1428,9 +1444,10 @@
       if (v === VERSION) return true;
       // Never cut off a sync that is really running: the new version can wait a few minutes.
       if (histBusy && band && !band.gone && Date.now() - lastMove < 20000) { log('Version ' + v + ' is out. It loads when this sync is done.'); reloadDue = true; return true; }
+      if (new URLSearchParams(location.search).has('v' + v)) { log('Version ' + v + ' is out, but this browser still shows version ' + VERSION + '.'); return false; } // asked again later
       log('This page is version ' + VERSION + ', the newest is ' + v + '. Reloading.');
-      if (!new URLSearchParams(location.search).has('v' + v)) location.replace('/?v' + v + location.hash);
-      return new Promise(() => {}); // leaving this page
+      location.replace('/?v' + v + location.hash);
+      return new Promise((no) => setTimeout(() => no(false), 15000)); // leaving this page; if that fails, ask again
     } catch (e) { return false; }
   }
   let histBusy = false, lastMove = 0, reloadDue = false;
@@ -1605,10 +1622,10 @@
       .finally(() => clearTimeout(t));
   }
   // Objects from an old link are dead after a drop: everything is looked up again.
-  async function openWebBluetooth(dev) {
+  async function openWebBluetooth(dev, current) {
     let server;
     try { server = await limit(15000, 'Connecting', dev.gatt.connect()); }
-    catch (e) { try { dev.gatt.disconnect(); } catch (x) {} throw e; } // or the next try would meet this one
+    catch (e) { if (current()) { try { dev.gatt.disconnect(); } catch (x) {} } throw e; } // or the next try would meet this one
     linkT0 = Date.now();
     log('Link up: ' + (dev.name || 'band'));
     let hrs = null, priv = null, profile = null;
@@ -1668,8 +1685,10 @@
   // One full attempt. Resolves once live data is flowing; throws otherwise.
   async function connectOnce(dev, id) {
     if (transport) transport.close && transport.close();
-    const link = demo ? window.WhoopSim.createSimTransport({ mtu: 20 }) : await openWebBluetooth(dev);
-    if (id !== linkId) { link.disconnect(); return; }
+    const link = demo ? window.WhoopSim.createSimTransport({ mtu: 20 }) : await openWebBluetooth(dev, () => id === linkId || !wantConnected);
+    // A newer attempt uses the same Bluetooth device: hanging up here would cut that one off.
+    const overtaken = () => { if (id === linkId) return false; if (wantConnected) link.close(); else link.disconnect(); return true; };
+    if (overtaken()) return;
     transport = link;
     const mine = band = new C.Band(transport, { log, onLive, onHello, onBattery,
       onClock: (c) => { clockBad = c.known && !c.ok; if (clockBad) clockWarn(); },
@@ -1677,10 +1696,12 @@
     $('model').textContent = demo ? 'Simulated band' : transport.hrsOnly ? (dev.name || 'Heart rate band') : transport.profile.name;
     setMode(false); syncStatus('');
     const r = await mine.start();
+    if (overtaken()) return;
     if (r.hr) {
       status(demo ? 'Demo' : 'Connected', 'on'); showLive(true);
       const until = Date.now() + 12000;
-      while (!mine.gone && !mine.hrsCount && Date.now() < until) await C.sleep(200);
+      while (id === linkId && !mine.gone && !mine.hrsCount && Date.now() < until) await C.sleep(200);
+      if (overtaken()) return;
       if (mine.gone) throw new Error('The band dropped the link before any heart rate arrived');
       log(mine.hrsCount ? 'Heart rate is flowing.' : 'No heart rate after 12 s.');
     }
@@ -1735,12 +1756,20 @@
     spent.n++; spent.phone += t1 - t0; spent.cloud += Date.now() - t1;
     return b.n;
   }
-  let caughtUpAt = 0;
+  // One caller at a time, checks included: heart rate packets ask every second. After a
+  // check that failed (no internet, no key), automatic calls wait ten seconds.
+  let caughtUpAt = 0, gate = false, gateWait = 0, stalls = 0;
   async function syncHistory(asked) {
+    if (gate || (asked !== true && Date.now() < gateWait)) return null;
+    gate = true;
+    try { return await syncChecked(asked); } finally { gate = false; }
+  }
+  async function syncChecked(asked) {
     const b = band, probe = HISTORY_MODE !== 'sync';
     if (histBusy || demo || !b || b.gone || !paired || (probe && probed)) return null;
     // Caught up a moment ago: a reconnect or a look at the screen needs no new round.
     if (asked !== true && Date.now() - caughtUpAt < 10 * 60000) { syncStatus('caught up'); return null; }
+    gateWait = Date.now() + 10000; lastHist = 0; // if a check below fails, tick() tries again
     // Right after opening, the phone's network may not be up yet: ask again, not just once.
     if (!(await versionReady)) versionReady = checkVersion();
     if (!(await versionReady)) { $('hist').textContent = 'waiting for a version check'; log('History not started: could not confirm that this is the newest version.'); return null; }
@@ -1752,6 +1781,7 @@
       return null;
     }
     if (histBusy || b.gone || b !== band) return null; // another call got here first
+    gateWait = 0; lastHist = Date.now();
     histBusy = true; lastMove = Date.now(); syncStatus('Syncing…'); $('history').disabled = true;
     let h = null;
     try {
@@ -1802,7 +1832,9 @@
     histBusy = false;
     if (reloadDue) { reloadDue = false; checkVersion(); } $('history').disabled = false;
     // The band can call it done, or pause, with more still waiting: go again until little comes.
-    if (h && !probe && h.packets > 300 && (h.result === 'complete' || h.result === 'stalled')) setTimeout(() => syncHistory(true), 1000);
+    // A pause that keeps coming back gets three quick tries, then the usual spacing.
+    stalls = h && h.result === 'stalled' ? stalls + 1 : 0;
+    if (h && !probe && h.packets > 300 && (h.result === 'complete' || (h.result === 'stalled' && stalls <= 3))) setTimeout(() => syncHistory(true), 1000);
     return h;
   }
   // Keep catching up while the page is open.
@@ -1813,7 +1845,7 @@
     const now = Date.now();
     if (away) { away.ticks++; away.longest = Math.max(away.longest, now - lastTick); }
     lastTick = now;
-    if (paired && !withheld && now - lastHist > 15 * 60000) syncHistory();
+    if (paired && now - lastHist > (withheld ? 45 : 15) * 60000) syncHistory(); // a refusal is not for ever
     // Unlocked before, but not on this link: the stored history needs it, so ask again now and then.
     if (!paired && !demo && !connecting && !pairingNow && wasPaired() && band && !band.gone && band.hrsAlive && transport && !transport.hrsOnly && now - lastPair > 3 * 60000) {
       log('Asking the band to unlock its history again.'); runPairing(band, 20000).then(uploadLog);
@@ -1831,7 +1863,7 @@
   // Keeps trying by itself until live data flows, then stops. With a band that has
   // worked before (quiet) it never gives up: right after opening, the phone's
   // Bluetooth often refuses the first tries, and nobody should have to tap for that.
-  let hurry = false;
+  let hurry = false, noBand = false;
   async function run(maxTries, quiet) {
     if (connecting) { hurry = true; return; }
     connecting = true;
@@ -1846,7 +1878,7 @@
         if (id !== linkId) return;
         // The link can drop while pairing; that ends with working heart rate only after a reconnect.
         if (band.gone) { lastErr = new Error('Link dropped'); log('Reconnecting on heart rate only.'); status('Reconnecting…'); await C.sleep(1500); continue; }
-        connecting = false;
+        connecting = false; noBand = false; keepAwake();
         if ($('msg').textContent.startsWith('Looking for your band')) msg('', '');
         if (!session) newSession();
         uploadLog();
@@ -1857,7 +1889,9 @@
         if (n < 11 || n % 10 === 0) log('Attempt ' + n + ' failed: ' + C.errText(e));
         if (transport) transport.disconnect();
         if (quiet && n === 5) { msg('warn', 'Looking for your band. Keep it charged and close to the phone. This page keeps trying by itself, and catches up as soon as it finds it.'); uploadLog(); }
-        if (n < maxTries && wantConnected) { status(quiet ? 'Looking for the band…' : 'Trying again…'); await pause(Math.min(10000, 1500 * n)); }
+        if (n < maxTries && wantConnected) { status(quiet ? 'Looking for the band…' : 'Trying again…'); await pause(n > 40 ? 30000 : Math.min(10000, 1500 * n)); }
+        // Minutes without a band: let the phone's screen go off, and look less often.
+        if (quiet && n === 40) { noBand = true; if (awake && awake.release) awake.release().catch(() => {}); log('Still no band: the screen may go off now.'); }
       }
     }
     if (id !== linkId) return;
@@ -1872,7 +1906,7 @@
   // iOS turns the screen off, and with it this page, unless the page may keep it on.
   let awake = null;
   async function keepAwake() {
-    if (document.hidden || !wantConnected) return;
+    if (document.hidden || !wantConnected || noBand) return;
     if (navigator.bluetooth && navigator.bluetooth.setScreenDimEnabled) { try { navigator.bluetooth.setScreenDimEnabled(false); } catch (e) {} }
     if (!navigator.wakeLock || (awake && !awake.released)) return;
     try { awake = await navigator.wakeLock.request('screen'); log('The screen stays on.'); }
@@ -1936,7 +1970,7 @@
   async function cloudStatus() {
     if (location.protocol !== 'https:') { cloudMsg('Cloud backup works on the live site only.'); return null; }
     try {
-      const r = await fetch('/api/status', { headers: { authorization: 'Bearer ' + getKey() } });
+      const r = await fetch('/api/status', { headers: { authorization: 'Bearer ' + getKey() }, signal: AbortSignal.timeout(10000) });
       if (!r.ok) throw new Error('status ' + r.status);
       const s = await r.json();
       if (!s.configured) cloudMsg('The cloud database isn\'t set up yet. Your sessions are safe on this phone.');
@@ -2074,11 +2108,12 @@
   window.addEventListener('pagehide', persistSession);
   document.addEventListener('visibilitychange', () => { if (document.hidden) { log('App hidden.'); lastTick = Date.now(); away = { t: Date.now(), hr: 0, ticks: 0, longest: 0 }; persistSession(); DB.flush(); syncNow(); return; }
     log('App back on screen.'); awayReport();
-    versionReady = checkVersion(); keepAwake(); hurry = true;
+    versionReady = checkVersion(); noBand = false; keepAwake(); hurry = true;
     // iOS pauses the page in the background and the link may have died unnoticed.
     if (demo || !wantConnected || connecting || !band) return;
+    const was = band;
     setTimeout(() => {
-      if (connecting || !wantConnected) return;
+      if (connecting || !wantConnected || band !== was) return;
       if (band.gone || !band.hrsAlive) { log('Link went quiet in the background: reconnecting.'); band.linkLost(); if (transport) transport.disconnect(); if (!connecting) { status('Reconnecting…'); run(20, true); } }
       else syncHistory();
     }, 4000);

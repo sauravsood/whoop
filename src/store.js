@@ -69,8 +69,10 @@
       const t = r.t;
       secs.add(Math.floor(t / 1000));
       if (r.hr) out.hr.push([t, r.hr]);
-      r.rr.forEach((v, i) => out.rr.push([t, v, i > 0 || t - lastBeat < v + 1500 ? 1 : 0]));
-      if (r.rr.length) lastBeat = t;
+      // A record covers one second, so two beats that follow each other sit in records
+      // that lie less than their interval plus one second apart. Further means a missed beat.
+      r.rr.forEach((v, i) => out.rr.push([t, v, r.chain[i] && (i > 0 || t - lastBeat < v + 1050) ? 1 : 0]));
+      if (r.cut) lastBeat = -Infinity; else if (r.rr.length) lastBeat = t;
       if (r.motion != null) out.motion.push([t, r.motion]);
       if (r.accel) out.accel.push([t].concat(r.accel));
       if (r.skinTemp != null) out.temp.push([t, r.skinTemp]);
