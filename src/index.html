@@ -132,6 +132,23 @@
     </details>
   </section>
 
+  <details id="outside">
+    <summary>Widget, notifications, Apple Health, Zwift</summary>
+    <div class="sub" id="outMsg" role="status"></div>
+    <textarea id="outText" class="hidden" readonly rows="4" aria-label="Text to copy" style="width:100%;margin-top:8px;font:12px monospace;border-radius:12px;padding:10px;background:#10141a;color:var(--txt);border:1px solid var(--line)"></textarea>
+    <h2 style="margin-top:14px">Home Screen copy with notifications</h2>
+    <ol class="sub"><li>Copy the link and open it in Safari.</li><li>Tap Share, then Add to Home Screen.</li><li>Open Strap from there and turn on notifications.</li></ol>
+    <div class="row"><button class="ghost" data-copy="home" disabled>Copy the link</button></div>
+    <h2 style="margin-top:14px">Widget</h2>
+    <ol class="sub"><li>Install the free app Scriptable.</li><li>Copy the script and paste it there as a new script.</li><li>Add a Scriptable widget to your Home Screen and pick that script.</li></ol>
+    <div class="row"><button class="ghost" data-copy="widget" disabled>Copy the widget script</button></div>
+    <h2 style="margin-top:14px">Apple Health</h2>
+    <ol class="sub"><li>In Shortcuts, make a new shortcut with "Get Contents of URL" and paste the address.</li><li>Add a header named Authorization and paste the key as its value.</li><li>For each list (heart, resting, breathing, steps, energy, sleep), add "Repeat with Each" and in it "Log Health Sample" with the item's value and date.</li><li>Last, add "Get Contents of URL" again with the "done" address from the answer, the same header and Method POST, so nothing is written twice.</li><li>Each run writes one finished day. Your iPhone counts steps too: Health uses the source at the top of Steps, Data Sources.</li></ol>
+    <div class="row"><button class="ghost" data-copy="url" disabled>Copy the address</button><button class="ghost" data-copy="header" disabled>Copy the key</button></div>
+    <h2 style="margin-top:14px">Zwift and other apps</h2>
+    <ol class="sub"><li>Wear the band and keep it near the phone.</li><li>In Zwift's pairing screen, open Heart Rate and pick your WHOOP.</li><li>If it isn't listed, tap Disconnect above and search again.</li></ol>
+  </details>
+
   <details>
     <summary>Log (send this if something goes wrong)</summary>
     <pre id="log"></pre>
@@ -155,7 +172,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '17';
+  const LOGKEY = 'strap.log.v1', VERSION = '18';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -686,7 +703,7 @@
       synced += h.records || 0;
       syncStatus(more ? 'Syncing…' : h.result === 'complete' || h.result === 'empty' ? 'caught up' : h.result === 'probed' ? '' : 'Sync stopped');
       if (h.result === 'complete' && h.packets <= 300) caughtUpAt = Date.now();
-      lastHist = Date.now(); withheld = h.result === 'withheld' || h.result === 'refused' || h.result === 'unsaved';
+      lastHist = Date.now(); withheld = h.result === 'withheld' || h.result === 'refused';
       DB.flush();
       const secs = Math.round((Date.now() - t0) / 1000);
       if (spent.n > 5) { const per = (x) => Math.round(x / spent.n); log('Time per batch: band ' + per(Date.now() - t0 - spent.phone - spent.cloud) + ' ms, phone ' + per(spent.phone) + ' ms, database ' + per(spent.cloud) + ' ms.'); }
@@ -699,8 +716,8 @@
       } else if (h.result === 'withheld' || h.result === 'refused') {
         $('hist').textContent = 'held back by the band';
         msg('warn', 'The band said yes but sent none of its stored history. Live heart rate and HRV still record while this page is open.', 'syncwarn');
-      } else if (h.result === 'storage' && saveFail === 'upload' && stalls < 3) {
-        $('hist').textContent = 'upload failed, trying again';
+      } else if ((h.result === 'unsaved' || (h.result === 'storage' && saveFail === 'upload')) && stalls < 3) {
+        $('hist').textContent = 'not all stored yet, trying again';
       } else if (h.result === 'storage' || h.result === 'unsaved') {
         $('hist').textContent = 'stopped, band kept its data';
         msg('warn', 'The sync stopped because a batch could not be stored safely. The band was not told to erase it, so it will be offered again.', 'syncwarn');
@@ -719,9 +736,9 @@
     if (reloadDue) { reloadDue = false; checkVersion(); } $('history').disabled = false;
     // The band can call it done, or pause, with more still waiting: go again until little comes.
     // A pause that keeps coming back gets three quick tries, then the usual spacing.
-    stalls = h && /^(stalled|storage)$/.test(h.result) ? stalls + 1 : 0;
+    stalls = h && /^(stalled|storage|unsaved)$/.test(h.result) ? stalls + 1 : 0;
     // Not stored: the band kept it all, so ask again soon, not in a quarter of an hour.
-    if (h && !probe && h.result === 'storage' && stalls <= 3) setTimeout(() => syncHistory(true), stalls * 5000);
+    if (h && !probe && /^(storage|unsaved)$/.test(h.result) && stalls <= 3) setTimeout(() => syncHistory(true), stalls * 5000);
     if (h && !probe && ((h.result === 'complete' && h.packets > 300) || (h.result === 'stalled' && stalls <= 3))) setTimeout(() => syncHistory(true), 1000);
     return h;
   }
@@ -1106,6 +1123,7 @@
 <script>/*SCORES*/</script>
 <script>/*SAMPLE*/</script>
 <script>/*BADGES*/</script>
+<script>/*OUTSIDE*/</script>
 <script>/*PROFILE*/</script>
 <script>/*LOGGING*/</script>
 <script>/*APP*/</script>

@@ -293,10 +293,25 @@
     const st = i16(b, 65);
     r.skinTemp = st === -5000 ? null : st / 100;
     r.sleep = (b[73] >> 4) & 3; // 0 wake, 1 still, 2 asleep, 3 up
-    r.spo2Raw = b[74]; // others report a percentage (87 to 100) now and then during sleep, else 0 or a status code; not confirmed on our band
+    r.spo2Raw = b[74]; // blood oxygen in % for about 30 s every 20 minutes asleep, else 0 or a status code (see oxygenOf)
     const q = f32(b, 105);
     r.quality = Number.isFinite(q) ? q : null;
     return r;
+  }
+
+  // One blood oxygen reading per window: [[ms, %]]. raw: [[ms, byte 74]] in order. The byte
+  // also carries codes (2, 8, 16, 32, 128, 160...), so only a steady run of possible values
+  // counts, and not one that is a single code added up from others (72, 80, 88). Checked on a real night: 27 to 30 s each, 20 minutes apart, only asleep.
+  function oxygenOf(raw) {
+    const out = []; let run = [];
+    const close = () => { if (run.length >= 15 && !(run.every((x) => x[1] === run[0][1]) && [72, 80, 88].includes(run[0][1]))) { const v = run.map((x) => x[1]).sort((a, b) => a - b); out.push([run[run.length >> 1][0], v[v.length >> 1]]); } run = []; };
+    for (const x of raw) {
+      if (x[1] < 70 || x[1] > 100) continue; // a code in between does not end the window
+      if (run.length && x[0] - run[run.length - 1][0] > 5000) close();
+      run.push(x);
+    }
+    close();
+    return out;
   }
 
   // ---- HRV -------------------------------------------------------------------
@@ -638,6 +653,8 @@
         let saved = 0;
         for (let k = 0; k < 4 && run.recs.size && !run.done; k++) saved += await store(); // also what arrived meanwhile
         if (this.gone || run.done) return;
+        // An empty batch when nothing is waiting is just the end. It is still never acknowledged.
+        if (!saved && !m.count && out.range && out.range.used <= 6) return finish('empty');
         if (!saved) {
           this.log('A batch of ' + m.count + ' arrived with nothing to store. Not acknowledged. Marker: ' + (m.raw || ''));
           return finish('unsaved');
@@ -707,7 +724,7 @@
 
   const api = { GEN5, GEN4, HRS, PT, OP, META, EV, crc8, crc16modbus, crc32, u16, u32, hex,
     buildFrame, buildCommand, Reassembler, parseResponse, parseHello5, parseRealtime,
-    parseEvent, parseMeta, parseDataRange, parseHrsMeasurement, parseRecord, recordKey, surveyor, rmssd, Band, errText, sleep };
+    parseEvent, parseMeta, parseDataRange, parseHrsMeasurement, parseRecord, recordKey, oxygenOf, surveyor, rmssd, Band, errText, sleep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.WhoopCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -11,6 +11,12 @@ import * as journal from '../functions/api/journal.js';
 import { createRequire } from 'node:module';
 import * as exp from '../functions/api/export.js';
 import * as whoop from '../functions/api/whoop.js';
+import * as summary from '../functions/api/summary.js';
+import * as health from '../functions/api/health.js';
+import * as pushApi from '../functions/api/push.js';
+import * as readkey from '../functions/api/readkey.js';
+import { encrypt, unb64, b64, pushHost, token, vapid } from '../functions/_lib/push.js';
+import { due, run } from '../functions/_lib/notify.js';
 
 function fakeD1() {
   const db = new DatabaseSync(':memory:');
@@ -139,5 +145,61 @@ await t('WHOOP export rows: key needed, repeat is a no-op, pages come back in or
   for (;;) { const r = await call(whoop, 'GET', '/api/whoop?after=' + encodeURIComponent(after), { env, key: KEY }); got.push(...r.data.rows); if (!r.data.next) break; after = r.data.next; }
   assert.strictEqual(got.length, 621); assert.strictEqual(new Set(got.map((r) => r.kind + r.key)).size, 621);
   assert.strictEqual(got.find((r) => r.key === row(1).key).data.rec, 99); assert.strictEqual(got.find((r) => r.kind === 'journal').data.yes, false);
+});
+let READ;
+await t('the read key opens the summary and nothing with raw data', async () => {
+  assert.strictEqual((await call(readkey, 'GET', '/api/readkey', { env })).status, 401);
+  READ = (await call(readkey, 'GET', '/api/readkey', { env, key: KEY })).data.key; assert.match(READ, /^r_[0-9a-f]{48}$/);
+  for (const [m, how, p] of [[readkey, 'GET', '/api/readkey'], [records, 'GET', '/api/records'], [sync, 'POST', '/api/sync'], [sessions, 'GET', '/api/sessions'], [journal, 'GET', '/api/journal'], [exp, 'GET', '/api/export'], [whoop, 'GET', '/api/whoop'], [summary, 'POST', '/api/summary'], [summary, 'GET', '/api/summary/'], [summary, 'GET', '/constructor']])
+    assert.strictEqual((await call(m, how, p, { env, key: READ, body: how === 'POST' ? {} : undefined })).status, 401, how + ' ' + p);
+  assert.strictEqual((await call(summary, 'GET', '/api/summary', { env })).status, 401);
+});
+const D0 = Date.UTC(2026, 11, 28, 18, 30), dayData = (i, more) => Object.assign({ tz: 330, start: D0 + i * 864e5, end: D0 + (i + 1) * 864e5, over: true, sleepPct: 87, recovery: 60, strain: 9.1, rhr: 50, resp: 15, steps: 8000, kcal: 2100, hr5: [60, null, 62], sleep: { bed: D0 + i * 864e5 - 36e5, wake: D0 + i * 864e5 + 23e6, asleep: 400 } }, more);
+await t('daily summaries: stored, replaced, newest first; Apple Health gets each finished day once', async () => {
+  const post = (days, key = KEY) => call(summary, 'POST', '/api/summary', { env, key, body: { days } });
+  assert.strictEqual((await post([{ day: '2026-12-29', data: dayData(0) }, { day: '2026-12-30', data: dayData(1) }, { day: '2026-12-31', data: dayData(2, { over: false }) }])).status, 200);
+  await post([{ day: '2026-12-31', data: dayData(2, { over: false, strain: 12 }) }]);
+  assert.strictEqual((await post([{ day: 'x', data: {} }])).status, 400);
+  const g = (await call(summary, 'GET', '/api/summary?days=2', { env, key: READ })).data.days;
+  assert.deepStrictEqual(g.map((d) => [d.day, d.strain]), [['2026-12-31', 12], ['2026-12-30', 9.1]]);
+  const h = (await call(health, 'GET', '/api/health', { env, key: READ })).data;
+  assert.deepStrictEqual(h.days, ['2026-12-29']); assert.strictEqual(h.heart.length, 2); assert.strictEqual(h.resting[0].value, 50); assert.match(h.sleep[0].start, /^2026-12-28T17:30:00Z$/);
+  assert.deepStrictEqual((await call(health, 'GET', '/api/health', { env, key: READ })).data.days, ['2026-12-29']); // not confirmed: again
+  assert.match(h.done, /done=2026-12-29$/);
+  const mark = (d) => call(health, 'POST', '/api/health?done=' + d, { env, key: READ, body: {} });
+  await call(health, 'GET', '/api/health?done=2026-12-30', { env, key: READ }); // reading alone marks nothing
+  await mark('2026-12-29'); assert.deepStrictEqual((await call(health, 'GET', '/api/health', { env, key: READ })).data.days, ['2026-12-30']);
+  await mark('2026-12-30');
+  assert.deepStrictEqual((await call(health, 'GET', '/api/health', { env, key: READ })).data.days, []);
+});
+await t('push: only real push services, and a phone can read the message', async () => {
+  for (const bad of ['http://web.push.apple.com/x', 'https://example.com/x', 'https://web.push.apple.com.evil.com/x', 'https://web.push.apple.com:8443/x', 'https://a@web.push.apple.com/x', 'x']) assert.ok(!pushHost(bad), bad);
+  const EC = { name: 'ECDH', namedCurve: 'P-256' }, me = await crypto.subtle.generateKey(EC, true, ['deriveBits']), pub = new Uint8Array(await crypto.subtle.exportKey('raw', me.publicKey)), auth = crypto.getRandomValues(new Uint8Array(16));
+  const open = async (b) => { // the receiving side, written from RFC 8291
+    const salt = b.slice(0, 16), n = b[20], theirs = b.slice(21, 21 + n), body = b.slice(21 + n), e = new TextEncoder();
+    const kd = async (s, ikm, info, len) => new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: s, info }, await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']), len * 8));
+    const sh = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: await crypto.subtle.importKey('raw', theirs, EC, false, []) }, me.privateKey, 256));
+    const ikm = await kd(auth, sh, new Uint8Array([...e.encode('WebPush: info\0'), ...pub, ...theirs]), 32);
+    const key = await crypto.subtle.importKey('raw', await kd(salt, ikm, e.encode('Content-Encoding: aes128gcm\0'), 16), 'AES-GCM', false, ['decrypt']);
+    const out = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: await kd(salt, ikm, e.encode('Content-Encoding: nonce\0'), 12) }, key, body));
+    assert.strictEqual(out[out.length - 1], 2); return JSON.parse(new TextDecoder().decode(out.slice(0, -1)));
+  };
+  assert.deepStrictEqual(await open(await encrypt('{"a":"é"}', b64(pub), b64(auth))), { a: 'é' });
+  const k = (await call(pushApi, 'GET', '/api/push', { env, key: READ })).data.key; assert.strictEqual(unb64(k).length, 65);
+  const v = await vapid(env); assert.strictEqual(v.pub, k);
+  const jwt = await token(v, 'https://web.push.apple.com/abc'), [a, b, c] = jwt.split('.');
+  assert.ok(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, await crypto.subtle.importKey('raw', unb64(k), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']), unb64(c), new TextEncoder().encode(a + '.' + b)));
+  assert.strictEqual(JSON.parse(atob(b)).aud, 'https://web.push.apple.com');
+  const sub = { endpoint: 'https://web.push.apple.com/abc', keys: { p256dh: b64(pub), auth: b64(auth) } };
+  assert.strictEqual((await call(pushApi, 'POST', '/api/push', { env, key: READ, body: { subscription: { ...sub, endpoint: 'https://example.com/' } } })).status, 400);
+  assert.strictEqual((await call(pushApi, 'POST', '/api/push', { env, key: READ, body: { subscription: sub } })).status, 200);
+  const got = [], http = async (u, o) => { got.push(await open(o.body)); return { ok: true, status: 201 }; };
+  const now = Date.UTC(2026, 11, 31, 4, 0); // 09:30 in India
+  assert.deepStrictEqual(await run(env, now, http), ['morning']); assert.match(got[0].body, /Recovery 60%, Sleep 87%, 6 h 40 min asleep/);
+  assert.deepStrictEqual(await run(env, now + 9e5, http), []); // once a day
+  assert.deepStrictEqual(due([Object.assign({ day: '2026-12-30' }, dayData(1))], now).map((x) => x.kind), ['open']);
+  assert.deepStrictEqual(due([Object.assign({ day: '2026-12-31' }, dayData(2, { bedtime: now + 18e5, need: 470, sleep: null, band: { battery: 12, t: now - 1e6 } }))], now + 3 * 36e5 - 36e5 * 3 + 9e5).map((x) => x.kind).sort(), ['battery', 'bed', 'open']);
+  await run(env, now + 864e5, async () => ({ ok: false, status: 410 })); // the phone switched it off
+  assert.strictEqual(env.DB.raw.prepare('SELECT count(*) c FROM push_subs').get().c, 0);
 });
 console.log(n + ' passed');

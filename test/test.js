@@ -116,6 +116,12 @@ async function t(name, fn) {
   // The rule that v3 broke: whatever the band erased must have been stored first.
   const nothingLost = (flash, s) => { for (const e of flash.erased) assert.ok(s.got.has(C.hex(pad4(e))), 'erased but never stored: ' + C.hex(e)); };
   const pad4 = (a) => { const b = Array.from(a); while (b.length % 4) b.push(0); return b; };
+  run(() => t('history: an empty batch when nothing is waiting is the end, not a failure', async () => {
+    const flash = {};
+    const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 3, flash, mtu: 185, hideAll: 'zero' });
+    const h = await band.syncHistory({ ...quick, save: async (r) => r.length });
+    assert.strictEqual(h.result, 'empty'); assert.strictEqual(flash.trim, 0); tr.disconnect();
+  }));
   run(() => t('another app on the same link is noticed, our own replies are not', async () => {
     const { tr, band, ev } = await connectSim({ historyLocked: false, historyRecords: 60, flash: {}, mtu: 185 });
     const seen = []; band.h.onOtherApp = (w) => seen.push(w);
@@ -337,6 +343,9 @@ async function t(name, fn) {
     assert.strictEqual(m.temp.length, 60);
     assert.strictEqual(m.accel.length, 60); assert.strictEqual(m.accel[0].length, 4); assert.strictEqual(m.spo2.length, 0);
     const o2 = recs.map((r, i) => { const b = r.slice(); b[74] = i < 30 ? 96 : 0; return b; });
+    assert.deepStrictEqual(Store.merge(o2, [], t0, t0 + 1e6).oxygen.map((x) => x[1]), [96]);
+    const at = (from, list) => list.map((v, i) => [from + i * 1000, v]);
+    assert.deepStrictEqual(C.oxygenOf([].concat(at(0, [32, 32, 160, ...Array(26).fill(97), 128]), at(60000, [87]), at(1200000, [...Array(12).fill(98), 160, ...Array(12).fill(98)]), at(2400000, Array(30).fill(88)))).map((x) => x[1]), [97, 98]);
     assert.deepStrictEqual([...new Set(Store.merge(o2, [], t0, t0 + 1e6).spo2.map((x) => x[1]))], [96]);
     tr.disconnect();
   }));

@@ -54,7 +54,7 @@
 
   // ---- merging: decoded records + live sessions -> plain series for the screens ----
   function merge(records, sessions, from, to) {
-    const out = { hr: [], rr: [], motion: [], accel: [], temp: [], steps: [], sleep: [], activity: [], quality: [], spo2: [] };
+    const out = { hr: [], rr: [], motion: [], accel: [], temp: [], steps: [], sleep: [], activity: [], quality: [], spo2: [], oxygen: [] };
     const seen = new Set(), secs = new Set(), rows = [];
     for (const raw of records) {
       const r = C.parseRecord(raw);
@@ -81,6 +81,7 @@
       out.steps.push([t, r.steps]); out.sleep.push([t, r.sleep]);
       if (r.activity != null) out.activity.push([t, r.activity]);
     }
+    out.oxygen = C.oxygenOf(out.spo2); // one % per window
     // The same seconds may also have been recorded live: the band's copy wins.
     const covered = (t) => { const s = Math.floor(t / 1000); for (let d = -2; d <= 2; d++) if (secs.has(s + d)) return true; return false; };
     for (const s of sessions) {
