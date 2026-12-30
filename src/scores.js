@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 5; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 6; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -356,13 +356,19 @@
       const cov = b.m.slice(blk.a, blk.b).filter((x) => x != null).length / len;
       const gap = longestGap(b, blk.a, blk.b);
       const s = { bed: w.from + blk.a * MIN, wake: w.from + blk.b * MIN, how: blk.how, coverage: cov };
+      // asleep from the first or up to the last minute recorded: the real times are unknown
+      if (blk.how !== 'you') {
+        let first = 0, end = b.n; while (first < end && b.m[first] == null) first++; while (end > first && b.m[end - 1] == null) end--;
+        if (first > 0 && first < end && blk.a - first <= 5) s.early = true;
+        if (first < end && end < b.n && end - blk.b <= 5) s.late = true;
+      }
       const lab = blk.labels ? blk.labels.slice(blk.a, blk.b).filter((x) => x != null) : [];
       const labelled = lab.length / len;
       if ((blk.how === 'band' ? labelled >= 0.8 : cov >= 0.8 && gap <= 30) && lab.length) {
         s.asleep = (len * lab.filter(Boolean).length) / lab.length;
       } else if (blk.how === 'you') s.asleep = len; // only the times you gave
       if (cov >= 0.6 && len * cov >= 180) s.rhr = lowest5(b, blk.a, blk.b);
-      if (cov >= 0.8 && gap <= 30) addStages(s, hr, blk.how === 'band' ? blk.labels.slice(blk.a, blk.b) : null);
+      if (cov >= 0.8 && gap <= 30) { addStages(s, hr, blk.how === 'band' ? blk.labels.slice(blk.a, blk.b) : null); if (s.early) s.latency = null; }
       s.curve = [];
       for (let i = blk.a; i < blk.b; i += 5) { const v = b.m.slice(i, i + 5).filter((x) => x != null); s.curve.push(v.length ? Math.round(mean(v)) : null); }
 

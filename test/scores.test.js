@@ -122,4 +122,10 @@ t('a few ill nights do not widen the usual range', () => {
   const v = Array.from({ length: 27 }, (_, i) => 55 + (i % 5) - 2), a = S.baseline(v, 2.5), b = S.baseline(v.concat([75, 78, 76]), 2.5);
   assert.ok(b.sd < 1.7 * a.sd, b.sd + ' ' + a.sd); assert.ok(b.mean - a.mean < 1);
 });
+t('a first night cut off by the recording says so and gives no time to fall asleep', () => {
+  const k = '2026-03-10', ds = S.dayStart(k), m = require('../src/sample.js').day(k, { bed: -1.5, wake: 6.8, sleepHr: 54, rmssd: 58, resp: 14.6, workout: null }, 5), cut = (a, b) => ({ hr: m.hr.filter((x) => x[0] >= ds + a * 36e5 && x[0] < ds + b * 36e5), rr: [] });
+  const a = S.analyzeDay(k, cut(-1.2, 7.2), {}).sleep, b = S.analyzeDay(k, cut(-4, 6), {}).sleep;
+  assert.ok(a.early && !a.late && a.latency === null); assert.ok(!b.early && b.late);
+  const flags = Array.from({ length: 480 }, (_, i) => [ds - 36e5 + i * 6e4, 2]); assert.ok(!S.analyzeDay(k, { hr: [], rr: [], sleep: flags }, {}).sleep.early);
+});
 console.log(n + ' passed');
