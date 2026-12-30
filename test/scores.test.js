@@ -154,6 +154,12 @@ t('blood oxygen is the middle of at least three readings in the sleep', () => {
   const s = go([at(-6, 80), at(2, 95), at(3, 97), at(4, 96)]); assert.strictEqual(s.spo2, 96); assert.strictEqual(s.oxN, 3);
   assert.strictEqual(go([at(2, 95), at(3, 97)]).spo2, undefined);
 });
+t('muscle load follows the sets when there are any', () => {
+  const one = (sets, o) => { const d = S.analyzeDay(K, full, P, null, [Object.assign({ id: 1, type: 'Strength', start: S.dayStart(K) + 15 * H, end: S.dayStart(K) + 16 * H, sets }, o)]), e = S.finalize([d], P); return e[e.length - 1].workouts.find((a) => a.id === 1); };
+  const x = 'Back squat', n = (k, s) => Array(k).fill(s), plain = one(undefined), hard = one(n(24, { x, r: 5, kg: 100 })), easy = one([{ x, r: 5, kg: 100 }].concat(n(23, { x, r: 5, kg: 40 })));
+  near(plain.muscle, 5400, 1); near(hard.muscle, 24 * 270, 1); assert.ok(easy.muscle < plain.muscle && hard.strain > plain.strain && easy.strain < plain.strain);
+  near(one([{ x, r: 5, kg: 100 }]).muscle, 0.4 * 5400, 1); assert.ok(one(n(20, { x: 'Pull-up', r: 8, kg: 0, bw: true })).muscle > 0.9 * 20 * 270); assert.ok(isFinite(one([{ x, kg: 50 }, { x: 'Plank', s: 60 }]).strain));
+});
 t('zones by maximum heart rate change the zones and nothing else', () => {
   const h = { 100: 600, 130: 600, 170: 600 }, a = S.strainOf(h, 50, 200, null, 0), b = S.strainOf(h, 50, 200, null, 0, true);
   assert.deepStrictEqual(a.zones.map(Math.round), [10, 0, 0, 10, 0]); assert.deepStrictEqual(b.zones.map(Math.round), [10, 10, 0, 10, 0]);
@@ -162,6 +168,13 @@ t('zones by maximum heart rate change the zones and nothing else', () => {
 t('far-off breathing or skin temperature lowers recovery and never raises it', () => {
   const b = { hrv: { mean: 4, sd: 0.15 }, rhr: { mean: 55, sd: 2 }, resp: { mean: 14, sd: 0.5 } }, go = (x) => S.recoveryOf({ lnrmssd: 4, rhr: 55, resp: x }, b, null).score;
   near(go(14), 60, 3); assert.strictEqual(go(14.5), go(14)); assert.ok(go(16) < 40); assert.ok(go(12) < 40);
+});
+t('movement joins the sleep stages when most of the night has it', () => {
+  const ds = S.dayStart(K), night = (upTo) => { const a = []; for (let x = ds - H; x < ds + upTo * H; x += 1000) { const up = x >= ds + 3 * H && x < ds + 3.2 * H; a.push([x, up ? Math.sin(x / 1300) : 0.001 * ((x / 1000) % 2), 0, 1]); } return a; };
+  const go = (accel) => S.analyzeDay(K, Object.assign({}, full, { accel }), P).sleep, a = go(night(9)), b = go(night(2)), c = go([]);
+  assert.strictEqual(a.by, 'move'); assert.strictEqual(b.by, 'hr'); assert.strictEqual(b.stages, c.stages);
+  const i = Math.round((ds + 3.1 * H - a.bed) / 30000); assert.strictEqual(a.stages[i], 'w', 'twelve restless minutes read as awake');
+  const m = S.moves(night(9), ds, 480); assert.ok(m[10][0] === 0 && m[370][1] > 0.8); assert.strictEqual(S.moves(night(2), ds, 960), null);
 });
 t('sleep stages: too short gives none, and the labels cover the whole night', () => {
   assert.strictEqual(S.stagesOf([50, 51]), null); const s = one.sleep; assert.strictEqual(s.stages.length, Math.floor((s.wake - s.bed) / 30000)); near(s.min.w + s.min.l + s.min.d + s.min.r, s.stages.length / 2, 0.01); assert.ok(/^[wldr]+$/.test(s.stages));

@@ -33,9 +33,9 @@ Screens were compared with the App Store screenshots of 29 December 2026, WHOOP'
 | Sleep | Sleep planner with goals and bedtime | Close | Layout as in C; shows your usual times where WHOOP shows an optimal window. Home has the alarm row in WHOOP's place, and says the band can't buzz from here yet |
 | Sleep | Naps | Estimated | Need the band's stored history |
 | Strain | Page, zones, strength time, steps, target, weekly trends | Matched | A 8:05, 11:12. Zone time counts logged activities only, as WHOOP states on that screen |
-| Strain | Activity page: strain, heart rate, zones with typical range, date and how it was captured, edit type and times | Close | A 12:40; editing and source as in [WHOOP's 2026 updates](https://www.whoop.com/us/en/thelocker/2026-whats-new/); key statistics and steps against 30 days as in [E](https://www.youtube.com/watch?v=GqKZ-NXWn-g). No split into heart and muscle load, doesn't ask where the band was worn, start and end must be on the same day. Editing is tested on invented data only |
+| Strain | Activity page: strain, heart rate, zones with typical range, date and how it was captured, edit type and times | Close | A 12:40; editing and source as in [WHOOP's 2026 updates](https://www.whoop.com/us/en/thelocker/2026-whats-new/); key statistics and steps against 30 days as in [E](https://www.youtube.com/watch?v=GqKZ-NXWn-g). The heart and muscle split is our own estimate, from logged sets or an average, asks where the band was worn and can run past midnight. Editing is tested on invented data only |
 | Strain | The score | Estimated | Heart part only. Fitted to days WHOOP members shared openly, see scores.md. Says up to what time it counts while the band is behind |
-| Strain | Muscle load, Strength Trainer | Not possible to match | WHOOP works it out from movement with a private method and exercise library |
+| Strain | Muscle load, Strength Trainer | Estimated | From logged sets and weights against your own best, or an average per minute without them. WHOOP's method and exercise library are private |
 | Strain | Start, log, detect and name activities | Close | Fewer sports; detection from heart rate, and walks from steady steps with a raised heart rate |
 | Health | Health Monitor ranges: breathing, resting rate, HRV, skin temperature | Estimated | Tiles with your usual range, skin temperature from your baseline, as in [D](https://www.youtube.com/watch?v=nImOMdxnC_k) |
 | Health | Live heart rate on the Health page, with zone and a line of the last five minutes | Close | The look of WHOOP's line was not copied exactly |
@@ -91,7 +91,7 @@ This list had been too generous: the day's heart rate graph had no marks or summ
 
 The day's heart rate graph marks sleep and activities too. That is our choice, copied from the stress graph: no frame showed WHOOP's own.
 
-**Seen but not possible here:** the AI coach, Community, the alarm in the band, muscle load, and WHOOP's own videos and podcasts. **Not checked:** animations, and screens the videos skip.
+**Seen but not possible here:** the AI coach, Community, the alarm in the band, and WHOOP's own videos and podcasts. **Not checked:** animations, and screens the videos skip.
 
 ## Outside review, 29 December 2026
 
@@ -101,7 +101,7 @@ Gemini compared the screens with the App Store pictures and criticised the scori
 - **Already there:** the link between HRV and resting rate in the recovery spread, a sleep need with strain and debt, walking and exercise left out of stress, the background gradient, inset legend and square check mark.
 - **Second pass:** agreed that sleep stress should keep the waking scale. Best early check of the scores: recovery should drop clearly after alcohol, illness or hard training.
 - **Not used:** ignoring the later night in HRV, because WHOOP's own patent takes slow wave sleep nearest waking; lower targets at low recovery, because no published figure supports it.
-- **Real limits:** muscle load, movement-based sleep stages until the band's stored movement data is confirmed, and recording while the page is closed, which a native app would do better.
+- **Real limits:** recording while the page is closed, which a native app would do better.
 
 ## Outside review, 30 December 2026
 

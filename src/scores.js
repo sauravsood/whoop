@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 23; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 25; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -266,6 +266,9 @@
   // pieces right, kappa 0.46; asleep or awake 94%.
   const SM = { w: [[0.3562,-0.1518,-0.2765,-0.1389,0.5798,0.5485,0.307,-1.208,0.3853,0.05443,-0.09689,0.05403,0.3691,0.1116,0.03727,0.04202,0.111,1.562,0.03086,-0.01335,0.3749,-0.2343,0.01542,0.07212,0.09486,-0.2416,-0.13,0.1831,-0.13,0.1831,0.1627,-0.1497,0.1507,0.1798,-0.1339,0.02985,0.2479,-0.02518,-0.01361,5.851,0.03348,-0.03348,0.2691,-0.004909,-0.1156,0.03939,0.1014,-0.1452,-0.02753,0.04308,0.02242,-0.01579,0.007117,0.02051,-0.09084,1.137,-0.142],[-0.3017,-0.1664,-0.04938,0.1938,-0.3569,-1.601,-0.8971,-1.112,-0.1582,0.1678,-0.02259,0.09425,-0.363,0.06655,0.09589,0.03341,0.0623,1.609,0.1655,0.04046,0.1285,-0.07124,0.04665,0.05714,0.2401,-0.3095,0.2233,1.126,0.2233,1.126,0.08295,-0.01194,-0.09355,-0.007634,0.1794,-0.02919,0.002991,-0.0008879,-0.01903,-2.053,0.0302,-0.0302,0.1998,0.09311,0.195,-0.2315,0.249,0.1608,0.00951,-0.06869,0.07852,0.03215,-0.03112,-0.04035,0.1154,-0.8273,-0.08564],[0.007993,0.1553,0.0957,0.006562,-1.112,-0.919,0.5955,0.5884,-0.6299,-0.2466,-0.3924,-0.3539,-0.03925,0.06477,-0.05766,-0.1815,-0.1852,-2.119,-0.389,-0.0007568,-0.4059,0.2063,-0.08004,0.07693,0.07618,-0.05461,-0.2467,-0.7153,-0.2467,-0.7153,-0.01807,0.08977,-0.03191,-0.2161,0.2698,0.07411,-0.1826,-0.07021,0.01471,-3.573,0.147,-0.147,-0.6282,0.05918,0.1207,-0.1136,0.05865,0.09631,-0.009456,-0.07514,-0.09455,-0.01359,-0.0434,0.05013,0.05091,-0.6642,0.3845],[-0.06243,0.163,0.2301,-0.06144,0.8894,1.971,-0.00544,1.732,0.4028,0.02443,0.5119,0.2056,0.03318,-0.243,-0.0755,0.1061,0.01196,-1.052,0.1926,-0.02635,-0.09759,0.09922,0.01797,-0.2062,-0.4111,0.6057,0.1534,-0.5937,0.1534,-0.5937,-0.2276,0.0719,-0.02525,0.0439,-0.3154,-0.07477,-0.06834,0.09628,0.01793,-0.2253,-0.2107,0.2107,0.1593,-0.1474,-0.2001,0.3057,-0.409,-0.1119,0.02748,0.1007,-0.006383,-0.002766,0.06741,-0.03029,-0.07551,0.3542,-0.1569]],
     b: [-2.095,1.6682,1.2658,-0.839], a: [[0.7423,0.2378,0.001076,0.01883],[0.02337,0.9497,0.01148,0.01544],[0.01294,0.03403,0.9528,0.0002812],[0.01343,0.03038,0.0001766,0.956]], pi: [0.0732,0.5649,0.1395,0.2225] };
+  // The same with the wrist's movement added: 71% right, kappa 0.51, better on 24 of the 30 people.
+  const MM = { w: [[0.1863,-0.06198,-0.1898,0.02606,0.4245,1.191,0.4994,-1.327,0.07033,0.009614,-0.107,0.07454,0.1767,0.03204,-0.0002189,0.0584,0.1324,0.524,0.0744,-0.09618,0.3239,-0.2825,0.01381,0.06161,0.112,-0.3075,-0.1479,0.09938,-0.1479,0.09938,0.08561,-0.08843,0.183,0.1401,-0.04522,-0.02677,0.2234,-0.0583,-0.007678,5.166,0.01739,-0.01739,0.1408,-0.03619,-0.1214,0.03071,0.04265,-0.08954,0.0005055,0.02957,-0.03215,-0.02189,0.007782,0.03072,-0.09372,0.9823,-0.1137,1.764,0.2635,2.141,0.2092,0.9191,7.147,0.5655,-0.7904,-1.021,-0.422,0.1073,-0.005005],[-0.1844,-0.1852,-0.07571,0.1076,-0.2265,-1.361,-0.8974,-0.9278,-0.1331,0.1646,-0.02121,0.09468,-0.2965,0.06699,0.06113,0.04846,0.0559,1.399,0.1678,0.08507,-0.01514,-0.1063,0.01644,0.03202,0.2429,-0.3051,0.1933,1.185,0.1933,1.185,0.04119,-0.003751,-0.07542,-0.02334,0.158,-0.01025,0.0008319,0.01712,-0.02886,-2.269,0.03516,-0.03516,0.1383,0.1411,0.2227,-0.1708,0.1975,0.2075,-0.004253,-0.07338,0.08797,0.0381,-0.03671,-0.02808,0.122,-0.763,-0.1793,-1.479,-0.617,1.383,0.2688,1.081,3.043,-0.2542,-0.285,-3.708,-0.2544,0.1662,-0.02659],[0.0007117,0.06279,0.02121,-0.08002,-1.097,-1.508,0.3259,0.4642,-0.3655,-0.2791,-0.4452,-0.3218,-0.03783,-0.007805,0.00228,-0.2051,-0.1865,-1.304,-0.3986,-0.01227,-0.2192,0.2611,-0.01678,0.08541,0.1031,-0.0247,-0.1293,-0.7419,-0.1293,-0.7419,0.0621,0.0715,-0.04671,-0.2069,0.2377,0.0691,-0.1913,-0.07996,0.01077,-3.089,0.1341,-0.1341,-0.3633,-0.04263,0.09639,-0.1572,0.1201,-0.0333,-0.01761,-0.05893,-0.04002,-0.01987,-0.0349,0.03519,0.04149,-0.6462,0.3683,-0.1296,1.603,-2.475,0.04429,-0.9928,-1.88,0.09271,-0.03282,3.102,0.7355,-0.2689,-0.03603],[-0.002645,0.1844,0.2443,-0.05366,0.8994,1.677,0.07214,1.791,0.4283,0.1049,0.5735,0.1525,0.1576,-0.09123,-0.06319,0.09822,-0.001761,-0.6193,0.1563,0.02338,-0.08952,0.1276,-0.01347,-0.179,-0.4581,0.6374,0.08395,-0.5429,0.08395,-0.5429,-0.1889,0.02067,-0.06084,0.09016,-0.3504,-0.03207,-0.03295,0.1211,0.02577,0.191,-0.1867,0.1867,0.08409,-0.06226,-0.1976,0.2973,-0.3602,-0.08471,0.02136,0.1027,-0.0158,0.00367,0.06383,-0.03784,-0.06976,0.4268,-0.07532,-0.1557,-1.25,-1.048,-0.5222,-1.008,-8.31,-0.404,1.108,1.627,-0.05903,-0.004656,0.06762]],
+    b: [-2.1904,2.3058,-0.0591,-0.0563] };
   function gauss(x, s) {
     const n = x.length, r = Math.floor(3 * s), k = [], y = new Array(n);
     for (let j = -r; j <= r; j++) k.push(Math.exp(-0.5 * (j / s) * (j / s)));
@@ -278,7 +281,7 @@
   }
   function zed(v) { const m = mean(v), q = Math.sqrt(mean(v.map((x) => (x - m) * (x - m)))) + 1e-6; return v.map((x) => (x - m) / q); }
   // h: mean heart rate of each 30 seconds, no holes. Returns the chance of each stage.
-  function stageProbs(h) {
+  function stageProbs(h, m) {
     const n = h.length, med = median(h), u = h.map((x) => (x - med) / 6), g = {}, at = (v, i) => v[((i % n) + n) % n];
     for (const q of [1, 4, 14, 40]) g[q] = gauss(u, q);
     const F = [g[1], g[4], g[14], g[40], g[4].map((x, i) => Math.abs(x - g[14][i])), g[14].map((x, i) => Math.abs(x - g[40][i])), g[4].map((x, i) => x - g[14][i]), g[14].map((x, i) => x - g[40][i])];
@@ -288,17 +291,41 @@
     const t = h.map((_, i) => i / 120);
     F.push(t, t.map((x) => x * x / 8), t.map((x) => Math.exp(-x / 0.3)), t.map((x) => Math.cos(2 * Math.PI * x / 1.6)), t.map((x) => Math.sin(2 * Math.PI * x / 1.6)));
     F.push(g[4].map((x, i) => at(g[4], i - 10) - x), g[4].map((x, i) => at(g[4], i + 10) - x));
-    const X = F.concat(F.map((f) => f.map((x) => Math.min(9, x * x))), [[1, 9], [2, 10], [2, 13], [3, 11], [1, 15], [2, 15], [3, 15], [9, 15], [10, 15], [13, 15], [9, 13], [5, 10], [4, 9]].map(([a, b]) => F[a].map((x, i) => x * F[b][i])));
+    const X = F.concat(F.map((f) => f.map((x) => Math.min(9, x * x))), [[1, 9], [2, 10], [2, 13], [3, 11], [1, 15], [2, 15], [3, 15], [9, 15], [10, 15], [13, 15], [9, 13], [5, 10], [4, 9]].map(([a, b]) => F[a].map((x, i) => x * F[b][i])), m ? moveFeats(m) : []), Q = m ? MM : SM;
     return h.map((_, i) => {
-      const e = SM.w.map((w, c) => { let q = SM.b[c]; for (let j = 0; j < w.length; j++) q += w[j] * X[j][i]; return q; }), top = Math.max.apply(null, e), x = e.map((q) => Math.exp(q - top)), all = x[0] + x[1] + x[2] + x[3];
+      const e = Q.w.map((w, c) => { let q = Q.b[c]; for (let j = 0; j < w.length; j++) q += w[j] * X[j][i]; return q; }), top = Math.max.apply(null, e), x = e.map((q) => Math.exp(q - top)), all = x[0] + x[1] + x[2] + x[3];
       return x.map((q) => q / all);
     });
   }
+  // accel: [ms, x, y, z] in g, about one a second. For each 30 seconds: the share of seconds that moved by
+  // more than 0.02 and 0.1 g, and how far the arm's position changed since the piece before.
+  // null when more than a fifth of the night has no movement data.
+  function moves(accel, from, n) {
+    const P = Array.from({ length: n }, () => [[], [], [], []]); let p = null;
+    for (const q of accel || []) {
+      const i = Math.floor((q[0] - from) / 30000), j = p && q[0] - p[0] <= 2500 ? Math.hypot(q[1] - p[1], q[2] - p[2], q[3] - p[3]) : 0; p = q;
+      if (i >= 0 && i < n) { P[i][0].push(j); for (let k = 1; k < 4; k++) P[i][k].push(q[k]); }
+    }
+    if (P.filter((x) => x[0].length < 15).length > 0.2 * n) return null;
+    let was = null;
+    return P.map(([j, x, y, z]) => {
+      if (j.length < 15) { was = null; return [0, 0, 0]; }
+      const at = [median(x), median(y), median(z)], turn = was ? Math.min(1, Math.hypot(at[0] - was[0], at[1] - was[1], at[2] - was[2])) : 0; was = at;
+      return [j.filter((v) => v > 0.02).length / j.length, j.filter((v) => v > 0.1).length / j.length, turn];
+    });
+  }
+  function moveFeats(m) {
+    const F = [], n = m.length, run = (v) => { let q = 0; return v.map((x) => (q = x[0] > 0.1 ? 0 : q + 1)); };
+    for (const c of [0, 1, 2]) for (const s of [1, 4, 14]) F.push(gauss(m.map((x) => x[c]), s).map((x) => Math.sqrt(Math.max(0, x))));
+    const a = run(m), b = run(m.slice().reverse()).reverse();
+    F.push(a.map((x) => Math.log1p(x)), b.map((x) => Math.log1p(x)), a.map((x, i) => Math.log1p(Math.min(x, b[i]))));
+    return F;
+  }
   // Neighbouring pieces help each other: a hidden Markov model with the change
   // rates of the lab nights. Returns 'w', 'l', 'd' or 'r' for each piece.
-  function stagesOf(h) {
+  function stagesOf(h, m) {
     if (h.length < 240) return null; // under two hours says little
-    const E = stageProbs(h).map((p) => p.map((x, c) => Math.pow(x, 0.2) / Math.pow(SM.pi[c], 0.1))), n = h.length, al = [], be = new Array(n), norm = (v) => { const q = v[0] + v[1] + v[2] + v[3]; return v.map((x) => x / q); };
+    const pw = m ? 0.3 : 0.2, E = stageProbs(h, m).map((p) => p.map((x, c) => Math.pow(x, pw) / Math.pow(SM.pi[c], pw / 2))), n = h.length, al = [], be = new Array(n), norm = (v) => { const q = v[0] + v[1] + v[2] + v[3]; return v.map((x) => x / q); };
     al.push(norm(E[0]));
     for (let i = 1; i < n; i++) al.push(norm(E[i].map((e, c) => e * (al[i - 1][0] * SM.a[0][c] + al[i - 1][1] * SM.a[1][c] + al[i - 1][2] * SM.a[2][c] + al[i - 1][3] * SM.a[3][c]))));
     be[n - 1] = [1, 1, 1, 1];
@@ -306,7 +333,7 @@
     return al.map((a, i) => { const q = a.map((x, c) => x * be[i][c]); return 'wldr'[q.indexOf(Math.max.apply(null, q))]; }).join('');
   }
   // Stages for a night, with the band's own asleep or awake kept where it has one.
-  function addStages(s, hr, labels) {
+  function addStages(s, hr, labels, accel) {
     const n = Math.floor((s.wake - s.bed) / 30000), c = new Array(n).fill(0), a = new Array(n).fill(0);
     for (const x of hr) { const i = Math.floor((x[0] - s.bed) / 30000); if (i >= 0 && i < n && x[1] >= 25 && x[1] <= 230) { c[i]++; a[i] += x[1]; } }
     const h = a.map((x, i) => (c[i] ? x / c[i] : null));
@@ -314,7 +341,8 @@
       for (let k = lastAt + 1; k < i; k++) h[k] = lastAt < 0 ? h[i] : i === n ? h[lastAt] : h[lastAt] + ((h[i] - h[lastAt]) * (k - lastAt)) / (i - lastAt);
       lastAt = i;
     }
-    let st = stagesOf(h); if (!st) return;
+    const mv = accel && accel.length ? moves(accel, s.bed, n) : null;
+    let st = stagesOf(h, mv); if (!st) return; s.by = mv ? 'move' : 'hr';
     if (labels) st = st.split('').map((x, i) => { const l = labels[i >> 1]; return l === false ? 'w' : l === true && x === 'w' ? 'l' : x; }).join('');
     s.stages = st; s.min = { w: 0, l: 0, d: 0, r: 0 };
     for (const x of st) s.min[x] += 0.5;
@@ -403,7 +431,7 @@
       if ((blk.how === 'band' ? labelled >= 0.8 : cov >= 0.8 && gap <= 30) && lab.length) {
         s.asleep = (len * lab.filter(Boolean).length) / lab.length;
       } else if (blk.how === 'you') s.asleep = len; // only the times you gave
-      if (cov >= 0.8 && gap <= 30) { addStages(s, hr, blk.how === 'band' ? blk.labels.slice(blk.a, blk.b) : null); if (s.early) s.latency = null; else if (s.lay && s.latency != null) s.latency += s.lay; }
+      if (cov >= 0.8 && gap <= 30) { addStages(s, hr, blk.how === 'band' ? blk.labels.slice(blk.a, blk.b) : null, data.accel); if (s.early) s.latency = null; else if (s.lay && s.latency != null) s.latency += s.lay; }
       // minute by minute, with an hour either side, for the night's heart rate graph
       const n0 = Math.max(0, blk.a - (s.lay || 0) - 60), n1 = Math.min(b.n, blk.b + 60);
       s.near = { from: w.from + n0 * MIN, hr: b.m.slice(n0, n1).map((x) => (x == null ? null : Math.round(x))) };
@@ -543,6 +571,17 @@
   const START = 4, CALM = 0.86, HARD = 1000, POWER = 3.5, SCALE = 12270, STEEP = 1.284, FADE = 1.5, DAWN = 15;
   // Lifting works muscles harder than the heart rate shows. WHOOP adds a muscle load; without
   // sets and weights this is its usual amount per minute, found the same way as the rest.
+  // Muscle load from a strength log. A set counts by its weight against your best on that exercise so far
+  // (estimated one-rep maximum, kg * (1 + reps / 30)); a hold by its seconds. A set at your best is worth
+  // three average minutes, as one set takes with its rest. Ours: WHOOP doesn't publish its own.
+  const SET = 270, BODY = 0.65; // BODY: share of body weight moved in a push-up or squat
+  const liftedOf = (s, kg) => (s.s ? s.s : s.r ? ((s.kg || 0) + (s.bw && kg ? BODY * kg : 0)) * (1 + Math.min(s.r, 30) / 30) : 0);
+  function setsLoad(a, best, kg) {
+    const w = (a.sets || []).filter((s) => s.r || s.s); if (!w.length || a.recovery) return null;
+    const sum = w.reduce((t, s) => { const top = best[s.x], x = liftedOf(s, kg); return t + SET * (top && x ? Math.max(0.1, Math.pow(x / top, 2)) : 0.5); }, 0);
+    const avg = (LIFT * (a.end - a.start)) / MIN; // a half-filled log or a slip in typing stays near the average
+    return clamp(sum, 0.4 * avg, 2.5 * avg);
+  }
   const LIFT = 90, isLift = (t) => /^(strength|weight|power ?lift|functional|crossfit)/i.test(t || ''), liftOf = (a) => (a && !a.recovery && (isLift(a.type) || /^hiit/i.test(a.type || '')) ? (LIFT * (a.end - a.start)) / MIN : 0);
   const scaleOf = (load, begun) => START * (begun == null ? 1 : begun) + (21 - START) / (1 + Math.pow(SCALE / Math.max(load, 1e-9), STEEP));
   // acts: for a whole day, how far along its activities are; left out for an activity
@@ -738,8 +777,10 @@
     // a higher maximum counts once two different days have reached it, so one bad reading can't shift every score
     const peak = days.map((d) => d.peak || 0).sort((a, b) => b - a)[1] || 0;
     const top = hrMaxOf(p, peak);
-    const res = [];
+    const res = [], best = {};
     days.forEach((d, i) => {
+      (d.workouts || []).forEach((a) => (a.sets || []).forEach((s) => { const x = liftedOf(s, p.weight); if (x > (best[s.x] || 0)) best[s.x] = x; }));
+      const muscle = (a) => { const v = setsLoad(a, best, p.weight); return v == null ? liftOf(a) : v; };
       const o = Object.assign({}, d), prev = res.slice(Math.max(0, i - 40));
       const within = (n) => prev.filter((x) => x.day >= ago(d, n));
       const nights = within(30).filter((x) => x.sleep && x.sleep.lnrmssd != null && x.sleep.rhr != null);
@@ -752,8 +793,8 @@
       if (d.hist && top && o.rest != null) {
         o.kcal = dayCalories(d.hist, o.rest, top, p);
         o.partial = d.hrMin < 600; // under 10 hours of heart rate
-        o.workouts = (d.workouts || []).map((a) => (a.secs && !a.recovery ? Object.assign({}, a, strainOf(a.hist, o.rest, top, null, liftOf(a), p.zoneBy === 'max'), { kcal: caloriesOf(a.hist, o.rest, top, p) }) : a));
-        const whole = strainOf(d.hist, o.rest, top, o.workouts.map((a) => a.begun || 0), o.workouts.reduce((t, a) => t + liftOf(a), 0), p.zoneBy === 'max');
+        o.workouts = (d.workouts || []).map((a) => (a.secs && !a.recovery ? Object.assign({}, a, strainOf(a.hist, o.rest, top, null, muscle(a), p.zoneBy === 'max'), { muscle: muscle(a), kcal: caloriesOf(a.hist, o.rest, top, p) }) : a));
+        const whole = strainOf(d.hist, o.rest, top, o.workouts.map((a) => a.begun || 0), o.workouts.reduce((t, a) => t + muscle(a), 0), p.zoneBy === 'max');
         o.load = whole.load; o.strain = whole.strain; o.zones = whole.zones; o.reserve = whole.reserve;
       }
       // VO2 max: once a week, on Sunday, with 14 nights in 21 days, as WHOOP does
@@ -966,7 +1007,7 @@
   }
 
   const api = { VERSION, impactBy, dayKey, dayStart, addDays, dayWindow, analyzeDay, finalize, impact, hrMaxOf, vo2Of, dayCalories, strainOf, scaleOf, liftOf, caloriesOf,
-    recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, usual, stageProbs, stagesOf, bodyAge, healthYears, leanOf, strengthOf, baseline, stressOf, targetOf, week, streak, runs, vo2Level, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
+    recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, usual, stageProbs, stagesOf, moves, bodyAge, healthYears, leanOf, strengthOf, baseline, stressOf, targetOf, week, streak, runs, vo2Level, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StrapScores = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -9,7 +9,7 @@ Nothing here is WHOOP's code. WHOOP publishes which inputs it uses, the scales a
 | Sleep performance | Hours against need, consistency, efficiency (time to fall asleep counts as time in bed), high sleep stress; all thresholds (85/70, 80/70, 90/80, 1%/5%) | Weights 50/20/15/15. WHOOP's own screenshot (74%, 45%, 98%, 0%) shows 75; ours gives 76 | 80% of the night recorded |
 | Sleep consistency | Chance of being in the same state at the same time over four days; needs 3 nights in a row | Scaled like the Sleep Regularity Index (Phillips 2017) | 3 nights |
 | Sleep need | Usual need + strain + debt - naps | 7.6 h to start (editable), up to 1 h debt (average shortfall of the last 7 nights, over at least 3), up to 40 min for strain | Always |
-| Sleep stages | Awake, light, deep (SWS), REM | Own model, see below | 80% of the night, 2 h or more |
+| Sleep stages | Awake, light, deep (SWS), REM | Own model on heart rate and movement, see below | 80% of the night, 2 h or more |
 | Strain | 0 to 21, hard to climb at the top, whole day; words for light, moderate, strenuous, all out | Every recorded minute adds `0.86 + 1000 * x^3.5`, where x is the share of your own heart rate reserve in use (0 at your resting rate, 1 at your maximum); then `4 + 17 / (1 + (12270 / load)^1.284)`, where the 4 fades in over an activity's first minutes, and over the night and first hours of a day. See "Strain" below. Strength sessions add 90 per minute for muscle load, an average, not a measurement | Age set |
 | Heart rate zones | Shares of heart rate reserve: 40, 60, 70, 80, 90%. Zone time adds up logged and detected activities, not the whole day | | Age set |
 | Strain target | Rises with recovery | 10 at 34%, 14 at 67%, 17 at 100%, plus or minus 1 | Recovery exists |
@@ -38,7 +38,7 @@ One curve serves the whole day and each activity. It changed three times on 30 D
 
 **Checked against a member's private year.** Only the fitted constants are used here. The floor of 4 holds there too. The curve was refitted to it and tested on sessions kept out of the fit. Typical miss (median) on activities other than lifting: 0.3, was about 0.6. Days without activities: 1.0, was 1.3. On the three open exports it does slightly worse than before (days 2.9, was 2.5, root mean square), and the private year won.
 
-**Lifting.** Heart rate alone read those sessions 4 to 5 points low, because WHOOP adds a muscle load. An average amount per minute of lifting brings the typical miss to 1.1. It can't tell a heavy session from a light one.
+**Lifting.** Heart rate alone read those sessions 4 to 5 points low, because WHOOP adds a muscle load. An average amount per minute of lifting brings the typical miss to 1.1. When the session has sets logged, those are used instead: each set counts by its weight against your best on that exercise so far (estimated one-rep maximum, `kg * (1 + reps / 30)`, squared), and a set at your best is worth three average minutes. The total stays between 0.4 and 2.5 times the average for that length, so a half-filled log can't distort the day. These amounts are ours; WHOOP doesn't publish its own.
 
 **Invented examples** (resting 55, maximum 180): asleep only about 2, a really quiet day 5.9, an ordinary day without an activity 8.1, that day with a 45 minute walk 9.7, with a hard hour 17.2, a marathon day 20.3. An hour's stroll at 90 bpm scores 4.5 by itself.
 
@@ -78,11 +78,16 @@ Checked on 30 December 2026. "Follows" means our way of measuring matches what W
 
 ## Sleep stages
 
-A logistic model on heart rate alone, smoothed with a hidden Markov model. Trained by `tools/train-stages.py` on 30 nights that have both a wrist heart rate and a sleep-lab recording (Walch et al. 2019, sleep-accel on PhysioNet, Open Data Commons Attribution License). Tested by leaving each person out in turn:
+A logistic model on heart rate and wrist movement, smoothed with a hidden Markov model. Trained by `tools/train-stages.py` on 30 nights that have a wrist heart rate, wrist movement and a sleep-lab recording (Walch et al. 2019, sleep-accel on PhysioNet, Open Data Commons Attribution License). Movement is, for each 30 seconds, the share of seconds that moved by more than 0.02 and 0.1 g, how far the arm turned, and how long since and until the next real movement. Tested by leaving each person out in turn:
 
-- 68% of 30-second pieces right across four stages, kappa 0.46. Asleep or awake: 94%.
-- Found: awake 33%, light 75%, deep 61%, REM 66%.
-- Average error for a night: awake 21 min, light 37, deep 31, REM 29.
+| | With movement | Heart rate alone |
+|---|---|---|
+| 30-second pieces right, four stages | 71%, kappa 0.51 | 68%, kappa 0.47 |
+| Asleep or awake | 95% | 94% |
+| Found: awake, light, deep, REM | 43, 77, 64, 68% | 33, 75, 61, 66% |
+| Average error for a night, in minutes: awake, light, deep, REM | 16, 42, 32, 30 | 21, 37, 31, 29 |
+
+Movement did better on 24 of the 30 people. Minutes of light sleep were a little further off, because the settings were chosen for getting the pieces right. Heart rate alone is used when more than a fifth of the night has no movement data.
 
 For scale: a 2020 study of the WHOOP strap found 64% agreement and kappa 0.47 for four stages (Miller et al., J Sports Sci). That was a different group of people and a different setup, so the two can't be ranked. Our model has not been tested on this band.
 
