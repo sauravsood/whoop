@@ -87,6 +87,36 @@
     const got = v.filter((x) => x[1] != null); if (!got.length) return '';
     return '<button class="card wsays" data-tab="whoop"><h3>WHOOP said</h3>' + got.map((x) => '<div class="q"><span>' + x[0] + '</span><b class="num">' + x[1] + '</b></div>').join('') + '<p class="note">From your WHOOP export, not worked out here.</p></button>';
   };
+  // WHOOP's own totals and records on one date (src/whoop.js snapshot), shown as given.
+  function snapView(sn) {
+    const q = (n, v) => (v == null || v === '' ? '' : '<div class="q"><span>' + esc(n) + '</span><b class="num">' + v + '</b></div>');
+    const pair = (x) => (Array.isArray(x) ? x : [x]), on = (x) => (pair(x)[1] ? ' <span class="dimt">' + esc(pair(x)[1]) + '</span>' : '');
+    const was = (v, w, u) => (v == null ? null : esc(String(v)) + (u || '') + (w != null ? ' <span class="dimt">(' + esc(String(w)) + (u || '') + ' last year)</span>' : ''));
+    const a = sn.allTime || {}, y = sn.year || {}, he = sn.health || {}, st = a.streaks || {}, ys = y.sleep || {}, yr = y.recovery || {}, yt = y.strain || {};
+    const asOf = '<p class="note">As WHOOP\'s app showed it on ' + dateOf(sn.key, { day: 'numeric', month: 'short', year: 'numeric' }) + '. WHOOP\'s numbers, not worked out here.</p>';
+    let h = '';
+    if (Object.keys(a).length) h += card('WHOOP all time', '<div class="wsnap">' + q('Best sleep', a.bestSleep != null ? a.bestSleep + '%' : null) + q('Peak recovery', a.peakRecovery != null ? a.peakRecovery + '%' : null) + q('Max strain', a.maxStrain != null ? n1(a.maxStrain) : null) +
+      q('Streak, 70%+ sleep', st.sleep70 != null ? st.sleep70 + ' days' : null) + q('Streak, green recovery', st.green != null ? st.green + ' days' : null) + q('Streak, 10+ strain', st.strain10 != null ? st.strain10 + ' days' : null) +
+      q('Lowest resting heart rate', a.lowestRhr != null ? a.lowestRhr + ' bpm' : null) + q('Highest resting heart rate', a.highestRhr != null ? a.highestRhr + ' bpm' : null) + q('Lowest HRV', a.lowestHrv != null ? a.lowestHrv + ' ms' : null) + q('Highest HRV', a.highestHrv != null ? a.highestHrv + ' ms' : null) +
+      q('Max heart rate', a.maxHr != null ? a.maxHr + ' bpm' : null) + q('Longest sleep', a.longestSleepMin != null ? hm(a.longestSleepMin) : null) + q('Lowest recovery', a.lowestRecovery != null ? a.lowestRecovery + '%' : null) + '</div>' + asOf);
+    const acts = a.activities && a.activities.list;
+    if (acts && acts.length) { const top = Math.max.apply(null, acts.map((x) => x[1]));
+      h += card('WHOOP activities, all time', '<p class="sub"><b class="num">' + (a.activities.total != null ? a.activities.total : acts.reduce((t, x) => t + x[1], 0)) + '</b> activities</p>' + acts.map((x) => '<div class="wact"><div class="q"><span>' + esc(x[0]) + (x[2] != null ? ' <span class="dimt">' + n1(x[2]) + ' avg strain</span>' : '') + '</span><b class="num">' + x[1] + '</b></div><div class="bar"><i style="width:' + Math.max(1, Math.round(x[1] / top * 100)) + '%"></i></div></div>').join('')); }
+    if (Object.keys(y).length) { const zn = yt.zoneMin || [];
+      h += card('WHOOP ' + esc(String(y.year || '')) + ' in review', '<div class="wsnap">' + q('Level', y.level != null ? y.level + (y.recoveries != null ? ' <span class="dimt">' + y.recoveries + ' recoveries</span>' : '') : null) + q('Day streak', y.dayStreak != null ? y.dayStreak + ' days' : null) +
+        q('Best sleep', y.bestSleep ? pair(y.bestSleep)[0] + '%' + on(y.bestSleep) : null) + q('Peak recovery', y.peakRecovery ? pair(y.peakRecovery)[0] + '%' + on(y.peakRecovery) : null) + q('Max strain', y.maxStrain ? n1(pair(y.maxStrain)[0]) + on(y.maxStrain) : null) +
+        q('Longest sleep', y.longestSleepMin ? hm(pair(y.longestSleepMin)[0]) + on(y.longestSleepMin) : null) + q('Lowest recovery', y.lowestRecovery ? pair(y.lowestRecovery)[0] + '%' + on(y.lowestRecovery) : null) + q('Top activity', y.topActivity ? esc(y.topActivity[0]) + ' ' + y.topActivity[1] + 'x' : null) +
+        '<h3>Sleep</h3>' + q('Peak (100%)', ys.peak100 != null ? ys.peak100 + 'x' : null) + q('Perform (85-99%)', ys.perform85 != null ? ys.perform85 + 'x' : null) + q('Get by (70-84%)', ys.getBy70 != null ? ys.getBy70 + 'x' : null) + q('Under 70%', ys.under70 != null ? ys.under70 + 'x' : null) +
+        q('Most sleep on', ys.mostSleepDay ? esc(ys.mostSleepDay) : null) + q('Total time asleep', was(ys.totalAsleepH, ys.totalAsleepHLastYear, ' h')) + q('Average time in bed', was(ys.avgInBedH, ys.avgInBedHLastYear, ' h')) +
+        '<h3>Recovery</h3>' + q('Green (67-100%)', yr.green != null ? yr.green + 'x' : null) + q('Yellow (34-66%)', yr.yellow != null ? yr.yellow + 'x' : null) + q('Red (0-33%)', yr.red != null ? yr.red + 'x' : null) +
+        q('Best month', was(yr.bestMonth, yr.bestMonthLastYear)) + q('Lowest month', was(yr.lowestMonth, yr.lowestMonthLastYear)) + q('Highest HRV', was(yr.highestHrv, yr.highestHrvLastYear, ' ms')) + q('Lowest resting heart rate', was(yr.lowestRhr, yr.lowestRhrLastYear, ' bpm')) +
+        '<h3>Strain</h3>' + zn.map((m, i) => q('Zone ' + (i + 1), words(m))).join('') + q('Average day strain', was(yt.avgDayStrain, yt.avgDayStrainLastYear)) + q('Highest activity strain', was(yt.highestActivityStrain, yt.highestActivityStrainLastYear)) +
+        q('Strength activity time', yt.strengthActivityH != null ? yt.strengthActivityH + ' h' : null) + q('Volume load', yt.volumeLoadKg != null ? (yt.volumeLoadKg / 1000).toFixed(1) + 'k kg' : null) + '</div>'); }
+    if (Object.keys(he).length) { const ct = he.contributors || [], sg = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1);
+      h += card('WHOOP Healthspan', '<div class="wsnap">' + q('WHOOP age', he.whoopAge != null ? n1(he.whoopAge) + (he.yearsYounger != null ? ' <span class="dimt">' + n1(he.yearsYounger) + ' years younger</span>' : '') : null) + q('Pace of aging', he.paceOfAging != null ? n1(he.paceOfAging) + 'x' + (he.paceTrend ? ' <span class="dimt">' + esc(he.paceTrend) + '</span>' : '') : null) + '</div>' +
+        (ct.length ? '<div class="scroll"><table><tr><th>Years, by</th><th>You</th><th>Members like you</th></tr>' + ct.map((x) => '<tr><td>' + esc(x[0]) + '</td><td>' + sg(x[1]) + '</td><td>' + sg(x[2]) + '</td></tr>').join('') + (he.contributorsTotal ? '<tr><td><b>Total</b></td><td><b>' + sg(he.contributorsTotal[0]) + '</b></td><td><b>' + sg(he.contributorsTotal[1]) + '</b></td></tr>' : '') + '</table></div>' : '')); }
+    return h;
+  }
   function redoFrom(key) { const k = [key]; if (key < today) k.push(S.addDays(key, 1)); return refresh(k); }
 
   // ---------- formatting ----------
@@ -711,6 +741,7 @@
       let h = card('From WHOOP\'s own app', '<p class="sub">In the WHOOP app: More, App Settings, Data Export. WHOOP emails a link. Open it, save the zip to Files, then pick it here. Importing again is safe: nothing is counted twice.</p>' + pick +
         (whoopMsg ? '<p class="note wmsg">' + whoopMsg + '</p>' : '') +
         (all.length ? '<p class="note">' + dateOf(st.from, { day: 'numeric', month: 'short', year: 'numeric' }) + ' to ' + dateOf(st.to, { day: 'numeric', month: 'short', year: 'numeric' }) + ': ' + c.cycle + ' days, ' + c.sleep + ' sleeps, ' + c.workout + (c.workout === 1 ? ' activity, ' : ' activities, ') + c.journal + ' journal answers. These are WHOOP\'s numbers, shown apart from what this app works out.</p>' : ''));
+      const sn = X && X.snapshot(); if (sn) h += snapView(sn);
       if (!all.length) return h;
       // Overlap: the same day scored by WHOOP and by this app.
       const both = all.filter((w) => w.cycle && days.some((d) => d.day === w.day && d.hrMin > 60)).slice(-14).reverse();

@@ -299,6 +299,7 @@
   @media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation-duration:.01ms !important; } .breath i { animation-duration:10.9s !important; } }
   .wpick { display:block; text-align:center; padding:14px; border-radius:12px; margin:14px 0 4px; cursor:pointer; } .wmsg { color:var(--txt); }
   .wsays { display:block; width:100%; text-align:left; color:var(--txt); } .wsays h3 { margin:0 0 6px; font-size:13px; letter-spacing:1px; text-transform:uppercase; color:var(--dim); } .wsays .q { display:flex; justify-content:space-between; padding:5px 0; }
+  .wsnap .q, .wact .q { display:flex; justify-content:space-between; gap:12px; padding:6px 0; } .wsnap h3 { margin:14px 0 2px; font-size:12px; letter-spacing:1px; text-transform:uppercase; color:var(--dim); } .wact .bar { margin:0 0 6px; }
 
   .hidden { display:none !important; }
 </style>
@@ -641,7 +642,7 @@
       report() {
         const out = ['Stored packets: ' + n];
         Object.keys(kinds).sort((a, b) => kinds[b].n - kinds[a].n).forEach((k) => out.push(kinds[k].n + ' x ' + k + ', ' + day(kinds[k].a) + ' to ' + day(kinds[k].b)));
-        const all = Array.from(lines), telling = /rec|flash|store|sens|ppg|optic|wrist|worn|sleep|clock|rtc|cert|member|token|disab|enab|fail|err/i;
+        const all = Array.from(lines), telling = /rec|flash|store|sens|ppg|optic|wrist|worn|sleep|clock|rtc|cert|member|token|disab|enab|fail|err|lock/i;
         const top = (a, m) => a.sort((x, y) => y[1] - x[1]).slice(0, m).forEach(([k, c]) => out.push('  ' + c + ' x ' + k.slice(0, 110)));
         out.push('Log lines that may matter:'); top(all.filter((x) => telling.test(x[0])), 60);
         out.push('Most common other lines:'); top(all.filter((x) => !telling.test(x[0])), 25);
@@ -856,8 +857,19 @@
     }
     drop(w) { this.waiters = this.waiters.filter((x) => x !== w); }
 
+    // iOS lets two apps share one link, and both then get what the band sends. A reply to a
+    // command this app does not have, or history it did not ask for, means that another app
+    // is talking to the band. It may also release records that we have not saved yet.
+    foreign(what) {
+      this.others = this.others || new Set();
+      if (this.others.has(what)) return;
+      this.others.add(what);
+      this.log('Another app seems to be using the band: ' + what + '.'); this.emit('onOtherApp', what);
+    }
+
     onFrame(inner, channel) {
       const run = this.sync;
+      if (!run && inner[0] === PT.history && Date.now() - (this.syncEnd || 0) > 30000) this.foreign('stored history arrived that this app did not ask for');
       if (run && !NOT_STORED.has(inner[0])) {
         run.seen++; run.last = Date.now();
         if (inner[0] !== PT.meta) {
@@ -874,6 +886,7 @@
           const w = this.waiters.find((x) => x.op === r.op && x.seq === r.reqSeq) ||
             this.waiters.find((x) => x.op === r.op);
           if (w) { this.drop(w); clearTimeout(w.timer); w.resolve(r); }
+          else if (!Object.values(OP).includes(r.op)) this.foreign('a reply to command 0x' + r.op.toString(16));
           return;
         }
         case PT.realtime: {
@@ -1023,7 +1036,7 @@
         if (run.recs.size) { this.log('Packets kept arriving while saving. Not acknowledged.'); return finish('unsaved'); }
         run.offer = new Set(); run.main = new Set(); run.before = null; run.streak = 0; run.progress = Date.now();
         run.lastToken = key; run.lastAckAt = Date.now();
-        if (await answer([1].concat(m.token))) out.batches++;
+        if (await answer([1].concat(m.token))) { out.batches++; out.acked = word; }
         else if (!this.gone) finish('stalled');
         run.last = Date.now();
         // The token starts with the page the band has read up to.
@@ -1060,7 +1073,7 @@
         if (out.result === null) out.result = run.done;
         // Stopping is not deleting: whatever was not acknowledged stays on the band.
         if (run.done !== 'complete' && !this.gone) await this.command(OP.abortHistory, [0x00], 2000);
-      } finally { this.sync = null; }
+      } finally { this.sync = null; this.syncEnd = Date.now(); }
       if (!this.gone && !this.hrsAlive && !this.t.quiet) await this.liveOn(); // some firmware pauses live data meanwhile
       return out;
     }
@@ -1520,7 +1533,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '15';
+  const LOGKEY = 'strap.log.v1', VERSION = '16';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -1555,6 +1568,7 @@
   $('msg').addEventListener('click', (e) => {
     if (e.target.closest('a')) return;
     if (shownTag) closedTags.add(shownTag);
+    if (shownTag === 'fw') fwSeen();
     hideMsg();
   });
   // The button at the top right of every screen: the link, and how the sync is going.
@@ -1763,8 +1777,32 @@
 
   // ---------- band info ----------
   let bandInfo = {};
+  // The band's software can be replaced by the official WHOOP app without asking. From 50.43
+  // on, bands are reported to stop handing over what they stored. So the version is remembered,
+  // and a change is shown at every opening until it is closed.
+  const FWKEY = 'strap.firmware';
+  const fwRead = () => { try { return JSON.parse(localStorage.getItem(FWKEY)) || {}; } catch (e) { return {}; } };
+  const fwWrite = (x) => { try { localStorage.setItem(FWKEY, JSON.stringify(x)); } catch (e) {} };
+  function fwSeen() { const x = fwRead(); if (x.now) { delete x.was; fwWrite(x); } }
+  const locks = (v) => { const [a, b] = v.split('.').map(Number); return a > 50 || (a === 50 && b >= 43); };
+  async function watchFirmware(serial, now) {
+    await sessionsReady;
+    let x = fwRead();
+    if (x.serial !== serial) { // first time here: the saved sessions know the version from before
+      const old = sessionList.find((s) => s !== session && s.source !== 'demo' && s.firmware && s.serial === serial);
+      x = { serial, now: old ? old.firmware : now };
+    }
+    if (x.now !== now) { log('BAND SOFTWARE CHANGED from ' + x.now + ' to ' + now + '.'); x.was = x.was || x.now; x.now = now; closedTags.delete('fw'); }
+    if (x.was === now) delete x.was;
+    fwWrite(x);
+    if (x.was) msg('warn', 'Your band\'s software changed from ' + x.was + ' to ' + now + '. ' + (locks(now)
+      ? 'Bands with this software are reported to stop handing over stored history. Live heart rate should keep working, and everything saved so far is safe.'
+      : 'Blocked history has been reported from version 50.43 on, not for this one.') + ' The official WHOOP app installs such updates. To avoid more, turn off its Bluetooth in iPhone Settings.', 'fw');
+    else unmsg('fw');
+  }
   function onHello(h) {
     bandInfo = { serial: h.serial, firmware: h.firmware };
+    if (!demo) watchFirmware(h.serial, h.firmware).then(uploadLog);
     if (session) Object.assign(session, bandInfo);
     $('fw').textContent = h.firmware;
     $('serial').textContent = h.serial || '-';
@@ -1915,7 +1953,7 @@
       unmsg('pair');
       if (!demo) setPaired(true);
       setMode(true); await showHistory(); pairFails = 0;
-      if (p.hello && /^50\.43\./.test(p.hello.firmware)) {
+      if (p.hello && locks(p.hello.firmware)) {
         log('Firmware ' + p.hello.firmware + ' may withhold stored history without a WHOOP membership.');
       }
       withheld = false;
@@ -1927,6 +1965,7 @@
   // ---------- stored history: the band records by itself, this catches up ----------
   // A band that withholds history is asked again only on the next connection.
   let lastHist = 0, withheld = false;
+  const ACKKEY = 'strap.acked';
   const when = (sec) => new Date(sec * 1000).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   async function showHistory() {
     try { const t = await DB.newest(); $('hist').textContent = t ? 'synced to ' + when(t) : 'not synced yet'; } catch (e) {}
@@ -1993,9 +2032,15 @@
       const t0 = Date.now(); let shown = 0, long = false; spent = { n: 0, phone: 0, cloud: 0 };
       h = await b.syncHistory({
         probe, save: keep,
-        onRange: (r) => { log('Band backlog: ' + JSON.stringify(r)); uploadLog(); },
+        onRange: (r) => {
+          log('Band backlog: ' + JSON.stringify(r));
+          // If the band's release point is not where we left it, someone else moved it.
+          try { const [s, page] = (localStorage.getItem(ACKKEY) || '').split('|'); if (page && s === String(bandInfo.serial)) log('Our last OK was page ' + page + ', the band starts at ' + r.cursor.trim + (+page === r.cursor.trim ? ': the same.' : ': DIFFERENT.')); } catch (e) {}
+          uploadLog();
+        },
         stopped: () => !wantConnected,
         onProgress: (o) => {
+          if (o.acked != null) try { localStorage.setItem(ACKKEY, bandInfo.serial + '|' + o.acked); } catch (e) {}
           lastMove = Date.now(); syncStatus(o.part ? 'Syncing ' + Math.floor(o.part * 100) + '%' : 'Syncing…');
           if (Date.now() - shown < 500) return;
           shown = Date.now();
@@ -2601,6 +2646,7 @@
     };
     for (const f of files) {
       const b = f.bytes instanceof Uint8Array ? f.bytes : new Uint8Array(f.bytes);
+      if (/\.json$/i.test(f.name || '') || b[0] === 0x7b) { snapshotFrom(f.name, b, tables, notes); continue; }
       if (b[0] === 0x50 && b[1] === 0x4b) { const inner = await unzip(b); for (const n of Object.keys(inner)) if (/\.csv$/i.test(n)) add(n, inner[n]); }
       else add(f.name, b);
     }
@@ -2613,6 +2659,14 @@
     return { records: Object.values(records), tables: tables.map((t) => ({ name: t.name, kind: t.kind, rows: t.rows.length, skipped: t.bad.rows })), notes };
   }
   const base = (n) => String(n || 'file').replace(/^.*\//, '');
+  // WHOOP's own totals and records as shown in its app on one date (profile,
+  // year in review, Healthspan): { kind: 'snapshot', key: 'YYYY-MM-DD', ... }.
+  // Not days, so they never mix with daily values.
+  function snapshotFrom(name, bytes, tables, notes) {
+    let o; try { o = JSON.parse(new TextDecoder().decode(bytes)); } catch (e) { notes.push(base(name) + ' is not readable JSON; skipped.'); return; }
+    if (!o || o.kind !== 'snapshot' || !/^\d{4}-\d\d-\d\d$/.test(o.key || '')) { notes.push(base(name) + ' is not a WHOOP snapshot; skipped.'); return; }
+    o.day = o.key; tables.push({ name: base(name), kind: 'snapshot', rows: [o], bad: { rows: 0, why: {} }, missing: [] });
+  }
 
   // ---------- merging ----------
   // Stored as { 'kind:key': record }. A repeat import of the same export
@@ -2633,7 +2687,7 @@
   function index(store) {
     const by = {};
     for (const r of Object.values(store)) {
-      if (!r.day) continue;
+      if (!r.day || r.kind === 'snapshot') continue;
       const d = by[r.day] || (by[r.day] = { day: r.day, cycle: null, sleeps: [], workouts: [], journal: [] });
       if (r.kind === 'cycle') { if (!d.cycle || r.start > d.cycle.start) d.cycle = r; }
       else if (r.kind === 'sleep') d.sleeps.push(r);
@@ -2644,9 +2698,9 @@
     return by;
   }
   function summary(store) {
-    const all = Object.values(store), c = { cycle: 0, sleep: 0, workout: 0, journal: 0 };
+    const all = Object.values(store), c = { cycle: 0, sleep: 0, workout: 0, journal: 0, snapshot: 0 };
     let from = null, to = null;
-    for (const r of all) { c[r.kind]++; if (r.day) { if (!from || r.day < from) from = r.day; if (!to || r.day > to) to = r.day; } }
+    for (const r of all) { c[r.kind]++; if (r.day && r.kind !== 'snapshot') { if (!from || r.day < from) from = r.day; if (!to || r.day > to) to = r.day; } }
     return { counts: c, from, to };
   }
 
@@ -2738,6 +2792,8 @@
   root.StrapWhoop = Object.assign({}, api, {
     ready: () => load(),
     day: (d) => byDay[d] || null,
+    // The newest snapshot of WHOOP's own totals and records, or null.
+    snapshot: () => Object.values(store).filter((r) => r.kind === 'snapshot').sort((a, b) => (a.key < b.key ? 1 : -1))[0] || null,
     days: () => Object.keys(byDay).sort().map((d) => byDay[d]),
     stats: () => summary(store),
     importFiles, upload, restore,
@@ -3848,6 +3904,36 @@
     const got = v.filter((x) => x[1] != null); if (!got.length) return '';
     return '<button class="card wsays" data-tab="whoop"><h3>WHOOP said</h3>' + got.map((x) => '<div class="q"><span>' + x[0] + '</span><b class="num">' + x[1] + '</b></div>').join('') + '<p class="note">From your WHOOP export, not worked out here.</p></button>';
   };
+  // WHOOP's own totals and records on one date (src/whoop.js snapshot), shown as given.
+  function snapView(sn) {
+    const q = (n, v) => (v == null || v === '' ? '' : '<div class="q"><span>' + esc(n) + '</span><b class="num">' + v + '</b></div>');
+    const pair = (x) => (Array.isArray(x) ? x : [x]), on = (x) => (pair(x)[1] ? ' <span class="dimt">' + esc(pair(x)[1]) + '</span>' : '');
+    const was = (v, w, u) => (v == null ? null : esc(String(v)) + (u || '') + (w != null ? ' <span class="dimt">(' + esc(String(w)) + (u || '') + ' last year)</span>' : ''));
+    const a = sn.allTime || {}, y = sn.year || {}, he = sn.health || {}, st = a.streaks || {}, ys = y.sleep || {}, yr = y.recovery || {}, yt = y.strain || {};
+    const asOf = '<p class="note">As WHOOP\'s app showed it on ' + dateOf(sn.key, { day: 'numeric', month: 'short', year: 'numeric' }) + '. WHOOP\'s numbers, not worked out here.</p>';
+    let h = '';
+    if (Object.keys(a).length) h += card('WHOOP all time', '<div class="wsnap">' + q('Best sleep', a.bestSleep != null ? a.bestSleep + '%' : null) + q('Peak recovery', a.peakRecovery != null ? a.peakRecovery + '%' : null) + q('Max strain', a.maxStrain != null ? n1(a.maxStrain) : null) +
+      q('Streak, 70%+ sleep', st.sleep70 != null ? st.sleep70 + ' days' : null) + q('Streak, green recovery', st.green != null ? st.green + ' days' : null) + q('Streak, 10+ strain', st.strain10 != null ? st.strain10 + ' days' : null) +
+      q('Lowest resting heart rate', a.lowestRhr != null ? a.lowestRhr + ' bpm' : null) + q('Highest resting heart rate', a.highestRhr != null ? a.highestRhr + ' bpm' : null) + q('Lowest HRV', a.lowestHrv != null ? a.lowestHrv + ' ms' : null) + q('Highest HRV', a.highestHrv != null ? a.highestHrv + ' ms' : null) +
+      q('Max heart rate', a.maxHr != null ? a.maxHr + ' bpm' : null) + q('Longest sleep', a.longestSleepMin != null ? hm(a.longestSleepMin) : null) + q('Lowest recovery', a.lowestRecovery != null ? a.lowestRecovery + '%' : null) + '</div>' + asOf);
+    const acts = a.activities && a.activities.list;
+    if (acts && acts.length) { const top = Math.max.apply(null, acts.map((x) => x[1]));
+      h += card('WHOOP activities, all time', '<p class="sub"><b class="num">' + (a.activities.total != null ? a.activities.total : acts.reduce((t, x) => t + x[1], 0)) + '</b> activities</p>' + acts.map((x) => '<div class="wact"><div class="q"><span>' + esc(x[0]) + (x[2] != null ? ' <span class="dimt">' + n1(x[2]) + ' avg strain</span>' : '') + '</span><b class="num">' + x[1] + '</b></div><div class="bar"><i style="width:' + Math.max(1, Math.round(x[1] / top * 100)) + '%"></i></div></div>').join('')); }
+    if (Object.keys(y).length) { const zn = yt.zoneMin || [];
+      h += card('WHOOP ' + esc(String(y.year || '')) + ' in review', '<div class="wsnap">' + q('Level', y.level != null ? y.level + (y.recoveries != null ? ' <span class="dimt">' + y.recoveries + ' recoveries</span>' : '') : null) + q('Day streak', y.dayStreak != null ? y.dayStreak + ' days' : null) +
+        q('Best sleep', y.bestSleep ? pair(y.bestSleep)[0] + '%' + on(y.bestSleep) : null) + q('Peak recovery', y.peakRecovery ? pair(y.peakRecovery)[0] + '%' + on(y.peakRecovery) : null) + q('Max strain', y.maxStrain ? n1(pair(y.maxStrain)[0]) + on(y.maxStrain) : null) +
+        q('Longest sleep', y.longestSleepMin ? hm(pair(y.longestSleepMin)[0]) + on(y.longestSleepMin) : null) + q('Lowest recovery', y.lowestRecovery ? pair(y.lowestRecovery)[0] + '%' + on(y.lowestRecovery) : null) + q('Top activity', y.topActivity ? esc(y.topActivity[0]) + ' ' + y.topActivity[1] + 'x' : null) +
+        '<h3>Sleep</h3>' + q('Peak (100%)', ys.peak100 != null ? ys.peak100 + 'x' : null) + q('Perform (85-99%)', ys.perform85 != null ? ys.perform85 + 'x' : null) + q('Get by (70-84%)', ys.getBy70 != null ? ys.getBy70 + 'x' : null) + q('Under 70%', ys.under70 != null ? ys.under70 + 'x' : null) +
+        q('Most sleep on', ys.mostSleepDay ? esc(ys.mostSleepDay) : null) + q('Total time asleep', was(ys.totalAsleepH, ys.totalAsleepHLastYear, ' h')) + q('Average time in bed', was(ys.avgInBedH, ys.avgInBedHLastYear, ' h')) +
+        '<h3>Recovery</h3>' + q('Green (67-100%)', yr.green != null ? yr.green + 'x' : null) + q('Yellow (34-66%)', yr.yellow != null ? yr.yellow + 'x' : null) + q('Red (0-33%)', yr.red != null ? yr.red + 'x' : null) +
+        q('Best month', was(yr.bestMonth, yr.bestMonthLastYear)) + q('Lowest month', was(yr.lowestMonth, yr.lowestMonthLastYear)) + q('Highest HRV', was(yr.highestHrv, yr.highestHrvLastYear, ' ms')) + q('Lowest resting heart rate', was(yr.lowestRhr, yr.lowestRhrLastYear, ' bpm')) +
+        '<h3>Strain</h3>' + zn.map((m, i) => q('Zone ' + (i + 1), words(m))).join('') + q('Average day strain', was(yt.avgDayStrain, yt.avgDayStrainLastYear)) + q('Highest activity strain', was(yt.highestActivityStrain, yt.highestActivityStrainLastYear)) +
+        q('Strength activity time', yt.strengthActivityH != null ? yt.strengthActivityH + ' h' : null) + q('Volume load', yt.volumeLoadKg != null ? (yt.volumeLoadKg / 1000).toFixed(1) + 'k kg' : null) + '</div>'); }
+    if (Object.keys(he).length) { const ct = he.contributors || [], sg = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1);
+      h += card('WHOOP Healthspan', '<div class="wsnap">' + q('WHOOP age', he.whoopAge != null ? n1(he.whoopAge) + (he.yearsYounger != null ? ' <span class="dimt">' + n1(he.yearsYounger) + ' years younger</span>' : '') : null) + q('Pace of aging', he.paceOfAging != null ? n1(he.paceOfAging) + 'x' + (he.paceTrend ? ' <span class="dimt">' + esc(he.paceTrend) + '</span>' : '') : null) + '</div>' +
+        (ct.length ? '<div class="scroll"><table><tr><th>Years, by</th><th>You</th><th>Members like you</th></tr>' + ct.map((x) => '<tr><td>' + esc(x[0]) + '</td><td>' + sg(x[1]) + '</td><td>' + sg(x[2]) + '</td></tr>').join('') + (he.contributorsTotal ? '<tr><td><b>Total</b></td><td><b>' + sg(he.contributorsTotal[0]) + '</b></td><td><b>' + sg(he.contributorsTotal[1]) + '</b></td></tr>' : '') + '</table></div>' : '')); }
+    return h;
+  }
   function redoFrom(key) { const k = [key]; if (key < today) k.push(S.addDays(key, 1)); return refresh(k); }
 
   // ---------- formatting ----------
@@ -4472,6 +4558,7 @@
       let h = card('From WHOOP\'s own app', '<p class="sub">In the WHOOP app: More, App Settings, Data Export. WHOOP emails a link. Open it, save the zip to Files, then pick it here. Importing again is safe: nothing is counted twice.</p>' + pick +
         (whoopMsg ? '<p class="note wmsg">' + whoopMsg + '</p>' : '') +
         (all.length ? '<p class="note">' + dateOf(st.from, { day: 'numeric', month: 'short', year: 'numeric' }) + ' to ' + dateOf(st.to, { day: 'numeric', month: 'short', year: 'numeric' }) + ': ' + c.cycle + ' days, ' + c.sleep + ' sleeps, ' + c.workout + (c.workout === 1 ? ' activity, ' : ' activities, ') + c.journal + ' journal answers. These are WHOOP\'s numbers, shown apart from what this app works out.</p>' : ''));
+      const sn = X && X.snapshot(); if (sn) h += snapView(sn);
       if (!all.length) return h;
       // Overlap: the same day scored by WHOOP and by this app.
       const both = all.filter((w) => w.cycle && days.some((d) => d.day === w.day && d.hrMin > 60)).slice(-14).reverse();

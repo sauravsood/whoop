@@ -166,6 +166,7 @@
     };
     for (const f of files) {
       const b = f.bytes instanceof Uint8Array ? f.bytes : new Uint8Array(f.bytes);
+      if (/\.json$/i.test(f.name || '') || b[0] === 0x7b) { snapshotFrom(f.name, b, tables, notes); continue; }
       if (b[0] === 0x50 && b[1] === 0x4b) { const inner = await unzip(b); for (const n of Object.keys(inner)) if (/\.csv$/i.test(n)) add(n, inner[n]); }
       else add(f.name, b);
     }
@@ -178,6 +179,14 @@
     return { records: Object.values(records), tables: tables.map((t) => ({ name: t.name, kind: t.kind, rows: t.rows.length, skipped: t.bad.rows })), notes };
   }
   const base = (n) => String(n || 'file').replace(/^.*\//, '');
+  // WHOOP's own totals and records as shown in its app on one date (profile,
+  // year in review, Healthspan): { kind: 'snapshot', key: 'YYYY-MM-DD', ... }.
+  // Not days, so they never mix with daily values.
+  function snapshotFrom(name, bytes, tables, notes) {
+    let o; try { o = JSON.parse(new TextDecoder().decode(bytes)); } catch (e) { notes.push(base(name) + ' is not readable JSON; skipped.'); return; }
+    if (!o || o.kind !== 'snapshot' || !/^\d{4}-\d\d-\d\d$/.test(o.key || '')) { notes.push(base(name) + ' is not a WHOOP snapshot; skipped.'); return; }
+    o.day = o.key; tables.push({ name: base(name), kind: 'snapshot', rows: [o], bad: { rows: 0, why: {} }, missing: [] });
+  }
 
   // ---------- merging ----------
   // Stored as { 'kind:key': record }. A repeat import of the same export
@@ -198,7 +207,7 @@
   function index(store) {
     const by = {};
     for (const r of Object.values(store)) {
-      if (!r.day) continue;
+      if (!r.day || r.kind === 'snapshot') continue;
       const d = by[r.day] || (by[r.day] = { day: r.day, cycle: null, sleeps: [], workouts: [], journal: [] });
       if (r.kind === 'cycle') { if (!d.cycle || r.start > d.cycle.start) d.cycle = r; }
       else if (r.kind === 'sleep') d.sleeps.push(r);
@@ -209,9 +218,9 @@
     return by;
   }
   function summary(store) {
-    const all = Object.values(store), c = { cycle: 0, sleep: 0, workout: 0, journal: 0 };
+    const all = Object.values(store), c = { cycle: 0, sleep: 0, workout: 0, journal: 0, snapshot: 0 };
     let from = null, to = null;
-    for (const r of all) { c[r.kind]++; if (r.day) { if (!from || r.day < from) from = r.day; if (!to || r.day > to) to = r.day; } }
+    for (const r of all) { c[r.kind]++; if (r.day && r.kind !== 'snapshot') { if (!from || r.day < from) from = r.day; if (!to || r.day > to) to = r.day; } }
     return { counts: c, from, to };
   }
 
@@ -303,6 +312,8 @@
   root.StrapWhoop = Object.assign({}, api, {
     ready: () => load(),
     day: (d) => byDay[d] || null,
+    // The newest snapshot of WHOOP's own totals and records, or null.
+    snapshot: () => Object.values(store).filter((r) => r.kind === 'snapshot').sort((a, b) => (a.key < b.key ? 1 : -1))[0] || null,
     days: () => Object.keys(byDay).sort().map((d) => byDay[d]),
     stats: () => summary(store),
     importFiles, upload, restore,

@@ -1,7 +1,7 @@
 // Importing an invented WHOOP export through More > WHOOP history, in a phone-sized page.
 const { chromium } = require('/opt/node-tools/node_modules/playwright');
 const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path');
-const { zip, shifted } = require('./whoop-fixture.js');
+const { zip, shifted, SNAPSHOT } = require('./whoop-fixture.js');
 const OUT = process.env.SHOTS || '/tmp';
 (async () => {
   const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
@@ -38,6 +38,14 @@ const OUT = process.env.SHOTS || '/tmp';
   console.log('ok   recovery, strain and sleep pages show WHOOP\'s values for that day');
   await go('more'); await p.click('[data-tab="whoop"]'); x = await p.textContent('#screen');
   assert.match(x, /3 days/); console.log('ok   kept after a reload');
+  const snap = path.join(dir, 'snapshot.json'); fs.writeFileSync(snap, JSON.stringify(SNAPSHOT));
+  await p.setInputFiles('#whoopFile', snap);
+  await p.waitForFunction(() => /WHOOP all time/.test(document.querySelector('#screen').textContent), null, { timeout: 15000 });
+  x = await p.textContent('#screen');
+  for (const re of [/Max heart rate188 bpm/, /Streak, 70%\+ sleep12 days/, /Running 11\.1 avg strain9/, /Total time asleep800 h \(300 h last year\)/, /Zone 150 h/, /WHOOP age33\.3 1\.5 years younger/, /Hours of Sleep\+0\.2\+0\.3/]) assert.match(x, re);
+  assert.ok(!/NaN|undefined|null|Infinity/.test(x)); assert.match(x, /3 days/);
+  await p.screenshot({ path: OUT + '/whoop-snapshot.png', fullPage: true });
+  console.log('ok   a snapshot of WHOOP totals shows as given');
   fs.writeFileSync(file, 'not a zip at all'); fs.renameSync(file, file.replace('.zip', '.csv'));
   await p.setInputFiles('#whoopFile', file.replace('.zip', '.csv'));
   await p.waitForFunction(() => /Not imported/.test(document.querySelector('#screen').textContent), null, { timeout: 15000 });
