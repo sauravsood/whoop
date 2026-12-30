@@ -1,0 +1,48 @@
+// Importing an invented WHOOP export through More > WHOOP history, in a phone-sized page.
+const { chromium } = require('/opt/node-tools/node_modules/playwright');
+const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path');
+const { zip, shifted } = require('./whoop-fixture.js');
+const OUT = process.env.SHOTS || '/tmp';
+(async () => {
+  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 }), p = await ctx.newPage(), errors = [];
+  p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await p.goto('file://' + __dirname + '/../index.html'); await p.waitForTimeout(800);
+  const go = (t) => p.evaluate((x) => { const b = document.body.appendChild(Object.assign(document.createElement('button'), { hidden: true })); b.dataset.tab = x; b.click(); b.remove(); }, t);
+  // The invented export ends this morning, so today's screens have WHOOP values.
+  const today = await p.evaluate(() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); });
+  const yesterday = new Date(Date.UTC(+today.slice(0, 4), today.slice(5, 7) - 1, +today.slice(8, 10)) - 86400000).toISOString().slice(0, 10);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-')), file = path.join(dir, 'my_whoop_data.zip');
+  fs.writeFileSync(file, zip(shifted(yesterday)));
+
+  await go('more'); assert.match(await p.textContent('#screen'), /WHOOP history/);
+  await p.click('[data-tab="whoop"]'); assert.match(await p.textContent('#screen'), /Import WHOOP export/);
+  await p.setInputFiles('#whoopFile', file);
+  await p.waitForFunction(() => /Imported:/.test(document.querySelector('#screen').textContent), null, { timeout: 15000 });
+  let x = await p.textContent('#screen');
+  assert.match(x, /Imported: 8 new, 0 updated, 0 already here/); assert.match(x, /3 days, 2 sleeps, 1 activity, 2 journal answers/); assert.match(x, /Month by month/); assert.match(x, /Running/); assert.ok(!/columns not found/.test(x));
+  assert.ok(!/NaN|undefined|null|Infinity/.test(x)); await p.screenshot({ path: OUT + '/whoop-history.png', fullPage: true });
+  console.log('ok   import from the file picker');
+
+  await p.setInputFiles('#whoopFile', file);
+  await p.waitForFunction(() => /0 new, 0 updated, 8 already here/.test(document.querySelector('#screen').textContent), null, { timeout: 15000 });
+  console.log('ok   the same export again adds nothing');
+
+  await p.reload(); await p.waitForTimeout(1200);
+  // The invented export's first morning is yesterday: recovery 71, strain 11.8, Running, sleep 88%.
+  await p.evaluate((d) => { const b = document.body.appendChild(Object.assign(document.createElement('button'), { hidden: true })); b.dataset.jday = d; b.click(); b.remove(); }, yesterday);
+  for (const [tab, re] of [['recovery', /WHOOP said.*Recovery71%.*HRV64 ms/], ['strain', /WHOOP said.*Day strain11\.8.*Running 12\.4/], ['sleep', /WHOOP said.*Sleep performance88%.*Asleep6:50/]]) {
+    await go(tab); const t = await p.textContent('#screen'); assert.match(t, re, tab); assert.ok(!/NaN|undefined|Infinity/.test(t), tab);
+    await p.locator('.wsays').screenshot({ path: OUT + '/whoop-says-' + tab + '.png' });
+  }
+  console.log('ok   recovery, strain and sleep pages show WHOOP\'s values for that day');
+  await go('more'); await p.click('[data-tab="whoop"]'); x = await p.textContent('#screen');
+  assert.match(x, /3 days/); console.log('ok   kept after a reload');
+  fs.writeFileSync(file, 'not a zip at all'); fs.renameSync(file, file.replace('.zip', '.csv'));
+  await p.setInputFiles('#whoopFile', file.replace('.zip', '.csv'));
+  await p.waitForFunction(() => /Not imported/.test(document.querySelector('#screen').textContent), null, { timeout: 15000 });
+  assert.match(await p.textContent('#screen'), /3 days/); console.log('ok   a wrong file changes nothing');
+  assert.deepStrictEqual(errors, []);
+  fs.rmSync(dir, { recursive: true });
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });

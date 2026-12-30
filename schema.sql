@@ -62,3 +62,13 @@ CREATE TABLE IF NOT EXISTS diagnostics (
   version     TEXT,
   text        TEXT NOT NULL
 );
+-- WHOOP's own data export, imported on the phone (src/whoop.js). WHOOP's values,
+-- never mixed with what the band recorded. functions/api/whoop.js also creates it.
+CREATE TABLE IF NOT EXISTS whoop_rows (
+  kind        TEXT NOT NULL,         -- cycle, sleep, workout, journal
+  key         TEXT NOT NULL,         -- start time in ms (journal: cycle start | question)
+  day         TEXT NOT NULL,         -- YYYY-MM-DD, the morning it belongs to
+  data        TEXT NOT NULL,         -- JSON
+  updated_ms  INTEGER NOT NULL,
+  PRIMARY KEY (kind, key)
+);
