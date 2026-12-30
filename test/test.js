@@ -344,6 +344,12 @@ async function t(name, fn) {
     assert.strictEqual(m.accel.length, 60); assert.strictEqual(m.accel[0].length, 4); assert.strictEqual(m.spo2.length, 0);
     const o2 = recs.map((r, i) => { const b = r.slice(); b[74] = i < 30 ? 96 : 0; return b; });
     assert.deepStrictEqual(Store.merge(o2, [], t0, t0 + 1e6).oxygen.map((x) => x[1]), [96]);
+    const H = 3600000, plan = (reads, up = 1000) => C.memoryPlan({ up, reads });
+    assert.strictEqual(C.memoryPlan(null), null); assert.strictEqual(plan([], 0), null);
+    assert.strictEqual(plan([]).fullAt, 1000 + 14 * 24 * H); assert.strictEqual(plan([]).measured, false);
+    const p1 = plan([[0, 900, 1000], [10 * H, 0, 1000], [10.5 * H, 90, 1000], [20 * H, 100, 1000]]); // 100 pages in 10 h, over the end of the ring
+    assert.strictEqual(p1.fullAt, 1000 + 100 * H); assert.ok(p1.measured && p1.warnAt < p1.fullAt);
+    assert.strictEqual(plan([[0, 0, 1000], [8 * 24 * H, 100, 1000]]).measured, false); // may have gone round
     const at = (from, list) => list.map((v, i) => [from + i * 1000, v]);
     assert.deepStrictEqual(C.oxygenOf([].concat(at(0, [32, 32, 160, ...Array(26).fill(97), 128]), at(60000, [87]), at(1200000, [...Array(12).fill(98), 160, ...Array(12).fill(98)]), at(2400000, Array(30).fill(88)))).map((x) => x[1]), [97, 98]);
     assert.deepStrictEqual([...new Set(Store.merge(o2, [], t0, t0 + 1e6).spo2.map((x) => x[1]))], [96]);

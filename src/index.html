@@ -172,7 +172,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '18';
+  const LOGKEY = 'strap.log.v1', VERSION = '19';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -607,6 +607,15 @@
   // A band that withholds history is asked again only on the next connection.
   let lastHist = 0, withheld = false;
   const ACKKEY = 'strap.acked';
+  // How fast the band fills up and when all was last handed over: see memoryPlan in core.js.
+  const MEMORY = 'strap.band.memory.v1';
+  function memory(change) {
+    try {
+      let m = JSON.parse(localStorage.getItem(MEMORY) || 'null'); const s = String(bandInfo.serial);
+      if (!m || m.serial !== s) m = { serial: s, up: 0, reads: [] };
+      change(m); localStorage.setItem(MEMORY, JSON.stringify(m));
+    } catch (e) {}
+  }
   const when = (sec) => new Date(sec * 1000).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   async function showHistory() {
     try { const t = await DB.newest(); $('hist').textContent = t ? 'synced to ' + when(t) : 'not synced yet'; } catch (e) {}
@@ -677,6 +686,8 @@
           log('Band backlog: ' + JSON.stringify(r));
           // If the band's release point is not where we left it, someone else moved it.
           try { const [s, page] = (localStorage.getItem(ACKKEY) || '').split('|'); if (page && s === String(bandInfo.serial)) log('Our last OK was page ' + page + ', the band starts at ' + r.cursor.trim + (+page === r.cursor.trim ? ': the same.' : ': DIFFERENT.')); } catch (e) {}
+          memory((m) => { const l = m.reads[m.reads.length - 1]; if (!l || Date.now() - l[0] >= 2 * 3600000) { m.reads.push([Date.now(), r.cursor.write, r.totalPages]); m.reads = m.reads.slice(-30); } });
+          if (r.totalPages && r.used > r.totalPages * 0.65) msg('warn', 'The band\'s memory is ' + Math.min(100, Math.round(r.used / r.totalPages * 100)) + '% full. Keep this open until it says "caught up", or the oldest days get overwritten.', 'memory');
           uploadLog();
         },
         stopped: () => !wantConnected,
@@ -703,6 +714,10 @@
       synced += h.records || 0;
       syncStatus(more ? 'Syncing…' : h.result === 'complete' || h.result === 'empty' ? 'caught up' : h.result === 'probed' ? '' : 'Sync stopped');
       if (h.result === 'complete' && h.packets <= 300) caughtUpAt = Date.now();
+      if (!probe && ((h.result === 'complete' && !more) || h.result === 'empty')) {
+        memory((m) => { m.up = Date.now(); }); unmsg('memory');
+        window.dispatchEvent(new Event('strap:memory'));
+      }
       lastHist = Date.now(); withheld = h.result === 'withheld' || h.result === 'refused';
       DB.flush();
       const secs = Math.round((Date.now() - t0) / 1000);
