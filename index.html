@@ -2160,7 +2160,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 9; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 10; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -2548,9 +2548,9 @@
           for (const [t, g] of mv) { const i = Math.floor((t - w.from) / MIN); c[i] = c[i] || [0, 0]; c[i][1]++; if (g > top) c[i][0]++; }
           for (let i = blk.a; i < blk.b; i++) if (blk.up[i] && c[i] && c[i][0] <= 0.05 * c[i][1] && b.m[i] != null && b.m[i] <= usual + 6) blk.labels[i] = null; // the stage model decides
         }
-        // lying still with a sleeping heart rate just before: time to fall asleep
+        // lying still just before, heart rate settling towards sleep: time to fall asleep
         let k = blk.a - 1, first = blk.a;
-        for (; k >= 0 && k >= blk.a - 60 && first - k <= 10; k--) if (blk.rest[k] && b.m[k] != null && b.m[k] <= usual + 6) first = k;
+        for (; k >= 0 && k >= blk.a - 60 && first - k <= 10; k--) if (blk.rest[k] && b.m[k] != null && b.m[k] <= usual + 10) first = k;
         s.lay = blk.a - first;
       }
       const lab = blk.labels ? blk.labels.slice(blk.a, blk.b).filter((x) => x != null) : [];
@@ -2709,8 +2709,8 @@
     if (!p.age || !p.height || !p.weight || rhr == null) return null;
     const full = days.filter((d) => d.hrMin >= 600 && d.zones);
     if (full.length < 7) return null;
-    const wk = (f) => 7 * mean(full.map(f)), hard = wk((d) => d.zones[1] + d.zones[2] + d.zones[3] + d.zones[4]), light = wk((d) => d.zones[0]);
-    const act = hard > 180 ? 3.03 : hard >= 60 ? 1.76 : hard >= 20 ? 1.06 : hard + light >= 50 ? 0.32 : 0;
+    const wk = (f) => 7 * mean(full.map(f)), aerobic = wk((d) => d.zones.reduce((a, b) => a + b, 0)); // from 40% of the reserve: moderate and up
+    const act = aerobic > 180 ? 3.03 : aerobic >= 60 ? 1.76 : aerobic >= 20 ? 1.06 : aerobic >= 10 ? 0.32 : 0;
     const met = 18.07 + 2.77 * (p.sex === 'm' ? 1 : p.sex === 'f' ? 0 : 0.5) - 0.1 * p.age - 0.17 * p.weight / Math.pow(p.height / 100, 2) - 0.03 * rhr + act;
     return clamp(3.5 * met, 10, 90);
   }
@@ -2836,7 +2836,8 @@
   function finalize(days, profile) {
     const p = profile || {}, base0 = (p.sleepNeed || 7.6) * 60;
     const ago = (d, n) => addDays(d.day, -n);
-    const peak = Math.max(0, ...days.map((d) => d.peak || 0));
+    // a higher maximum counts once two different days have reached it, so one bad reading can't shift every score
+    const peak = days.map((d) => d.peak || 0).sort((a, b) => b - a)[1] || 0;
     const top = hrMaxOf(p, peak);
     const res = [];
     days.forEach((d, i) => {
