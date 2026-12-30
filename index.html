@@ -4001,7 +4001,7 @@
     { id: 'hHeart', group: 'healthspan', name: 'Calm Heart', icon: 'heart', kind: 'years', row: 'rhr', rule: 'Your resting heart rate takes years off your body age.', whoop: 'Zen Seeker' },
     { id: 'challenge', group: 'challenges', name: 'Team Challenge', icon: 'target', rule: 'Points from a WHOOP community challenge. Counted in WHOOP only.', whoop: 'Stars & Strides' },
     { id: 'allRound', group: 'other', name: 'All-Rounder', icon: 'target', rule: 'Each kind of activity you have logged at least once.', ours: true, whoop: 'Jack of All Trades', of: (ds) => new Set(acts(ds)).size },
-    { id: 'worn', group: 'other', name: 'Always On', icon: 'band', rule: 'A day with 20 hours or more recorded.', ours: true, of: count((d) => d.hrMin >= 1200) },
+    { id: 'worn', group: 'other', name: 'Always On', icon: 'band', rule: 'A day with 20 hours or more recorded.', ours: true, of: count((d) => d.from !== 'whoop' && d.hrMin >= 1200) }, // WHOOP's export has no wear time
   ];
   const acts = (ds) => ds.reduce((a, d) => a.concat((d.workouts || []).filter((w) => w.type && !/^(Other|Detected|Activity)\b/.test(w.type)).map((w) => kindOf(w.type))), []);
   const stride = (ctx) => (ctx.height ? ctx.height * 0.00414 : 0.76); // metres a step, a common rule of thumb
@@ -5003,6 +5003,11 @@
       }).join('') + '</div><section class="card rows" style="margin-top:0;padding-bottom:4px">' + row({ icon: 'book', name: 'Share your health report', sub: '30 and 180 days', tab: 'report', extra: '<span class="dimt" style="width:13px">' + ic('next') + '</span>' }) + '</section>' + card('Blood oxygen', '<p class="sub">Not shown. The band sends a raw value whose meaning isn\'t public, so any percentage would be a guess.</p>');
     },
     healthspan() {
+      // WHOOP's own Healthspan from an imported snapshot sits under ours, named as WHOOP's.
+      const sn = !sample && WH() && WH().snapshot(), wh = sn && sn.health && Object.keys(sn.health).length ? snapView({ key: sn.key, health: sn.health }) : '';
+      return screens.healthspanOwn() + wh;
+    },
+    healthspanOwn() {
       const end = spanEnd(view), h = S.bodyAge(days, end, profileNow().age), N = { hours: ['Hours of sleep', 'moon', (v) => hm(v * 60)], consistency: ['Sleep consistency', 'nights', (v) => n0(v) + '%'], steps: ['Steps a day', 'shoe', big3], easy: ['Zones 1-3 a week', 'zlow', hm], hard: ['Zones 4-5 a week', 'zhigh', hm], strength: ['Strength a week', 'weight', hm], rhr: ['Resting heart rate', 'heart', n0] };
       if (h.age == null) return '<div class="orb"><canvas class="orbC" width="680" height="680"></canvas><div class="in"><div class="num">' + ofN([S.bodyAge(days, view, 0).nights, 21]) + '</div><div class="lab">Nights recorded</div></div></div>' + card('', '<p class="sub">' + (profileNow().age ? 'Body age shows after 21 nights of sleep within 30 days.' : 'Needs your age, and 21 nights of sleep.') + '</p>' + (profileNow().age ? '' : '<div class="row"><button class="primary" data-tab="you">Add my details</button></div>'));
       return '<p class="note" style="text-align:center;margin:-6px 0 6px">Next update ' + shortDay(S.addDays(spanEnd(today), 8)) + '</p><div class="day wk"><button data-go="-7" aria-label="Previous week"' + (view <= S.addDays(today, -HISTORY + 7) ? ' disabled' : '') + '>' + ic('back') + '</button><span>' + shortDay(S.addDays(end, -6)) + ' - ' + shortDay(end) + '</span><button data-go="7" aria-label="Next week"' + (end >= spanEnd(today) ? ' disabled' : '') + '>' + ic('next') + '</button></div><div class="orb"><canvas class="orbC" width="680" height="680"></canvas><div class="in"><div class="num">' + n1(h.age) + '</div><div class="lab" style="margin-top:4px">Body age</div><div style="font-size:13px;font-weight:600;color:' + (h.years <= 0 ? COL.teal : COL.warn) + ';margin-top:8px">' + n1(Math.abs(h.years)) + ' years ' + (h.years <= 0 ? 'younger' : 'older') + '</div></div></div>' +
