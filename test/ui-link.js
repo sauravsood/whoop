@@ -115,7 +115,8 @@ const assert = require('assert');
       assert.match(await txt('msg'), /not told to erase/);
     }),
     scene('old sessions move to the new storage', { hrs: true }, async (page) => {
-      await page.evaluate(() => localStorage.setItem('strap.sessions.v1', JSON.stringify([{ id: 5, start: 5, end: 65005, source: 'band', hr: [[5, 60], [1005, 61]], rr: [] }])));
+      // Put there as the page starts: written just before a reload, Chrome may not show it to the new page.
+      await page.addInitScript(() => localStorage.setItem('strap.sessions.v1', JSON.stringify([{ id: 5, start: 5, end: 65005, source: 'band', hr: [[5, 60], [1005, 61]], rr: [] }])));
       await page.reload(); await page.waitForFunction(() => localStorage.getItem('strap.sessions.v1') === null);
       const r = await page.evaluate(async () => [(await StrapStore.sessions()).some((s) => s.id === 5 && s.hr.length === 2), localStorage.getItem('strap.sessions.v1')]);
       assert.deepStrictEqual(r, [true, null]);
