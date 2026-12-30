@@ -5339,7 +5339,7 @@
     if (h.age == null) return card('Body age over your WHOOP year', '<p class="sub">' + (age ? 'Needs 21 nights in the 30 days up to ' + dateOf(end, { day: 'numeric', month: 'short', year: 'numeric' }) + '.' : 'Needs your age in More, Your details.') + '</p>');
     return card('Body age over your WHOOP year', '<p class="sub"><b class="num">' + n1(h.age) + '</b> <span class="dimt">' + (h.years <= 0 ? n1(-h.years) + ' years younger' : n1(h.years) + ' years older') + (h.pace != null ? ', pace ' + n1(h.pace) + 'x' : '') + '</span></p><div class="wsnap">' +
       h.rows.map((r) => '<div class="q"><span>' + (N[r.id] ? N[r.id][0] + ' <span class="dimt">' + N[r.id][1](r.value) + '</span>' : esc(r.id)) + '</span><b class="num">' + sg(r.years) + '</b></div>').join('') + '<div class="q"><span>Steps a day</span><b class="num">--</b></div></div>' +
-      '<p class="note">Worked out here with this app\'s method from WHOOP\'s days, for the six months up to ' + dateOf(end, { day: 'numeric', month: 'short', year: 'numeric' }) + '. <b>Without steps</b>: WHOOP\'s export has none. Zone time counts activities only. Not WHOOP\'s own number, which is above.</p>');
+      '<p class="note">Worked out here with this app\'s method from WHOOP\'s days, for the six months up to ' + dateOf(end, { day: 'numeric', month: 'short', year: 'numeric' }) + '. <b>Without steps</b>: WHOOP\'s export has none, so this can\'t be compared with your body age today, which counts steps. Zone time counts activities only. Not WHOOP\'s own number, which is above.</p>');
   }
   // The one-off fetch from WHOOP's developer API: connect, progress, and what came back.
   function linkCard(X) {
