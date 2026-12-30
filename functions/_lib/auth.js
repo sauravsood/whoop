@@ -23,12 +23,16 @@ async function same(given, wanted) {
 }
 export const authorized = (request, env) => same(bearer(request), env.SYNC_TOKEN);
 
-// A second key for widgets, Shortcuts and the Home Screen copy. It is worked out from the
-// main key, so there is nothing more to store, and the main key can't be worked out from it.
-export async function readKey(env) {
+// Smaller keys, worked out from the main key: there is nothing more to store, and the main key
+// can't be worked out from them. read (r_): Home Screen copy and Shortcut. widget (w_): only
+// the three scores of the last two days, because it sits in a script that is easily shared.
+async function derived(env, prefix, label) {
   const enc = new TextEncoder();
   const k = await crypto.subtle.importKey('raw', enc.encode(env.SYNC_TOKEN), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const m = new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode('strap read key v1')));
-  return 'r_' + Array.from(m.slice(0, 24), (x) => x.toString(16).padStart(2, '0')).join('');
+  const m = new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(label)));
+  return prefix + Array.from(m.slice(0, 24), (x) => x.toString(16).padStart(2, '0')).join('');
 }
+export const readKey = (env) => derived(env, 'r_', 'strap read key v1');
+export const widgetKey = (env) => derived(env, 'w_', 'strap widget key ' + (env.WIDGET_KEY_VERSION || 'v1'));
 export const readable = async (request, env) => same(bearer(request), await readKey(env));
+export const widgetable = async (request, env) => same(bearer(request), await widgetKey(env));

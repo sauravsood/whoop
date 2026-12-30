@@ -18,6 +18,7 @@ import * as health from '../functions/api/health.js';
 import * as pushApi from '../functions/api/push.js';
 import * as settings from '../functions/api/settings.js';
 import * as routes from '../functions/api/routes.js';
+import * as widget from '../functions/api/widget.js';
 import * as readkey from '../functions/api/readkey.js';
 import { encrypt, unb64, b64, pushHost, token, vapid } from '../functions/_lib/push.js';
 import { due, run } from '../functions/_lib/notify.js';
@@ -229,6 +230,17 @@ await t('daily summaries: stored, replaced, newest first; Apple Health gets each
   await mark('2026-12-29'); assert.deepStrictEqual((await call(health, 'GET', '/api/health', { env, key: READ })).data.days, ['2026-12-30']);
   await mark('2026-12-30');
   assert.deepStrictEqual((await call(health, 'GET', '/api/health', { env, key: READ })).data.days, []);
+});
+await t('the widget key opens three scores and nothing else', async () => {
+  const w = (await call(readkey, 'GET', '/api/readkey', { env, key: KEY })).data.widget; assert.match(w, /^w_[0-9a-f]{48}$/); assert.notStrictEqual(w.slice(2), READ.slice(2));
+  const d = (await call(widget, 'GET', '/api/widget', { env, key: w })).data.days;
+  assert.strictEqual(d.length, 2); assert.deepStrictEqual(Object.keys(d[0]).sort(), ['day', 'recovery', 'sleepPct', 'strain', 'updated']);
+  for (const [m, how, p] of [[summary, 'GET', '/api/summary'], [health, 'GET', '/api/health'], [health, 'POST', '/api/health'], [pushApi, 'GET', '/api/push'], [pushApi, 'POST', '/api/push'], [readkey, 'GET', '/api/readkey'], [records, 'GET', '/api/records']])
+    assert.strictEqual((await call(m, how, p, { env, key: w, body: how === 'POST' ? {} : undefined })).status, 401, how + ' ' + p);
+  assert.strictEqual((await call(widget, 'GET', '/api/widget', { env })).status, 401);
+  const later = Object.assign(Object.create(env), { WIDGET_KEY_VERSION: 'v2' }); // ends the old widget key alone
+  assert.strictEqual((await call(widget, 'GET', '/api/widget', { env: later, key: w })).status, 401); assert.strictEqual((await call(summary, 'GET', '/api/summary', { env: later, key: READ })).status, 200);
+  assert.strictEqual((await call(summary, 'GET', '/api/summary', { env, key: READ })).status, 200); // widgets set up earlier go on
 });
 await t('push: only real push services, and a phone can read the message', async () => {
   for (const bad of ['http://web.push.apple.com/x', 'https://example.com/x', 'https://web.push.apple.com.evil.com/x', 'https://web.push.apple.com:8443/x', 'https://a@web.push.apple.com/x', 'x']) assert.ok(!pushHost(bad), bad);
