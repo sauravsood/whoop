@@ -97,7 +97,7 @@ Wake time, minus sleep need times the goal (100, 85 or 70%), minus the minutes i
 
 ## Shares of the night
 
-Each stage is a share of the time in bed. Lying still before falling asleep counts as awake, as it does in efficiency.
+Each stage is a share of the time in bed. Lying still before falling asleep counts as awake, as it does in efficiency. Every time range on the screens is time in bed; the sleep stress chart and the edit form start when you fell asleep and say so.
 
 ## Steps
 
