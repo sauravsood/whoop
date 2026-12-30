@@ -255,10 +255,16 @@ t('sleep debt: one short night weighs a third until there are three', () => {
 });
 t('a first day reads only its night against its calm hours, and keeps that out of the sleep score', () => {
   const ds = S.dayStart(K), go = (end) => { const hr = [], sleep = []; for (let m = -60; m < end; m += 1 / 12) hr.push([ds + m * 6e4, m >= 0 && m < 420 ? 52 + Math.round(2 * Math.sin(m / 9)) : 74 + Math.round(5 * Math.sin(m / 13))]); for (let m = -60; m < end; m++) sleep.push([ds + m * 6e4, m >= 0 && m < 420 ? 2 : 0]); return S.finalize([S.analyzeDay(K, { hr, rr: [], sleep }, P)], P)[0]; };
-  const short = go(500), full = go(700);
+  const short = go(450), full = go(700);
   assert.ok(!short.stress && !short.sleepStress && short.calmMin > 5 && short.calmMin < 36);
-  assert.ok(!full.stress && full.sleepStress.early && full.sleepStress.pct === 0); assert.strictEqual(full.sleepPct, short.sleepPct);
+  assert.ok(short.calmMin < 12 && full.stress.early); const day = full.stress.curve.slice(84, 140).filter((x) => x != null); assert.ok(day.length > 40 && Math.max(...day) - Math.min(...day) > 0.5, 'a real line'); assert.strictEqual(S.week([full], K).now.stress, null, 'early stress is not averaged');
+  assert.ok(full.sleepStress.early && full.sleepStress.pct === 0); assert.strictEqual(full.sleepPct, short.sleepPct);
   assert.strictEqual(full.sleep.near.hr.length, 420 + 60 + 60);
+});
+t('a short first evening and then a day still give a stress line, marked early', () => {
+  const y = S.addDays(K, -1), ds = S.dayStart(K), hr = [], sleep = []; for (let m = -75; m < 1070; m += 1 / 12) { const z = m >= 0 && m < 392; hr.push([ds + m * 6e4, z ? 52 : 72 + Math.round(6 * Math.sin(m / 17))]); if (Number.isInteger(Math.round(m * 12) / 12)) sleep.push([ds + m * 6e4, z ? 2 : 0]); }
+  const cut = (l, k) => { const w = S.dayWindow(k); return l.filter((x) => x[0] >= w.from && x[0] < w.to); }, d = S.finalize([y, K].map((k) => S.analyzeDay(k, { hr: cut(hr, k), rr: [], sleep: cut(sleep, k) }, P)), P)[1];
+  assert.ok(d.stressWait >= 10 && d.stressWait < 36, 'too little before today: ' + d.stressWait); assert.ok(d.stress.early); assert.ok(d.stress.curve.slice(80, 213).filter((x) => x != null).length > 120); assert.ok(d.stress.curve[36] < 1, 'low at night');
 });
 t('runs of days: today can only end a run once its score is final', () => {
   const d = [['2026-06-01', 70], ['2026-06-02', 80], ['2026-06-04', 90], ['2026-06-05', 90], ['2026-06-06', 90], ['2026-06-07', 20]].map((x) => ({ day: x[0], v: x[1] })), hit = (x) => x.v >= 67;

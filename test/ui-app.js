@@ -121,7 +121,7 @@ const OUT = process.env.SHOTS || '/tmp';
   const ready = (q) => q.waitForFunction(() => /\d/.test(document.querySelector('.dial .n').textContent), null, { timeout: 30000 });
   p = await open('#first'); await ready(p);
   await go(p, 'profile'); await fits(p, 'profile, first night'); await go(p, 'review'); await fits(p, 'review, first night');
-  await go(p, 'stress'); const xs = await p.textContent('#screen'); assert.match(xs, /Learning/); assert.match(xs, /3\.0/, 'the chart frame shows while learning'); assert.ok(!/vs\. typical/.test(xs), 'no typical day is made up');
+  await go(p, 'stress'); const xs = await p.textContent('#screen'); assert.match(xs, /Early reading/); assert.ok(await p.evaluate(() => [...document.querySelectorAll('.chart path')].some((q) => (q.getAttribute('d') || '').length > 500)), 'a first day has a real stress line'); assert.ok(!/vs\. typical/.test(xs), 'no typical day is made up');
   await go(p, 'sleepMore'); assert.match(await p.textContent('.nr'), /Helped|Room to improve|Held you back/); assert.match(await p.textContent('.nr'), /After 4 earlier nights/);
   await go(p, 'sleep'); let x1 = await p.textContent('#screen'); assert.match(x1, /Typical for adults/); assert.match(x1, /start with your second day/);
   await p.click('[data-stage="d"]'); assert.match(await p.textContent('[data-stage="d"]'), /Most adults get 15 to 25%/); assert.ok(await p.$('.chart[data-c] rect[fill-opacity=".3"]'), 'deep sleep is marked on the heart rate'); await fits(p, 'stage');

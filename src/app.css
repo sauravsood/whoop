@@ -208,7 +208,7 @@
   /* tabs in a floating pill, with the add button beside it */
   #nav { left:12px; right:12px; bottom:calc(env(safe-area-inset-bottom) + 8px); padding:0; border:0; background:none; -webkit-backdrop-filter:none; backdrop-filter:none; pointer-events:none; } #nav div { position:relative; max-width:536px; } #nav button { pointer-events:auto; position:relative; padding:9px 0 9px; }
   #nav div::before { content:""; position:absolute; left:0; right:70px; top:0; bottom:0; border-radius:20px; background:rgba(38,46,52,.86); border:1px solid rgba(255,255,255,.07); -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px); box-shadow:0 6px 20px rgba(0,0,0,.35); pointer-events:auto; }
-  #nav button[data-tab="plus"] { flex:0 0 58px; margin-left:12px; padding:0; } #nav button[data-tab="plus"] svg { width:58px; height:58px; padding:17px; border-radius:20px; background:rgba(48,57,64,.95); border:1px solid rgba(255,255,255,.1); box-shadow:0 6px 20px rgba(0,0,0,.35); box-sizing:border-box; }
+  #nav button[data-tab="plus"] { flex:0 0 58px; margin-left:12px; padding:0; } #nav button[data-tab="plus"] svg { width:58px; height:58px; padding:17px; border-radius:20px; background:#303940; border:1px solid rgba(255,255,255,.1); box-shadow:0 6px 20px rgba(0,0,0,.35); box-sizing:border-box; }
   body.app main { padding-bottom:calc(env(safe-area-inset-bottom) + 104px); }
   /* a blank value steps back as a whole row, and cards without a key keep even padding */
   .m:has(.v.na) .lab { color:#a4abb0; } .m:has(.v.na) .ic { opacity:.6; }
