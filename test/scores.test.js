@@ -174,11 +174,11 @@ t('sleep debt: one short night weighs a third until there are three', () => {
   const d = (n) => S.finalize(Array.from({ length: n }, (_, i) => ({ day: S.addDays(K, i), hrMin: 0, workouts: [], sleep: { bed: S.dayStart(S.addDays(K, i)), wake: S.dayStart(S.addDays(K, i)) + 4e7, asleep: 7.6 * 60 - 60, how: 'you', curve: [], ln5: [] } })), {}).pop().tonight.debt;
   near(d(1), 20, 0.1); near(d(2), 40, 0.1); near(d(3), 60, 0.1); near(d(5), 60, 0.1);
 });
-t('a first day reads stress against its own calm hours, and keeps it out of the sleep score', () => {
+t('a first day reads only its night against its calm hours, and keeps that out of the sleep score', () => {
   const ds = S.dayStart(K), go = (end) => { const hr = [], sleep = []; for (let m = -60; m < end; m += 1 / 12) hr.push([ds + m * 6e4, m >= 0 && m < 420 ? 52 + Math.round(2 * Math.sin(m / 9)) : 74 + Math.round(5 * Math.sin(m / 13))]); for (let m = -60; m < end; m++) sleep.push([ds + m * 6e4, m >= 0 && m < 420 ? 2 : 0]); return S.finalize([S.analyzeDay(K, { hr, rr: [], sleep }, P)], P)[0]; };
   const short = go(500), full = go(700);
-  assert.ok(!short.stress && !short.sleepStress && short.stressWait > 5 && short.stressWait < 36);
-  assert.ok(full.stress.early && full.sleepStress.early && full.sleepStress.pct === 0); assert.strictEqual(full.sleepPct, short.sleepPct);
+  assert.ok(!short.stress && !short.sleepStress && short.calmMin > 5 && short.calmMin < 36);
+  assert.ok(!full.stress && full.sleepStress.early && full.sleepStress.pct === 0); assert.strictEqual(full.sleepPct, short.sleepPct);
   assert.strictEqual(full.sleep.near.hr.length, 420 + 60 + 60);
 });
 console.log(n + ' passed');

@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 12; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 13; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -407,7 +407,7 @@
       const n0 = Math.max(0, blk.a - (s.lay || 0) - 60), n1 = Math.min(b.n, blk.b + 60);
       s.near = { from: w.from + n0 * MIN, hr: b.m.slice(n0, n1).map((x) => (x == null ? null : Math.round(x))) };
       s.curve = [];
-      for (let i = blk.a; i < blk.b; i += 5) { const v = b.m.slice(i, i + 5).filter((x) => x != null); s.curve.push(v.length ? Math.round(mean(v)) : null); }
+      for (let i = blk.a; i < blk.b; i += 5) { const v = b.m.slice(i, Math.min(i + 5, blk.b)).filter((x) => x != null); s.curve.push(v.length ? Math.round(mean(v)) : null); }
 
       // five-minute windows inside sleep; restless ones are left out
       const still = (data.motion || []).filter((x) => x[0] >= s.bed && x[0] < s.wake);
@@ -784,14 +784,13 @@
       const past = [];
       for (let n = 1; n <= 14; n++) past.push.apply(past, calm[addDays(o.day, -n)] || []);
       o.stress = stressOf(calm[o.day], past);
-      // The first day has nothing behind it. Once it holds three calm waking hours of its own, it gives an early
-      // reading against those; the next days use earlier days only. An early sleep stress stays out of the sleep score.
+      // The first day has nothing behind it. Its waking hours can't be judged against themselves, but its night can be
+      // read against them once there are three calm ones. That early sleep stress stays out of the sleep score.
       if (!o.stress) {
-        const all = past.concat(calm[o.day]), nights = o.sleep && !o.sleepStress ? all : null;
-        o.stress = stressOf(calm[o.day], all);
-        if (o.stress) o.stress.early = true; else o.stressWait = all.length;
-        if (o.stress && nights) {
-          const c = o.sleep.curve.map((h, k) => (h == null ? null : o.stress.zOf(h, o.sleep.ln5 && o.sleep.ln5[k]))), v = c.filter((q) => q != null);
+        const all = past.concat(calm[o.day]); o.stressWait = past.length; o.calmMin = all.length;
+        const ref = o.sleep && !o.sleepStress ? stressOf([{ i: 0, hr: 60, ln: null }], all) : null;
+        if (ref) {
+          const c = o.sleep.curve.map((h, k) => (h == null ? null : ref.zOf(h, o.sleep.ln5 && o.sleep.ln5[k]))), v = c.filter((q) => q != null);
           if (v.length >= 24) o.sleepStress = { curve: c, avg: mean(v), pct: Math.round(100 * v.filter((q) => q >= 2).length / v.length), early: true };
         }
       }
