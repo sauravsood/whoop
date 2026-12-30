@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 19; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 20; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -679,6 +679,9 @@
     });
     return res;
   }
+  // Far below a calm waking moment, as in deep sleep, the scale flattens out instead of
+  // sitting at zero, so a restless spell at night still shows.
+  const NIGHT = 1.3, soft = (z) => (z < 0 ? z / Math.sqrt(1 + (z / NIGHT) * (z / NIGHT)) : z);
   function stressOf(wins, past) {
     const hrs = past.map((x) => x.hr), lns = past.map((x) => x.ln).filter((x) => x != null);
     if (hrs.length < 36) return null; // three hours of ordinary waking time
@@ -687,10 +690,10 @@
     wins.forEach((x) => {
       const a = (x.hr - h.mean) / h.sd;
       const z = l && x.ln != null ? (a + (l.mean - x.ln) / l.sd) / 2 / Math.sqrt(0.75) : a; // 0.75: spread of the mean of two z at r = 0.5
-      curve[x.i] = Math.round(30 * normCdf(z)) / 10;
+      curve[x.i] = Math.round(30 * normCdf(soft(z))) / 10;
     });
     const v = curve.filter((x) => x != null);
-    const zOf = (hr, ln) => { const a = (hr - h.mean) / h.sd; return Math.round(30 * normCdf(l && ln != null ? (a + (l.mean - ln) / l.sd) / 2 / Math.sqrt(0.75) : a)) / 10; };
+    const zOf = (hr, ln) => { const a = (hr - h.mean) / h.sd; return Math.round(30 * normCdf(soft(l && ln != null ? (a + (l.mean - ln) / l.sd) / 2 / Math.sqrt(0.75) : a))) / 10; };
     return v.length ? { curve, zOf, avg: mean(v), last: v[v.length - 1], high: v.filter((x) => x >= 2).length * 5, hrvShare: wins.filter((x) => x.ln != null).length / wins.length } : null;
   }
 
@@ -737,7 +740,7 @@
       if (d.hist && top && o.rest != null) {
         o.kcal = dayCalories(d.hist, o.rest, top, p);
         o.partial = d.hrMin < 600; // under 10 hours of heart rate
-        o.workouts = (d.workouts || []).map((a) => (a.secs ? Object.assign({}, a, strainOf(a.hist, o.rest, top), { kcal: caloriesOf(a.hist, o.rest, top, p) }) : a));
+        o.workouts = (d.workouts || []).map((a) => (a.secs && !a.recovery ? Object.assign({}, a, strainOf(a.hist, o.rest, top), { kcal: caloriesOf(a.hist, o.rest, top, p) }) : a));
         const whole = strainOf(d.hist, o.rest, top, o.workouts.map((a) => a.begun || 0));
         o.load = whole.load; o.strain = whole.strain; o.zones = whole.zones;
       }
