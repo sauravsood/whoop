@@ -57,5 +57,20 @@ const OUT = process.env.SHOTS || '/tmp';
   assert.match(await p.textContent('.liveHr'), /^\d+$/);
   await go(p, 'plus'); await p.click('[data-start="Run"]'); await p.waitForTimeout(2200); assert.match(await p.textContent('#actClock'), /^00:0[1-4]$/); await p.click('#stopAct'); await p.waitForTimeout(800);
   assert.match(await p.textContent('#screen'), /Run/); console.log('ok   an activity can be started and finished live'); console.log('ok   connecting from Today shows live heart rate');
+
+  // The day turns with the sleep: the same app at different hours.
+  const at = async (hour, hash, data) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }), page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(e.message));
+    const k = '2026-03-10'; await page.clock.install({ time: S.dayStart(k) + hour * 36e5 });
+    if (data) await page.addInitScript((a) => { const stub = { range: async (f, t) => { const c = (l) => l.filter((x) => x[0] >= f && x[0] < t); return { hr: c(a.hr), rr: c(a.rr) }; }, extent: async () => ({ from: a.hr[0][0], to: a.hr[a.hr.length - 1][0] }) }; Object.defineProperty(window, 'StrapData', { get: () => stub, set() {} }); }, data);
+    await page.goto(url + hash); if (hash) await page.waitForFunction(() => window.StrapScores && document.querySelector('.dial .n'));
+    for (let i = 0; i < 40; i++) { await page.clock.runFor(500); await page.waitForTimeout(100); if (/^\d/.test(await page.textContent('.dial .n'))) break; if (i > 15 && !hash) break; }
+    const dial = await page.textContent('.dial .n'); await ctx.close(); return [/^\d/.test(dial)];
+  };
+  for (const h of [1, 5, 9, 15]) assert.ok((await at(h, '#sample'))[0], 'sample at ' + h);
+  const k = '2026-03-10', m = M.day(k, { bed: -1.5, wake: 6.8, sleepHr: 54, rmssd: 58, resp: 14.6, workout: null }, 5), only = (a, b) => { const c = (l) => l.filter((x) => x[0] >= S.dayStart(k) + a * 36e5 && x[0] < S.dayStart(k) + b * 36e5); return { hr: c(m.hr), rr: c(m.rr) }; };
+  assert.ok((await at(8, '', only(-4, 8)))[0], 'the night just read opens the new day');
+  assert.ok(!(await at(8, '', only(-4, -2)))[0], 'before that it is still the day before');
+  console.log('ok   a new day starts with its sleep, and the sample has a today at any hour');
   assert.deepStrictEqual(errors, []); await browser.close();
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

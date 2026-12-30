@@ -3117,9 +3117,10 @@
   // on screen. WHOOP goes from sleep to sleep. Heart rate after midnight counts
   // towards the next day's strain.
   // As in WHOOP, a new day starts once a sleep has been read, or at noon without one.
+  const sampleDay = () => S.dayKey(Date.now() - 240 * 60000);
   const liveDay = () => {
     const t = Date.now(), key = S.dayKey(t);
-    if (sample) return S.dayKey(t - 240 * 60000);
+    if (sample) return sampleDay();
     return new Date(t).getHours() >= 12 || days.some((d) => d.day === key && d.sleep) ? key : S.addDays(key, -1);
   };
   let days = [];
@@ -3453,7 +3454,7 @@
       const d = dayOf(view), s = d.sleep, t = (x) => { const e = new Date(x); return pad(e.getHours()) + ':' + pad(e.getMinutes()); };
       let h = '<section class="card two"><div><div class="lab">Hours of sleep</div><div class="num">' + hm(s && s.asleep) + '</div></div><div style="text-align:right"><div class="lab">Needed last night</div><div class="num">' + hm(d.need.total) + '</div></div></section>';
       if (s) {
-        h += card('Sleep stages', hypnogram(s) + (s.min ? ['w', 'l', 'd', 'r'].map((c) => barRow(STAGE[c][0], STAGE[c][1], s.min[c], (100 * s.min[c]) / (s.stages.length / 2), Math.round((100 * s.min[c]) / (s.stages.length / 2)) + '%')).join('') + '<p class="note">Estimated from heart rate alone. Against sleep-lab recordings the method gets 68% of moments right.</p>' : ''));
+        h += card('Sleep stages', hypnogram(s) + (s.min ? ['w', 'l', 'd', 'r'].map((c) => barRow(STAGE[c][0], STAGE[c][1], s.min[c], (100 * s.min[c]) / (s.stages.length / 2), Math.round((100 * s.min[c]) / (s.stages.length / 2)) + '%')).join('') + (s.lay ? '<p class="note">Awake means after you first fell asleep. The ' + words(s.lay) + ' lying still before that count as time in bed, not as a stage.</p>' : '') + '<p class="note">Estimated from heart rate alone. Against sleep-lab recordings the method gets 68% of moments right.</p>' : ''));
         h += '<section class="card rows" style="margin-top:0"><h2 style="padding-top:12px">The night</h2>' + row({ icon: 'moon', name: 'Time in bed', sub: clock(s.bed - (s.lay || 0) * MIN) + ' to ' + clock(s.wake), value: hm(d.inBed) }) + mrow('restore', d) + row({ icon: 'clock', name: 'Time to fall asleep', value: s.latency == null ? '--' : words(s.latency) }) + row({ icon: 'sun', name: 'Wake events', value: s.wakes == null ? '--' : s.wakes }) + mrow('resp', d) + mrow('debt', d, { name: 'Debt left for tonight' }) + '</section>';
         h += card('Heart rate asleep', chart({ name: 'Heart rate while asleep', type: 'line', color: COL.sleep, pts: s.curve.map((v, i) => ({ v, label: clock(s.bed + i * 5 * MIN), tip: v + ' bpm' })), ticks: [[0, clock(s.bed)], [s.curve.length - 1, clock(s.wake)]] }));
         if (d.sleepStress) h += card('Stress asleep', stressChart(d.sleepStress.curve, (i) => s.bed + i * 5 * MIN, [[0, clock(s.bed)], [s.curve.length - 1, clock(s.wake)]]));
@@ -3745,7 +3746,7 @@
     if (open) { const d = document.querySelector('#screen details'); if (d) d.open = true; }
     orbs();
   }
-  function setSample(on) { sample = on ? Object.assign(window.StrapSample.month(liveDay(), 60), { cache: {} }) : null; loading = true; days = []; view = liveDay(); show('today'); setTimeout(() => refresh(), 30); }
+  function setSample(on) { sample = on ? Object.assign(window.StrapSample.month(sampleDay(), 60), { cache: {} }) : null; loading = true; days = []; view = liveDay(); show('today'); setTimeout(() => refresh(), 30); }
   document.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'status') return show('band');
