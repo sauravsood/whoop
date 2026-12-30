@@ -266,3 +266,6 @@
   .pfX { margin:16px 0 4px; font-size:13px; } .pfX > div { position:relative; display:flex; align-items:center; justify-content:space-between; height:40px; padding:0 12px; margin-bottom:4px; background:rgba(255,255,255,.05); } .pfX u { position:absolute; top:0; bottom:0; opacity:.38; } .pfX span { position:relative; text-align:center; font-weight:500; } .pfX > div > b { position:relative; width:52px; } .pfX > div > b:last-child { text-align:right; } .pfX .h b { width:auto; }
   .dl1.pt { float:right; margin:-3px 0 0; letter-spacing:0; text-transform:none; } .pt.g { color:#00f19f; background:rgba(0,241,159,.14); } .pt.w { color:#ffa82b; background:rgba(255,168,43,.14); }
   .lv1 { flex-wrap:wrap; } .liveZ { display:block; font-style:normal; font-size:12px; font-weight:600; letter-spacing:0; text-transform:none; margin-top:3px; } .liveL { flex:0 0 100%; height:56px; } .liveL:empty { display:none; }
+  .wnote { border-left:2px solid var(--warn); padding-left:8px; }
+  .wmon { border-top:1px solid var(--line); padding:10px 0 4px; } .wmon summary { cursor:pointer; font-weight:600; } .wmon summary .dimt { font-weight:400; font-size:13px; margin-left:6px; }
+  tr[data-wday] { cursor:pointer; }

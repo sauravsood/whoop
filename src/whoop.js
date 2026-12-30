@@ -224,13 +224,45 @@
     return { counts: c, from, to };
   }
 
-  const api = { unzip, csv, zone, when, readExport, merge, index, summary, KINDS, norm, dayFor };
+  // ---------- WHOOP's days in this app's own shape ----------
+  // For trends, the monthly report, highlights and streaks: one day object like
+  // analyzeDay's, marked from: 'whoop'. Never given to finalize, so it can't set
+  // this app's baselines. Fields WHOOP doesn't export stay empty.
+  const band = (v) => (v == null ? null : v >= 67 ? 'good' : v >= 34 ? 'mid' : 'low');
+  const addDays = (key, n) => new Date(Date.UTC(+key.slice(0, 4), key.slice(5, 7) - 1, +key.slice(8, 10)) + n * 864e5).toISOString().slice(0, 10);
+  function toAppDay(w) {
+    const y = w.cycle || {}, s = w.sleeps.find((x) => !x.nap) || {};
+    const d = { day: w.day, from: 'whoop', hrMin: 1440, vitals: {}, recovery: y.rec == null ? null : y.rec, band: band(y.rec), strain: y.strain == null ? null : y.strain,
+      sleepPct: s.perf != null ? s.perf : y.perf != null ? y.perf : null, consistency: s.cons != null ? s.cons : null, efficiency: s.eff != null ? s.eff : null,
+      inBed: s.inBed != null ? s.inBed : null, hoursPct: s.asleep != null && s.need ? Math.min(100, Math.round((100 * s.asleep) / s.need)) : null,
+      kcal: y.kcal != null ? y.kcal : null, max: y.maxHr != null ? y.maxHr : null, steps: null, need: { total: s.need || 456, base: s.need || 456, debt: s.debt || 0, extra: 0, nap: 0 } };
+    if (s.onset != null || y.hrv != null) d.sleep = { bed: s.onset, wake: s.wake, hrv: y.hrv, rhr: y.rhr, resp: s.resp != null ? s.resp : y.resp, temp: y.temp, asleep: s.asleep != null ? s.asleep : y.asleep,
+      min: s.asleep != null ? { w: s.awake || 0, l: s.light || 0, d: s.deep || 0, r: s.rem || 0 } : null, how: 'whoop' };
+    d.naps = w.sleeps.filter((x) => x.nap).map((x) => ({ start: x.onset, end: x.wake }));
+    d.workouts = w.workouts.map((x) => ({ type: x.name || 'Activity', start: x.wStart, end: x.wEnd, strain: x.strain, kcal: x.kcal, from: 'whoop',
+      zones: [1, 2, 3, 4, 5].map((z) => (x.dur && x['z' + z] != null ? (x.dur * x['z' + z]) / 100 : 0)) }));
+    return d;
+  }
+  // WHOOP asks about yesterday on waking and files the answer with that morning's
+  // cycle. This app files a habit on the day it happened and compares it with the
+  // next morning, so an answer moves to the day before. Keys are 'whoop:' + question.
+  function journalOf(index) {
+    const out = {};
+    for (const w of Object.values(index)) for (const j of w.journal) {
+      if (j.yes == null) continue;
+      const k = addDays(w.day, -1), e = out[k] || (out[k] = { answers: {}, from: 'whoop' }); e.answers['whoop:' + j.q] = j.yes;
+    }
+    return out;
+  }
+  const questionsOf = (index) => Array.from(new Set([].concat(...Object.values(index).map((w) => w.journal.map((j) => j.q))))).sort().map((q) => ['whoop:' + q, q]);
+
+  const api = { toAppDay, journalOf, questionsOf, unzip, csv, zone, when, readExport, merge, index, summary, KINDS, norm, dayFor };
   if (node) { module.exports = api; return; }
 
   // ---------- on the phone ----------
   // Kept in IndexedDB ('strap-whoop'), apart from the band's own database.
   const DBNAME = 'strap-whoop', KEYSTORE = 'strap.cloud.key';
-  let store = {}, byDay = {}, loaded = null;
+  let store = {}, byDay = {}, loaded = null, appDays = null, jmap = null, qs = null;
   function idb() {
     return new Promise((ok, no) => {
       const q = indexedDB.open(DBNAME, 1);
@@ -247,8 +279,9 @@
       });
     } finally { db.close(); }
   }
-  const load = () => loaded || (loaded = kv('readonly', (s) => s.get('rows')).then((v) => { store = v || {}; byDay = index(store); }).catch((e) => { console.error('whoop load', e); }));
-  async function save() { await kv('readwrite', (s) => s.put(store, 'rows')); byDay = index(store); }
+  const reindex = () => { byDay = index(store); appDays = null; jmap = null; qs = null; };
+  const load = () => loaded || (loaded = kv('readonly', (s) => s.get('rows')).then((v) => { store = v || {}; reindex(); }).catch((e) => { console.error('whoop load', e); }));
+  async function save() { await kv('readwrite', (s) => s.put(store, 'rows')); reindex(); }
   const tell = (days) => { try { root.dispatchEvent(new CustomEvent('strap:whoop', { detail: { days } })); } catch (e) {} };
 
   // Import picked files: read everything first, store only if all of it was read.
@@ -298,20 +331,32 @@
     const got = []; let after = '';
     for (let guard = 0; guard < 200; guard++) {
       const r = await fetch('/api/whoop?after=' + encodeURIComponent(after), { headers: { authorization: 'Bearer ' + k } });
-      if (!r.ok) return;
+      if (!r.ok) { try { root.dispatchEvent(new CustomEvent('strap:log', { detail: 'WHOOP history from the cloud: refused (' + r.status + ') after ' + got.length + ' rows.' })); } catch (e) {} return; }
       const j = await r.json(); (j.rows || []).forEach((x) => got.push(x.data)); if (!j.next) break; after = j.next;
     }
     const fresh = got.filter((x) => x && x.kind && x.key && !store[x.kind + ':' + x.key]);
-    if (!fresh.length) return;
+    const per = (a) => { const c = {}; a.forEach((x) => { if (x && x.kind) c[x.kind] = (c[x.kind] || 0) + 1; }); return Object.keys(c).sort().map((q) => q + ' ' + c[q]).join(', ') || 'none'; };
+    const say = (m) => { try { root.dispatchEvent(new CustomEvent('strap:log', { detail: m })); } catch (e) {} };
+    say('WHOOP history from the cloud: ' + got.length + ' rows (' + per(got) + '), ' + fresh.length + ' new on this phone.');
+    if (!fresh.length) { say('WHOOP history on this phone: ' + per(Object.values(store)) + ', ' + Object.keys(byDay).length + ' days.'); return; }
     const c = merge(store, fresh); await save();
     let sent = {}; try { sent = JSON.parse(localStorage.getItem(SENT)) || {}; } catch (e) {}
     fresh.forEach((x) => { sent[x.kind + ':' + x.key] = hash(store[x.kind + ':' + x.key]); }); try { localStorage.setItem(SENT, JSON.stringify(sent)); } catch (e) {}
     tell(c.days);
+    say('WHOOP history on this phone: ' + per(Object.values(store)) + ', ' + Object.keys(byDay).length + ' days.');
   }
 
   root.StrapWhoop = Object.assign({}, api, {
     ready: () => load(),
     day: (d) => byDay[d] || null,
+    // WHOOP's days as this app's day objects (from: 'whoop'), oldest first, and one by key.
+    asDays: () => appDays || (appDays = Object.keys(byDay).sort().map((k) => toAppDay(byDay[k]))),
+    // Badges count these like our own days: { day, recovery, sleepPct, consistency, strain, steps, hrMin, workouts: [{ type }] }.
+    badgeDays: () => root.StrapWhoop.asDays(),
+    asDay: (k) => (byDay[k] ? (root.StrapWhoop.asDays().find((d) => d.day === k) || null) : null),
+    // WHOOP's journal answers in this app's journal shape, and its questions.
+    journal: () => jmap || (jmap = journalOf(byDay)),
+    questions: () => qs || (qs = questionsOf(byDay)),
     // The newest snapshot of WHOOP's own totals and records, or null.
     snapshot: () => Object.values(store).filter((r) => r.kind === 'snapshot').sort((a, b) => (a.key < b.key ? 1 : -1))[0] || null,
     // The newest row of WHOOP's badge counts, { kind: 'badges', key: 'YYYY-MM-DD', at, badges }, or null.
@@ -321,4 +366,10 @@
     importFiles, upload, restore,
   });
   load().then(() => { if (Object.keys(store).length) tell(Object.keys(byDay)); restore().catch(() => {}).then(() => upload().catch(() => {})); });
+  // A page left open also picks up rows added in the cloud: on coming back on screen, at most every 30 minutes.
+  let lastPull = Date.now();
+  if (root.document) root.document.addEventListener('visibilitychange', () => {
+    if (root.document.visibilityState !== 'visible' || Date.now() - lastPull < 30 * 60000) return;
+    lastPull = Date.now(); restore().catch(() => {});
+  });
 })(typeof window !== 'undefined' ? window : globalThis);

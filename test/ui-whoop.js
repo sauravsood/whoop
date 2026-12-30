@@ -38,6 +38,12 @@ const OUT = process.env.SHOTS || '/tmp';
   console.log('ok   recovery, strain and sleep pages show WHOOP\'s values for that day');
   await go('more'); await p.click('[data-tab="whoop"]'); x = await p.textContent('#screen');
   assert.match(x, /3 days/); console.log('ok   kept after a reload');
+  await p.click('#screen tr[data-wday="' + yesterday + '"]'); x = await p.textContent('#screen');
+  for (const re of [/Recovery71/, /Day strain11\.8/, /Running/, /Zone 1/, /Fell asleep/, /Cycle started/]) assert.match(x, re);
+  assert.ok(!/NaN|undefined|Infinity/.test(x)); console.log('ok   a WHOOP day page shows every column of that day');
+  for (const [tab, re] of [['highlights', /are WHOOP's own numbers/], ['streaks', /are WHOOP's own numbers/]]) { await go(tab); const t = await p.textContent('#screen'); assert.match(t, re, tab); assert.ok(!/NaN|undefined|Infinity/.test(t), tab); }
+  console.log('ok   highlights and streaks count WHOOP days, labelled');
+  await go('more'); await p.click('[data-tab="whoop"]');
   const snap = path.join(dir, 'snapshot.json'); fs.writeFileSync(snap, JSON.stringify(SNAPSHOT));
   await p.setInputFiles('#whoopFile', snap);
   await p.waitForFunction(() => /WHOOP all time/.test(document.querySelector('#screen').textContent), null, { timeout: 15000 });
