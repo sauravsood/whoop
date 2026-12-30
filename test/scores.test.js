@@ -39,6 +39,14 @@ t('lifting adds muscle load, recovery activities add nothing', () => {
   assert.ok(lift.strain > plain.strain + 3 && lift.strain < 14); assert.strictEqual(S.liftOf({ type: 'Run', start: 0, end: 36e5 }), 0); assert.strictEqual(S.liftOf({ type: 'Weight sauna', recovery: true, start: 0, end: 36e5 }), 0);
   assert.strictEqual(S.hrMaxOf({ age: 40, hrSeen: 195 }, 0), 195); assert.strictEqual(S.hrMaxOf({ age: 40, hrSeen: 150 }, 0), 181); assert.strictEqual(S.hrMaxOf({ age: 40, hrMax: 178, hrSeen: 195 }, 0), 178);
 });
+t('saved activities count without the band and past midnight', () => {
+  const K = '2026-01-10', ds = S.dayStart(K), H = 36e5, sauna = { id: 1, type: 'Sauna', recovery: true, start: ds + 10 * H, end: ds + 10.5 * H };
+  let d = S.analyzeDay(K, { hr: [], rr: [] }, { age: 40 }, null, [sauna]); assert.deepStrictEqual(d.workouts.map((x) => [x.id, x.secs]), [[1, 0]]);
+  assert.strictEqual(S.finalize([d], { age: 40 })[0].workouts.length, 1); assert.strictEqual(S.analyzeDay(K, { hr: [], rr: [] }, {}, null, []).workouts, undefined);
+  const hr = []; for (let t = ds + 20 * H; t < ds + 25 * H; t += 3000) hr.push([t, t > ds + 23.5 * H && t < ds + 24.5 * H ? 150 : 65]);
+  d = S.analyzeDay(K, { hr, rr: [] }, { age: 40 }, null, [{ id: 2, type: 'Run', start: ds + 23.5 * H, end: ds + 24.5 * H }]); assert.strictEqual(d.workouts.length, 1); near(d.workouts[0].secs, 3600, 10);
+  d = S.analyzeDay(K, { hr: hr.map((x) => [x[0] - 24 * H, x[1]]).filter((x) => x[0] >= ds - 6 * H), rr: [] }, { age: 40 }, null, [{ id: 2, type: 'Run', carried: true, start: ds - 0.5 * H, end: ds + 0.5 * H }]); assert.strictEqual(d.workouts.length, 0, 'the day before has it');
+});
 t('activities add up like WHOOP\'s examples', () => {
   const load = (s) => { let a = 0, b = 1e7; for (let i = 0; i < 80; i++) { const m = (a + b) / 2; if (S.scaleOf(m) < s) a = m; else b = m; } return a; }, sum = (...l) => S.scaleOf(l.reduce((a, s) => a + load(s), 0));
   near(sum(20.4, 20.4), 20.6, 0.15); near(sum(10.2, 8.4, 5.1, 5.5), 14.1, 0.6); const two = sum(6, 6, 4.8); assert.ok(two >= 8 && two < 9.5, 'two of 6 and a light day: ' + two);
