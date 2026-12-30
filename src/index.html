@@ -173,7 +173,7 @@
     s.textContent = !on ? linkText : /^Sync/.test(syncText) ? syncText : linkText + (syncText ? ', ' + syncText : '');
     s.className = 'pill ' + (on && /^Sync (stopped|needs)/.test(syncText) ? 'err' : linkCls);
   }
-  let live = false, seeking = false, picking = false, lastSeek = 0;
+  let live = false, seeking = false, picking = 0, lastSeek = 0; // picking: when the band picker was opened
   // Bluefy refuses a band that wasn't picked since the page opened (error 2), unless it
   // may have heard its signal first. Remember how that went: it decides what the screens show.
   const AUTOKEY = 'strap.auto';
@@ -184,7 +184,7 @@
   // 'tap' (a known band, but by itself it did not work last time; it is still tried), 'live'.
   function linkState() {
     const ours = wantConnected && !demo && device;
-    const s = live ? 'live' : !wasPaired() ? 'new' : (ours && device._ready) || ((seeking || (ours && fails < 2)) && !autoFails()) ? 'finding' : 'tap';
+    const s = live ? 'live' : !wasPaired() ? 'new' : (ours && device._ready && fails < 8) || ((seeking || (ours && fails < 2)) && !autoFails()) ? 'finding' : 'tap';
     if (document.body.dataset.band === s) return;
     document.body.dataset.band = s; window.dispatchEvent(new Event('strap:link'));
   }
@@ -394,13 +394,14 @@
     dev._quiet = () => { try { stop.abort(); } catch (e) {} if (dev.removeEventListener) dev.removeEventListener('advertisementreceived', on); };
     return bad ? 'listening failed: ' + C.errText(bad) : got ? 'heard after ' + (Date.now() - t0) + ' ms' + (got.rssi != null ? ', ' + got.rssi + ' dBm' : '') : 'not heard in ' + (Date.now() - t0) + ' ms';
   }
-  async function openWebBluetooth(dev, current) {
+  async function openWebBluetooth(dev, mine) {
+    const current = () => mine() || (!wantConnected && !picking);
     let server;
-    if (!dev._ready) { log('Remembered band: ' + await hear(dev, fails < 2 ? 8000 : 3000, current)); if (!current()) { dev._quiet && dev._quiet(); throw new Error('overtaken'); } }
+    if (!dev._ready) { log('Remembered band: ' + await hear(dev, fails < 2 ? 8000 : 3000, mine)); if (!mine()) { dev._quiet && dev._quiet(); throw new Error('overtaken'); } }
     try { server = await limit(15000, 'Connecting', dev.gatt.connect()); }
     catch (e) { if (current()) { try { dev.gatt.disconnect(); } catch (x) {} } throw e; } // or the next try would meet this one
     finally { if (dev._quiet) { dev._quiet(); dev._quiet = null; } }
-    if (!dev._ready) { dev._ready = true; autoWorks(true); log('Connected to the remembered band without a tap.'); }
+    if (!dev._ready && mine()) { dev._ready = true; autoWorks(true); log('Connected to the remembered band without a tap.'); }
     linkT0 = Date.now();
     log('Link up: ' + (dev.name || 'band'));
     let hrs = null, priv = null, profile = null;
@@ -460,7 +461,7 @@
   // One full attempt. Resolves once live data is flowing; throws otherwise.
   async function connectOnce(dev, id) {
     if (transport) transport.close && transport.close();
-    const link = demo ? window.WhoopSim.createSimTransport({ mtu: 20 }) : await openWebBluetooth(dev, () => id === linkId || !wantConnected);
+    const link = demo ? window.WhoopSim.createSimTransport({ mtu: 20 }) : await openWebBluetooth(dev, () => id === linkId);
     // A newer attempt uses the same Bluetooth device: hanging up here would cut that one off.
     const overtaken = () => { if (id === linkId) return false; if (wantConnected) link.close(); else link.disconnect(); return true; };
     if (overtaken()) return;
@@ -646,13 +647,14 @@
     if (connecting) { hurry = true; return; }
     connecting = true;
     const id = ++linkId;
-    let lastErr = null, told = false; const since = Date.now();
+    let lastErr = null, told = false; const since = Date.now(), gaveUp = quiet && autoFails(); // it failed last time: a light try only
     // A band that this page has had is looked for without end; a remembered one that the
     // browser keeps refusing is left alone after a few tries, and tried again later.
-    const more = (n) => quiet && device && device._ready ? true : n < (quiet ? 6 : maxTries);
+    const more = (n) => quiet && device && device._ready ? true : n < (!quiet ? maxTries : gaveUp ? 2 : 6);
     const pause = async (ms) => { hurry = false; for (const t = Date.now(); Date.now() - t < ms && !hurry && wantConnected && id === linkId;) await C.sleep(200); };
     for (let n = 1; wantConnected && id === linkId; n++) {
       fails = n - 1; linkState();
+      if (quiet && n === 9 && live) { showLive(false); $('hr').textContent = '--'; } // away for a while: offer the button again
       if (quiet && n === 3 && !device._ready) autoWorks(false); // offer the tap now, and go on trying
       try {
         if (n < 11 || n % 10 === 0) log('Connect attempt ' + n + (quiet ? '' : ' of ' + maxTries) + '.');
@@ -880,13 +882,17 @@
     if (device && device._ready && !demo && !other && fails < 4) { start(device); return; }
     other = false;
     // Tries in the background can make Bluefy's picker fail, so they stop first.
-    if (connecting) { linkId++; connecting = false; wantConnected = false; if (device && device._quiet) device._quiet(); }
-    picking = true;
-    try { const d = await pickDevice(); d._ready = true; picking = false; await start(d); }
+    if (picking && Date.now() - picking < 5000) return; // a double tap
+    const me = picking = Date.now();
+    if (connecting) {
+      linkId++; connecting = false; wantConnected = false;
+      if (device) { if (device._quiet) device._quiet(); try { device.gatt.disconnect(); } catch (e) {} }
+    }
+    try { const d = await pickDevice(); if (picking === me) picking = 0; d._ready = true; await start(d); }
     catch (e) {
       log('Picker: ' + C.errText(e));
       if (e === 2 || (e && e.name === 'NotFoundError')) { msg('', ''); status('Not connected'); } else explain(e || new Error('unknown')); // closed without a pick
-    } finally { picking = false; linkState(); }
+    } finally { if (picking === me) picking = 0; linkState(); }
   };
   $('reconnect').onclick = async () => { if (device) start(device); };
   let other = false;
