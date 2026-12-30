@@ -1153,6 +1153,10 @@
       const sent = j.updated;
       try {
         const r = await fetch('/api/sync', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key }, body: JSON.stringify({ journal: { day, answers: j.answers, updated: sent } }) });
+        if (r.status === 400 || r.status === 413) { // refused, e.g. too big: keep it here, say so once, go on with the other days
+          if (!syncJournal.told) { syncJournal.told = true; alertBar('The journal for ' + dateOf(day, { day: 'numeric', month: 'short' }) + ' wasn\'t accepted by the cloud copy (' + r.status + '). It is kept on this phone and will be tried again.'); }
+          continue;
+        }
         if (!r.ok) return; // tried again later
         if (j.updated === sent) { j.synced = true; write(JOURNAL, journal); }
       } catch (e) { return; }
