@@ -59,6 +59,7 @@
         rmssd: (lastWine ? 53 : 62) + ((i * 37) % 11) - 5, resp: 14.4 + ((i * 13) % 5) * 0.1, temp: ((i * 7) % 5) * 0.08, pace: 14 + ((i * 11) % 9),
         workout: hard ? [18, 45, 148] : i % 3 ? [7.5, 30, 112] : null }, 100 + i);
       journal[key] = { answers: { alcohol: wine, lateMeal: late, stress: r() < 0.3, water: r() < 0.6, read: r() < 0.5, caffeine: r() < 0.4 }, updated: 0 };
+      if (wine) journal[key].answers._amt = { alcohol: 1 + (Number(key.slice(8)) % 3) };
       const at = (h) => S.dayStart(key) + h * HOUR;
       if (hard || i % 3) journal[key].answers._acts = [hard ? { id: i + 1, type: i % 2 ? 'Run' : 'Strength', start: at(18), end: at(18.75) } : { id: i + 1, type: 'Walk', start: at(7.5), end: at(8) }];
     }

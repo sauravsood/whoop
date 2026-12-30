@@ -67,6 +67,8 @@ Each habit's published link with death rates is turned into years with `ln(ratio
 - Strength: about 15% lower risk at 30 to 60 minutes a week (Momma 2022).
 - Resting heart rate: 9% per 10 beats (Zhang 2016), against 65.
 
+The fitness level beside VO2 max uses the Cooper Institute's percentiles by age and sex, [as Garmin prints them](https://www8.garmin.com/manuals/webhelp/venu/EN-US/GUID-1FBCCD9E-19E1-4E4C-BD60-1793B5B97EB3.html): fair from the 40th, good 60th, excellent 80th, superior 95th.
+
 VO2 max and lean body mass, which WHOOP uses, are left out: ours is derived from resting heart rate and activity, which already count, and body composition isn't measured. Pace is 1 plus half the difference in years between the last 30 days and the six months.
 
 ## Sleep times from the band

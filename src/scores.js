@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 13; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 14; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -464,7 +464,7 @@
       out.busy = Object.keys(mv).filter((i) => mv[i][0] > 0.3 * mv[i][1]).map(Number);
       const own = (acts || []).filter((a) => a.end > a.start && a.start < de && a.end > ds);
       const found = workouts(d, ds, profile, out.low5).filter((f) => !own.some((a) => a.start < f.end && a.end > f.start));
-      out.workouts = own.concat(found).sort((a, b) => a.start - b.start).map((a) => {
+      out.workouts = own.filter((a) => !a.hide).concat(found).sort((a, b) => a.start - b.start).map((a) => {
         const h = histOf(day.filter((x) => x[0] >= a.start && x[0] < a.end));
         return Object.assign({}, a, { hist: h.hist, secs: Math.round(h.secs), avg: h.avg, max: h.max });
       });
@@ -828,6 +828,23 @@
     return n;
   }
 
+  // Days that meet a mark: how many in a row up to today, the longest run, and how many in all.
+  // Today only counts once it meets the mark. It ends a run only when its score is final (`known`), like a recovery.
+  function runs(days, today, hit, known) {
+    const has = {}; let total = 0; days.forEach((d) => { if (d.day <= today && hit(d)) { has[d.day] = true; total++; } });
+    const t = days.find((d) => d.day === today); let now = 0, k = has[today] || (known && t && known(t)) ? today : addDays(today, -1); while (has[k]) { now++; k = addDays(k, -1); }
+    let best = 0; Object.keys(has).forEach((q) => { if (has[addDays(q, -1)]) return; let n = 0, x = q; while (has[x]) { n++; x = addDays(x, 1); } best = Math.max(best, n); });
+    return { now, best, total };
+  }
+  // Fitness level for age and sex from the Cooper Institute's ratings, as Garmin prints them: fair from the 40th
+  // percentile, good 60th, excellent 80th, superior 95th. Ages 20 to 79.
+  const VO2_LEVELS = { m: [[41.7, 45.4, 51.1, 55.4], [40.5, 44, 48.3, 54], [38.5, 42.4, 46.4, 52.5], [35.6, 39.2, 43.4, 48.9], [32.3, 35.5, 39.5, 45.7], [29.4, 32.3, 36.7, 42.1]],
+    f: [[36.1, 39.5, 43.9, 49.6], [34.4, 37.8, 42.4, 47.4], [33, 36.3, 39.7, 45.3], [30.1, 33, 36.7, 41.1], [27.5, 30, 33, 37.8], [25.9, 28.1, 30.9, 36.7]] };
+  function vo2Level(v, age, sex) {
+    const t = VO2_LEVELS[sex], q = t && age >= 20 && age < 80 ? t[Math.floor(age / 10) - 2] : null;
+    return v == null || !q ? null : ['Poor', 'Fair', 'Good', 'Excellent', 'Superior'][q.filter((x) => v >= x).length];
+  }
+
   // ---------- body age ----------
   // Published differences in death rates between groups of people, turned into
   // years: the risk of dying doubles about every 8 years of adult life, so
@@ -889,7 +906,7 @@
   }
 
   const api = { VERSION, impactBy, dayKey, dayStart, addDays, dayWindow, analyzeDay, finalize, impact, hrMaxOf, vo2Of, dayCalories, strainOf, caloriesOf,
-    recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, usual, stageProbs, stagesOf, bodyAge, healthYears, strengthOf, baseline, stressOf, targetOf, week, streak, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
+    recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, usual, stageProbs, stagesOf, bodyAge, healthYears, strengthOf, baseline, stressOf, targetOf, week, streak, runs, vo2Level, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StrapScores = api;
 })(typeof window !== 'undefined' ? window : globalThis);
