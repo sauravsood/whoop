@@ -366,4 +366,10 @@
     importFiles, upload, restore,
   });
   load().then(() => { if (Object.keys(store).length) tell(Object.keys(byDay)); restore().catch(() => {}).then(() => upload().catch(() => {})); });
+  // A page left open also picks up rows added in the cloud: on coming back on screen, at most every 30 minutes.
+  let lastPull = Date.now();
+  if (root.document) root.document.addEventListener('visibilitychange', () => {
+    if (root.document.visibilityState !== 'visible' || Date.now() - lastPull < 30 * 60000) return;
+    lastPull = Date.now(); restore().catch(() => {});
+  });
 })(typeof window !== 'undefined' ? window : globalThis);

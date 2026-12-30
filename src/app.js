@@ -589,7 +589,8 @@
       const rc = [['Green', COL.good, (v) => v >= 67], ['Yellow', COL.mid, (v) => v >= 34 && v < 67], ['Red', COL.low, (v) => v < 34]].map((q) => [q[0], q[1], a.filter((d) => d.recovery != null && q[2](d.recovery)).length]), some = rc.some((q) => q[2]), J = allJournal();
       const imp = CATALOG.reduce((x, g) => x.concat(g[1]), []).concat(sample ? [] : read(ITEMS, []), whoopItems()).map((q) => [q[1], S.impact(a, J, q[0])]).filter((r) => r[1].diff != null && r[1].clear).sort((x, y) => Math.abs(y[1].diff) - Math.abs(x[1].diff)).slice(0, 5), first = (allDays().find((d) => d.hrMin || d.sleep) || { day: today }).day.slice(0, 7), zn = [0, 1, 2, 3, 4].map((i) => a.reduce((x, d) => x + zpart(d, i), 0));
       return '<div class="day" style="margin:-6px 0 14px"><button data-mon="1" aria-label="Earlier month"' + (mo <= first ? ' disabled' : '') + '>' + ic('back') + '</button><span>' + dt.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) + '</span><button data-mon="-1" aria-label="Later month"' + (monthBack ? '' : ' disabled') + '>' + ic('next') + '</button></div>' +
-        (!a.length ? card('', '<p class="sub">Nothing recorded in this month.</p>') : card('Recovery days', some ? '<div class="bb">' + rc.map((q) => (q[2] ? '<i style="flex:' + q[2] + ';background:' + q[1] + '"></i>' : '')).join('') + '</div>' + rc.map((q) => '<div class="bl1"><u style="background:' + q[1] + '"></u><b class="num">' + q[2] + 'x</b> ' + q[0] + '</div>').join('') : '<p class="sub">Recovery starts after 4 nights.</p>') +
+        (!a.length ? card('', '<p class="sub">Nothing recorded in this month.</p>' + (() => { const wl = allDays().filter((d) => d.from === 'whoop' && d.day.slice(0, 7) < mo).pop(); if (!wl) return '';
+          const back = (p2[0] - +wl.day.slice(0, 4)) * 12 + (p2[1] - +wl.day.slice(5, 7)) - monthBack; return '<button class="ghost" data-mon="' + back + '" style="margin-top:12px">WHOOP\'s months, up to ' + new Date(wl.day.slice(0, 7) + '-15T12:00:00').toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) + '</button>'; })()) : card('Recovery days', some ? '<div class="bb">' + rc.map((q) => (q[2] ? '<i style="flex:' + q[2] + ';background:' + q[1] + '"></i>' : '')).join('') + '</div>' + rc.map((q) => '<div class="bl1"><u style="background:' + q[1] + '"></u><b class="num">' + q[2] + 'x</b> ' + q[0] + '</div>').join('') : '<p class="sub">Recovery starts after 4 nights.</p>') +
           box('Recovery', ['recovery', 'hrv', 'rhr', 'resp']) + box('Sleep', ['sleepPct', 'asleep', 'consistency', 'efficiency']) + box('Strain', ['strain', 'steps', 'kcal']) + (zn.some((v) => v) ? zoneCard(zn) : '') +
           card('What moved your recovery', imp.length ? imp.map((r) => '<div class="q"><span>' + esc(r[0]) + '</span><b class="num" style="color:' + (r[1].diff > 0 ? COL.teal : COL.warn) + '">' + (r[1].diff > 0 ? '+' : '−') + Math.abs(r[1].diff) + '%</b></div>').join('') : '<p class="sub">Needs journal answers: 5 "yes" and 5 "no" days in the month, with a clear difference.</p>') + '<p class="note">' + a.length + (a.length === 1 ? ' day' : ' days') + ' with data. The small number is the month before. Averages of strain, steps and calories leave out today and days with under 10 hours recorded.</p>' + whoopNote(a));
     },
@@ -1177,6 +1178,7 @@
   function setSample(on, first) { // first: what a new wearer sees after one night (#first)
     sample = on ? Object.assign(window.StrapSample.month(sampleDay(), first ? 0 : 60), { cache: {}, first }) : null; sOpt = null; howOff = false; loading = true; days = []; view = liveDay(); show('today'); setTimeout(() => refresh(), 30); }
   document.addEventListener('click', (e) => {
+    const wd = e.target.closest('[data-wday]'); if (wd && $('screen').contains(wd)) { wview = wd.dataset.wday; return show('whoopDay'); } // a WHOOP day, from a table row or a button
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'status') return show('band');
     if (b.dataset.back) return goBack();
@@ -1184,7 +1186,6 @@
     if (b.dataset.tab) { if (b.dataset.tab === 'breathe') breathe.kind = 'calm'; show(b.dataset.tab); const to = b.dataset.to && $(b.dataset.to); if (to) to.scrollIntoView({ block: 'center' }); return; }
     if (b.dataset.go) { view = S.addDays(view, Number(b.dataset.go)); if (view > today) view = today; render(); return sweep(); }
     if (!$('screen').contains(b)) return;
-    if (b.dataset.wday) { wview = b.dataset.wday; return show('whoopDay'); }
     if (b.dataset.jday) { view = b.dataset.jday; return tab === 'journal' ? render() : show('journal'); }
     if (b.dataset.shift) { spanBack = Math.max(0, spanBack + Number(b.dataset.shift)); return render(); }
     if (b.dataset.stage) { stageOn = stageOn === b.dataset.stage ? null : b.dataset.stage; return render(); }
