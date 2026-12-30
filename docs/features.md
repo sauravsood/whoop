@@ -38,11 +38,13 @@ Screens were compared with the App Store screenshots of 29 December 2026, WHOOP'
 | Strain | Muscle load, Strength Trainer | Not possible to match | WHOOP works it out from movement with a private method and exercise library |
 | Strain | Start, log, detect and name activities | Close | Fewer sports; detection from heart rate, and walks from steady steps with a raised heart rate |
 | Health | Health Monitor ranges: breathing, resting rate, HRV, skin temperature | Estimated | Tiles with your usual range, skin temperature from your baseline, as in [D](https://www.youtube.com/watch?v=nImOMdxnC_k) |
-| Health | Live heart rate on the Health page | Close | Number only; WHOOP also shows the zone and a moving line |
+| Health | Live heart rate on the Health page, with zone and a line of the last five minutes | Close | The look of WHOOP's line was not copied exactly |
 | Health | Health report for 30 and 180 days | Close | Shared as text, WHOOP makes a PDF |
 | Health | Fitness level for VO2 max | Our own | Cooper Institute ratings by age and sex; not confirmed in WHOOP |
 | Health | Blood oxygen | Not possible yet | The band sends a raw value whose meaning isn't public |
-| Health | Healthspan: body age, pace of aging, contributors by group with 6-month and 30-day marks, body age against your age | Estimated | The ends of each scale are ours. Weekly update and layout as in WHOOP; own method from published studies; six months of habits, pace over 30 days, as in WHOOP; no VO2 max (ours comes from resting rate and activity, which are already counted) or lean body mass |
+| Health | Healthspan: body age, pace of aging, contributors by group with 6-month and 30-day marks, body age against your age | Estimated | The ends of each scale are ours. Weekly update and layout as in WHOOP; own method from published studies, now with VO2 max and lean body mass; six months of habits, pace over 30 days, as in WHOOP; no VO2 max (ours comes from resting rate and activity, which are already counted) or lean body mass |
+| Profile | Name, level, day streak, body age, achievements, highlights for 1M, 3M and all time (three rings, streaks, notable stats), activity summary with Show all | Matched | Checked beside a member's own screenshots. A level for every 25 recoveries is our reading of WHOOP's rule. Referrals are left out |
+| Profile | Year in Review: overview, sleep, recovery, strain and Healthspan comparison | Matched | Same source. The year runs from 1 December to 30 November, found by matching a member's totals. WHOOP's average day strain can't be reproduced from its own daily scores |
 | Health | VO2 max | Estimated | Jurca 2005 from sleeping heart rate, activity, sex, age, height and weight; weekly after 14 nights in 21 days, as in WHOOP |
 | Health | ECG, blood pressure | Not possible | Other hardware and medical clearance |
 | Health | Cycle and pregnancy insights, blood tests | Not possible from the band alone | Need cycle entries or a lab |
