@@ -183,7 +183,8 @@ t('far-off breathing or skin temperature lowers recovery and never raises it', (
 });
 t('movement joins the sleep stages when most of the night has it', () => {
   const ds = S.dayStart(K), night = (upTo) => { const a = []; for (let x = ds - H; x < ds + upTo * H; x += 1000) { const up = x >= ds + 3 * H && x < ds + 3.2 * H; a.push([x, up ? Math.sin(x / 1300) : 0.001 * ((x / 1000) % 2), 0, 1]); } return a; };
-  const go = (accel) => S.analyzeDay(K, Object.assign({}, full, { accel }), P).sleep, a = go(night(9)), b = go(night(2)), c = go([]);
+  const go = (accel) => S.analyzeDay(K, Object.assign({}, full, { accel }), P).sleep, off = go(night(9)); S.MOVE.on = true; const a = go(night(9)), b = go(night(2)), c = go([]); S.MOVE.on = false;
+  assert.strictEqual(off.by, 'hr', 'off until it is right on this band'); assert.strictEqual(off.stages, c.stages);
   assert.strictEqual(a.by, 'move'); assert.strictEqual(b.by, 'hr'); assert.strictEqual(b.stages, c.stages);
   const i = Math.round((ds + 3.1 * H - a.bed) / 30000); assert.strictEqual(a.stages[i], 'w', 'twelve restless minutes read as awake');
   const m = S.moves(night(9), ds, 480); assert.ok(m[10][0] === 0 && m[370][1] > 0.8); assert.strictEqual(S.moves(night(2), ds, 960), null);
