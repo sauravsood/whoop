@@ -80,3 +80,12 @@ The band marks each second as awake, still, asleep or up. Its asleep marks set w
 
 `tools/check-beats.js` compares the pattern of beat-to-beat changes with breathing and with detection noise. Breathing repeats after one breath, noise doesn't. On the first real night the pattern was mostly breathing. In a simulation, the mixes that fitted best had 0 to 10% of the reading coming from noise. There is no chest-strap recording to compare with, so this is a consistency check and not a validation.
 
+## What shaped your night
+
+Fixed rules, no AI. Hours, efficiency, stress asleep and consistency use the poor / sufficient / optimal thresholds above. The rest are our own choices:
+
+- Restorative sleep (deep and REM) helps when its share of the night reaches the low end of your usual range, and holds back when it is more than 7 points below it. With fewer than 4 earlier nights the low end is 35%, the sum of the low ends WHOOP gives for adults (deep 15%, REM 20%).
+- Falling asleep helps up to 20 minutes and holds back above 45.
+- Sleep debt shows from 15 minutes and holds back from 45.
+
+Your usual range is the average of the last 30 days give or take one standard deviation, from 4 earlier nights on. The range for light (45 to 55%) and awake (2 to 8%) before that is our spread around the single figures WHOOP gives (about 50% and 5%).

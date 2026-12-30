@@ -20,6 +20,8 @@ Screens were compared with the App Store screenshots of 29 December 2026 and WHO
 | Sleep | Page, four parts, poor / sufficient / optimal | Matched | Same thresholds |
 | Sleep | Sleep Performance, consistency, need, debt | Estimated | Private weights |
 | Sleep | Awake, light, deep, REM, restorative sleep, latency, wake events | Estimated | From heart rate, 68% right against sleep-lab nights; not tested on this band |
+| Sleep | Each stage against a typical range, tap a stage to see it on the heart rate, restorative sleep over the week, metrics with usual ranges ([source](https://www.whoop.com/us/en/thelocker/app-update-sleep-details-page/)) | Close | Your own range after 4 earlier nights. Until then the shares [WHOOP gives for adults](https://www.whoop.com/thelocker/average-sleep-stages-time) |
+| Sleep | What helped and held back the night | Our own | Fixed rules, listed in scores.md |
 | Sleep | Sleep planner with goals and bedtime | Close | No vibrating alarm |
 | Sleep | Naps | Estimated | Need the band's stored history |
 | Strain | Page, zones, strength time, steps, target | Matched | Same zone limits |

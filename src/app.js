@@ -154,6 +154,7 @@
     let g = '';
     (o.grid || [lo, (lo + hi) / 2, hi]).forEach((v) => { g += '<line x1="' + L + '" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="#fff" stroke-opacity=".09"/><text x="' + (L - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + (hi - lo < 6 ? Math.round(v * 10) / 10 : Math.round(v)) + '</text>'; });
     if (o.usual) g += '<rect x="' + L + '" width="' + (W - L) + '" y="' + y(Math.min(hi, o.usual[1])) + '" height="' + (y(Math.max(lo, o.usual[0])) - y(Math.min(hi, o.usual[1]))) + '" fill="#fff" fill-opacity=".06"/>';
+    (o.spans || []).forEach((q) => { g += '<rect x="' + (L + (W - L) * q[0]).toFixed(1) + '" width="' + Math.max(1.5, (W - L) * (q[1] - q[0])).toFixed(1) + '" y="' + T + '" height="' + (H - B - T) + '" fill="' + o.spanColor + '" fill-opacity=".3"/>'; });
     const label = (p, i, top) => { if (o.values && p.v != null) g += '<text class="vl" x="' + x(i) + '" y="' + top + '" text-anchor="middle">' + o.values(p.v) + '</text>'; };
     if (o.type === 'bar') {
       const w = Math.min(26, ((W - L) / n) * 0.72);
@@ -213,14 +214,61 @@
   }
 
   // Sleep stages as steps through the night.
-  function hypnogram(s) {
+  function hypnogram(s, only) {
     if (!s.stages) return '<p class="sub">Needs at least 80% of the night recorded.</p>';
     const W = 340, y = { w: 12, r: 40, l: 68, d: 96 }, n = s.stages.length, x = (i) => (W * i) / n, runs = [];
     for (let i = 0; i < n; i++) { const c = s.stages[i], q = runs[runs.length - 1]; if (q && q[0] === c) q[2] = i + 1; else runs.push([c, i, i + 1]); }
-    return '<div class="chart" role="img" aria-label="Sleep stages through the night"><svg viewBox="0 0 ' + W + ' 128">' + runs.map((r, k) => (k ? '<line x1="' + x(r[1]) + '" x2="' + x(r[1]) + '" y1="' + (y[runs[k - 1][0]] + 7) + '" y2="' + (y[r[0]] + 7) + '" stroke="#fff" stroke-opacity=".16"/>' : '') + '<rect x="' + x(r[1]) + '" y="' + y[r[0]] + '" width="' + Math.max(1.2, x(r[2]) - x(r[1])) + '" height="14" rx="2" fill="' + STAGE[r[0]][1] + '"/>').join('') +
+    return '<div class="chart" role="img" aria-label="Sleep stages through the night"><svg viewBox="0 0 ' + W + ' 128">' + runs.map((r, k) => (k ? '<line x1="' + x(r[1]) + '" x2="' + x(r[1]) + '" y1="' + (y[runs[k - 1][0]] + 7) + '" y2="' + (y[r[0]] + 7) + '" stroke="#fff" stroke-opacity=".16"/>' : '') + '<rect x="' + x(r[1]) + '" y="' + y[r[0]] + '" width="' + Math.max(1.2, x(r[2]) - x(r[1])) + '" height="14" rx="2" fill="' + STAGE[r[0]][1] + '"' + (only && only !== r[0] ? ' opacity=".22"' : '') + '/>').join('') +
       '<text x="0" y="126">' + clock(s.bed) + '</text><text x="' + W + '" y="126" text-anchor="end">' + clock(s.wake) + '</text></svg></div>';
   }
   const barRow = (name, color, min, share, sub) => '<div class="st5"><div><u style="background:' + color + '"></u>' + name.toUpperCase() + '<em>' + sub + '</em><span class="num">' + hm(min) + '</span></div><div class="bar"><i style="width:' + Math.max(0, Math.min(100, share)) + '%;background:' + color + '"></i></div></div>';
+
+  // ---------- one night, read the way WHOOP reads it ----------
+  // Shares of the night WHOOP gives for healthy adults: light about 50%, REM 20 to 25%, deep 15 to 25%, awake about 5%.
+  // They stand in until four nights give your own range.
+  const ADULT = { w: [2, 8], l: [45, 55], d: [15, 25], r: [20, 25] };
+  const STAGE_ABOUT = { w: 'Short wake-ups are normal, and most are forgotten by morning.', l: 'It is the bridge between the other stages, and the largest part of any night.', d: 'This is when the body repairs itself. Most of it comes early in the night.', r: 'This is when the brain sorts memories and learning. Most of it comes towards morning.' };
+  let stageOn = null;
+  const share = (s, c) => (100 * s.min[c]) / (s.stages.length / 2);
+  function stageRange(c) { const u = S.usual(days, view, (d) => (d.sleep && d.sleep.min ? share(d.sleep, c) : null), 1.5); return u.lo != null ? { lo: u.lo, hi: u.hi, own: true } : { lo: ADULT[c][0], hi: ADULT[c][1], own: false, n: u.n }; }
+  const against = (v, q) => (Math.round(v) < Math.round(q.lo) ? 'Below' : Math.round(v) > Math.round(q.hi) ? 'Above' : 'In range');
+  function stageRows(s) {
+    return ['w', 'l', 'd', 'r'].map((c) => {
+      const v = share(s, c), q = stageRange(c), on = stageOn === c;
+      const hr = on ? S.mean(s.curve.filter((x, i) => x != null && s.stage5 && s.stage5[i] === c)) : null;
+      return '<button class="st5 sr' + (on ? ' on' : '') + '" data-stage="' + c + '" aria-pressed="' + on + '"><div><u style="background:' + STAGE[c][1] + '"></u>' + STAGE[c][0].toUpperCase() + '<em>' + against(v, q) + '</em><em class="pc">' + n0(v) + '%</em><span class="num">' + hm(s.min[c]) + '</span></div><div class="rb"><i style="width:' + Math.min(100, v) + '%;background:' + STAGE[c][1] + '"></i><b style="left:' + q.lo + '%;width:' + Math.min(100 - q.lo, q.hi - q.lo) + '%"></b></div>' +
+        (on ? '<p class="sub">' + (q.own ? 'Your usual is ' : 'Most adults get ') + n0(q.lo) + ' to ' + n0(q.hi) + '% of the night.' + (hr > 0 ? ' Your heart rate averaged ' + n0(hr) + ' bpm here.' : '') + ' ' + STAGE_ABOUT[c] + '</p>' : '') + '</button>';
+    }).join('');
+  }
+  function stageSpans(s) { // where the chosen stage was, as shares of the night
+    const out = [], n = s.stages ? s.stages.length : 0;
+    if (stageOn) for (let i = 0; i < n; i++) if (s.stages[i] === stageOn) { const q = out[out.length - 1]; if (q && q[1] === i / n) q[1] = (i + 1) / n; else out.push([i / n, (i + 1) / n]); }
+    return out;
+  }
+  // What helped and what held the night back. Each line is a fixed rule on a real number.
+  function nightRead(d) {
+    const s = d.sleep, out = [], add = (l, name, text) => { if (l != null) out.push([l, name, text]); };
+    if (!s || s.asleep == null) return out;
+    if (d.hoursPct != null) { const gap = d.need.total - s.asleep; add(S.levelOf('hours', d.hoursPct), 'Hours', d.hoursPct < 85 ? hm(gap) + ' short of the ' + hm(d.need.total) + ' you needed.' : gap > 5 ? hm(s.asleep) + ' of the ' + hm(d.need.total) + ' you needed.' : 'You got the ' + hm(d.need.total) + ' you needed.'); }
+    if (d.efficiency != null) add(S.levelOf('efficiency', d.efficiency), 'Efficiency', 'You slept ' + n0(d.efficiency) + '% of your time in bed.');
+    if (s.min) { // stages are estimates, so only a clear gap counts
+      const v = share(s, 'd') + share(s, 'r'), u = S.usual(days, view, (x) => (x.sleep && x.sleep.min ? share(x.sleep, 'd') + share(x.sleep, 'r') : null), 3), lo = u.lo != null ? u.lo : 35;
+      add(v >= lo ? 2 : v >= lo - 7 ? 1 : 0, 'Restorative sleep', hm(s.min.d + s.min.r) + ' of deep and REM, about ' + n0(v) + '% of the night.');
+    }
+    if (d.sleepStress) add(S.levelOf('stress', d.sleepStress.pct), 'Stress asleep', d.sleepStress.pct ? 'High for ' + n0(d.sleepStress.pct) + '% of the night.' : 'Never high during the night.');
+    if (s.latency != null) add(s.latency <= 20 ? 2 : s.latency <= 45 ? 1 : 0, 'Falling asleep', 'It took about ' + words(s.latency) + '.');
+    if (d.consistency != null) add(S.levelOf('consistency', d.consistency), 'Consistency', 'Your sleep and wake times were ' + n0(d.consistency) + '% alike over four days.');
+    if (d.need.debt >= 15) add(d.need.debt >= 45 ? 0 : 1, 'Sleep debt', 'You started the night ' + hm(d.need.debt) + ' behind.');
+    return out.sort((a, b) => b[0] - a[0]);
+  }
+  function nightCard(d) {
+    const l = nightRead(d); if (!l.length) return '';
+    const tag = [['Held you back', 'b'], ['Room to improve', 'k'], ['Helped', 'g']], n = days.filter((x) => x.day < view && x.sleep && x.sleep.min).length;
+    return '<section class="card nr"><h2>What shaped your night</h2>' + [2, 1, 0].map((k) => { const a = l.filter((x) => x[0] === k); return a.length ? '<h4 class="' + tag[k][1] + '">' + tag[k][0] + '</h4>' + a.map((x) => '<div><b>' + x[1] + '</b><span>' + x[2] + '</span></div>').join('') : ''; }).join('') +
+      (n < 4 ? '<p class="note">After 4 earlier nights, this compares you with your own usual' + (d.consistency == null ? ', and consistency joins in' : '') + '.</p>' : '') + '</section>';
+  }
+  // A row of the night with your usual range beneath its name.
+  function rangeRow(o, pick, v, fmt, min) { const u = S.usual(days, view, pick, min); return row(Object.assign(o, { value: v == null ? '--' : fmt(v), sub: v != null && u.lo != null ? 'Usual ' + fmt(u.lo) + ' to ' + fmt(u.hi) : o.sub })); }
 
   // ---------- why a number is missing ----------
   // Nights gathered towards the first recovery score: [nights so far, nights needed].
@@ -355,7 +403,8 @@
     sleep() {
       const d = dayOf(view);
       return hero({ frac: d.sleepPct == null ? null : d.sleepPct / 100, color: COL.sleep, text: d.sleepPct == null ? '--' : d.sleepPct + '<small>%</small>', label: 'Sleep performance', level: d.sleepPct == null ? null : S.levelOf('perf', d.sleepPct), sub: '' }) +
-        '<section class="card rows notch">' + SLP.map(([k, id]) => row({ icon: MET[k].icon, name: MET[k].name, extra: levels(S.levelOf(id, MET[k].get(d))), value: val(k, d), metric: k })).join('') + LV + '</section>' + gbox(sleepText(d), 'Dive into my sleep', 'sleepMore');
+        '<section class="card rows notch">' + SLP.map(([k, id]) => row({ icon: MET[k].icon, name: MET[k].name, extra: levels(S.levelOf(id, MET[k].get(d))), value: val(k, d), metric: k })).join('') + LV + '</section>' + gbox(sleepText(d), 'Dive into my sleep', 'sleepMore') +
+        (d.sleep && d.sleep.min ? '<button class="card pv" data-tab="sleepMore"><span class="lab">Sleep stages ' + ic('next') + '</span>' + hypnogram(d.sleep) + '<span class="pvs">' + ['w', 'l', 'd', 'r'].map((c) => '<span><u style="background:' + STAGE[c][1] + '"></u>' + STAGE[c][0] + '<b class="num">' + hm(d.sleep.min[c]) + '</b></span>').join('') + '</span></button>' : '') + nightCard(d);
     },
     recovery() {
       const d = dayOf(view), ln = learning(d);
@@ -371,9 +420,19 @@
       const d = dayOf(view), s = d.sleep, t = (x) => { const e = new Date(x); return pad(e.getHours()) + ':' + pad(e.getMinutes()); };
       let h = '<section class="card two"><div><div class="lab">Hours of sleep</div><div class="num">' + hm(s && s.asleep) + '</div></div><div style="text-align:right"><div class="lab">Needed last night</div><div class="num">' + hm(d.need.total) + '</div></div></section>';
       if (s) {
-        h += card('Sleep stages', hypnogram(s) + (s.min ? ['w', 'l', 'd', 'r'].map((c) => barRow(STAGE[c][0], STAGE[c][1], s.min[c], (100 * s.min[c]) / (s.stages.length / 2), Math.round((100 * s.min[c]) / (s.stages.length / 2)) + '%')).join('') + (s.lay ? '<p class="note">Awake means after you first fell asleep. The ' + words(s.lay) + ' lying still before that count as time in bed, not as a stage.</p>' : '') + '<p class="note">Estimated from heart rate alone. Against sleep-lab recordings the method gets 68% of moments right.</p>' : ''));
-        h += '<section class="card rows" style="margin-top:0"><h2 style="padding-top:12px">The night</h2>' + row({ icon: 'moon', name: 'Time in bed', sub: clock(s.bed - (s.lay || 0) * MIN) + ' to ' + clock(s.wake), value: hm(d.inBed) }) + mrow('restore', d) + row({ icon: 'clock', name: 'Time to fall asleep', value: s.latency == null ? '--' : words(s.latency) }) + row({ icon: 'sun', name: 'Wake events', value: s.wakes == null ? '--' : s.wakes }) + mrow('resp', d) + mrow('debt', d, { name: 'Debt left for tonight' }) + '</section>';
-        h += card('Heart rate asleep', chart({ name: 'Heart rate while asleep', type: 'line', color: COL.sleep, pts: s.curve.map((v, i) => ({ v, label: clock(s.bed + i * 5 * MIN), tip: v + ' bpm' })), ticks: [[0, clock(s.bed)], [s.curve.length - 1, clock(s.wake)]] }));
+        if (!s.min) stageOn = null;
+        const own = s.min && stageRange('d').own;
+        h += card('Sleep stages', hypnogram(s, stageOn) + (s.min ? stageRows(s) + '<div class="legend"><i class="rk"></i>' + (own ? 'Your usual range, last 30 days' : 'Usual for adults, until you have 4 earlier nights') + '</div>' + (s.lay ? '<p class="note">Awake means after you first fell asleep. The ' + words(s.lay) + ' lying still before that count as time in bed, not as a stage.</p>' : '') + '<p class="note">Estimated from heart rate alone. Against sleep-lab recordings the method gets 68% of moments right.</p>' : ''));
+        const beats = s.curve.filter((v) => v != null);
+        h += card('Heart rate asleep' + (stageOn ? ': ' + STAGE[stageOn][0] : ''), chart({ name: 'Heart rate while asleep', type: 'line', color: COL.sleep, spans: stageSpans(s), spanColor: stageOn && STAGE[stageOn][1], pts: s.curve.map((v, i) => ({ v, label: clock(s.bed + i * 5 * MIN), tip: v + ' bpm' })), ticks: [[0, clock(s.bed)], [s.curve.length - 1, clock(s.wake)]] }) + (beats.length ? '<div class="two" style="margin-top:12px"><div><div class="lab">Lowest</div><div class="num">' + n0(Math.min(...beats)) + '</div></div><div style="text-align:center"><div class="lab">Average</div><div class="num">' + n0(S.mean(beats)) + '</div></div><div style="text-align:right"><div class="lab">Highest</div><div class="num">' + n0(Math.max(...beats)) + '</div></div></div>' : ''));
+        const wph = (x) => (x.sleep && x.sleep.wakes != null && x.sleep.asleep ? x.sleep.wakes / (x.sleep.asleep / 60) : null), w1 = wph(d);
+        h += '<section class="card rows" style="margin-top:0"><h2 style="padding-top:12px">The night</h2>' + row({ icon: 'moon', name: 'Time in bed', sub: clock(s.bed - (s.lay || 0) * MIN) + ' to ' + clock(s.wake), value: hm(d.inBed) }) +
+          rangeRow({ icon: 'moon', name: 'Restorative sleep', metric: 'restore' }, MET.restore.get, MET.restore.get(d), hm, 10) +
+          rangeRow({ icon: 'bars', name: 'Sleep efficiency', metric: 'efficiency' }, MET.efficiency.get, d.efficiency, MET.efficiency.fmt, 1) +
+          rangeRow({ icon: 'sun', name: 'Wake events per hour', sub: s.wakes == null ? '' : s.wakes + ' in the night' }, wph, w1, n1, 0.2) +
+          rangeRow({ icon: 'clock', name: 'Time to fall asleep' }, sl('latency'), s.latency, words, 3) +
+          rangeRow({ icon: 'lungs', name: 'Respiratory rate', metric: 'resp' }, MET.resp.get, MET.resp.get(d), n1, 0.2) + mrow('debt', d, { name: 'Debt left for tonight', arrow: undefined }) + '</section>';
+        if (days.filter((x) => x.day <= view && x.day > S.addDays(view, -7) && MET.restore.get(x) != null).length > 1) h += card('Restorative sleep this week', trend('restore', 7, view));
         if (d.sleepStress) h += card('Stress asleep', stressChart(d.sleepStress.curve, (i) => s.bed + i * 5 * MIN, [[0, clock(s.bed)], [s.curve.length - 1, clock(s.wake)]]));
       }
       h += needCard('Sleep you needed', d.need);
@@ -681,6 +740,7 @@
     if (b.dataset.tab) { if (b.dataset.tab === 'breathe') breathe.kind = 'calm'; return show(b.dataset.tab); }
     if (b.dataset.go) { view = S.addDays(view, Number(b.dataset.go)); if (view > today) view = today; render(); return sweep(); }
     if (!$('screen').contains(b)) return;
+    if (b.dataset.stage) { stageOn = stageOn === b.dataset.stage ? null : b.dataset.stage; return render(); }
     if (b.dataset.metric) { if (tab === 'metric') metric = b.dataset.metric; else { const m = metric; metric = b.dataset.metric; show('metric'); stack[stack.length - 1][1] = m; } }
     else if (b.dataset.act) { actOpen = b.dataset.act; show('activity'); }
     else if (b.dataset.seen) { const d = dayOf(view), n = [d.strain != null && d.target, d.recovery != null, d.sleepPct != null].filter(Boolean).length; for (let i = 0; i < n; i++) if (!seen.has(d.day + i + n)) { seen.add(d.day + i + n); break; } render(); }

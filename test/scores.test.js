@@ -160,4 +160,10 @@ t('band sleep: a lingering "up" at rest is not time awake, a real one is; lying 
   const rest = go(51, 0.006), awake = go(68, 0.2);
   near(awake.min.w, 25, 2); assert.ok(rest.min.w < 8, String(rest.min.w)); near(rest.latency, 30, 2); near((rest.bed - ds) / 6e4, 30, 1);
 });
+t('usual range: nothing before four earlier days, then mean and spread without the day itself', () => {
+  const ds = [10, 12, 14, 16, 99].map((v, i) => ({ day: '2026-03-0' + (i + 1), v })), pick = (d) => d.v;
+  assert.deepStrictEqual(S.usual(ds, '2026-03-04', pick), { n: 3, lo: null, hi: null });
+  const u = S.usual(ds, '2026-03-05', pick); near((u.lo + u.hi) / 2, 13, 0.01); assert.ok(u.hi < 17 && u.lo > 9);
+  assert.strictEqual(S.usual(ds, '2026-03-05', pick, 5).hi, 18);
+});
 console.log(n + ' passed');

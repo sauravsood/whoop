@@ -78,5 +78,14 @@ const OUT = process.env.SHOTS || '/tmp';
   for (const [st, card] of [['new', true], ['tap', true], ['finding', false], ['live', false]]) { await p.evaluate((x) => { document.body.dataset.band = x; dispatchEvent(new Event('strap:link')); }, st); assert.strictEqual(!!(await p.$('#goConnect')), card, st); }
   const cached = await p.evaluate(() => Object.keys(localStorage)); await p.reload(); await p.waitForTimeout(500);
   assert.ok(!(await p.evaluate(() => document.body.classList.contains('loading'))), 'saved days show at once ' + cached); console.log('ok   connect card follows the band, saved days show at once');
+  // One night still reads as an analysis; more nights bring your own range.
+  p = await open('#first'); await p.waitForFunction(() => /\d/.test(document.querySelector('.dial .n').textContent), null, { timeout: 30000 });
+  await go(p, 'sleep'); assert.match(await p.textContent('.nr'), /Helped|Room to improve|Held you back/); assert.match(await p.textContent('.nr'), /After 4 earlier nights/);
+  await p.click('.pv'); assert.match(await p.textContent('#screen'), /Usual for adults/);
+  await p.click('[data-stage="d"]'); assert.match(await p.textContent('[data-stage="d"]'), /Most adults get 15 to 25%/); assert.ok(await p.$('.chart[data-c] rect[fill-opacity=".3"]'), 'deep sleep is marked on the heart rate'); await fits(p, 'stage');
+  await p.click('[data-stage="d"]'); assert.ok(!(await p.$('.sr.on')), 'a second tap closes it');
+  p = await open('#sample'); await p.waitForFunction(() => /\d/.test(document.querySelector('.dial .n').textContent), null, { timeout: 30000 });
+  await go(p, 'sleepMore'); assert.match(await p.textContent('#screen'), /Your usual range/); assert.match(await p.textContent('#screen'), /Usual \d/);
+  console.log('ok   sleep analysis: one night, stage tap, own range later');
   assert.deepStrictEqual(errors, []); await browser.close();
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

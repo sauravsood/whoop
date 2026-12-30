@@ -159,6 +159,15 @@
   .lp { display:block; margin-top:8px; } .lp .bar { height:5px; } .lp .bar i { background:#c3cace; } .lp span { display:block; margin-top:7px; font-size:13px; line-height:17px; color:var(--dim); }
   .orb .num small { font-size:24px; color:var(--dim); }
   p, .sub, .gbox, .ins p { text-wrap:pretty; } .big .s, .big .l { text-wrap:balance; }
+  /* a night in detail */
+  button.st5 { display:block; width:100%; padding:0; background:none; color:#fff; text-align:left; border-radius:0; } button.st5:active { transform:none; } .st5.sr { margin-top:15px; } .st5 .pc { margin-left:0; min-width:34px; text-align:right; }
+  .st5 .sub { margin-top:11px; font-weight:500; } .st5 em { font-size:12px; }
+  .rb { position:relative; height:6px; margin-top:9px; border-radius:3px; background:rgba(255,255,255,.12); } .rb i { display:block; height:100%; border-radius:3px; } .rb b { position:absolute; top:-4px; height:14px; border:1.5px dashed rgba(255,255,255,.62); border-radius:4px; }
+  .legend i.rk { width:18px; height:11px; border:1.5px dashed rgba(255,255,255,.62); border-radius:3px; flex:none; } .st5 + .legend { margin-top:18px; }
+  .pv { display:block; width:100%; text-align:left; color:#fff; } .pv .lab { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; } .pv .lab svg { width:13px; height:13px; color:var(--dim); }
+  .pvs { display:grid; grid-template-columns:repeat(4,auto); justify-content:space-between; margin-top:12px; font-size:12px; line-height:16px; color:var(--dim); font-weight:500; } .pvs u { display:inline-block; width:8px; height:8px; border-radius:3px; margin-right:5px; } .pvs b { display:block; color:#fff; font-size:19px; line-height:24px; margin-top:2px; }
+  .nr h4 { margin:16px 0 2px; font-size:12px; line-height:16px; font-weight:600; color:var(--dim); display:flex; align-items:center; gap:7px; } .nr h4::before { content:""; width:8px; height:8px; border-radius:50%; background:#8d9498; } .nr h4.g::before { background:var(--acc); } .nr h4.b::before { background:var(--warn); } .nr h2 + h4 { margin-top:0; }
+  .nr div { padding:9px 0; border-top:1px solid var(--line); font-size:14px; line-height:19px; } .nr h4 + div { border-top:0; } .nr div b { display:block; font-weight:600; font-size:15px; } .nr div span { color:#c5cbcf; }
   /* a blank value steps back as a whole row, and cards without a key keep even padding */
   .m:has(.v.na) .lab { color:#a4abb0; } .m:has(.v.na) .ic { opacity:.6; }
   .rows:not(:has(.legend, .note)), .rows:not(:has(.m .ar.up, .m .ar.dn, .m .ar.dot, .legend .k, .note)) { padding-bottom:4px; } .pg div:first-child { align-items:baseline; }
