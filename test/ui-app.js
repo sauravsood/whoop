@@ -86,7 +86,7 @@ const OUT = process.env.SHOTS || '/tmp';
   await p.click('[data-stage="d"]'); assert.match(await p.textContent('[data-stage="d"]'), /Most adults get 15 to 25%/); assert.ok(await p.$('.chart[data-c] rect[fill-opacity=".3"]'), 'deep sleep is marked on the heart rate'); await fits(p, 'stage');
   await p.click('[data-stage="d"]'); assert.ok(!(await p.$('.sr.on')), 'a second tap closes it');
   p = await open('#sample'); await ready(p);
-  await go(p, 'sleep'); x1 = await p.textContent('#screen'); assert.match(x1, /Typical range/); assert.match(x1, /on average/); assert.ok((await p.$$('.wk')).length >= 4, 'weekly trends');
+  await go(p, 'sleep'); x1 = await p.textContent('#screen'); assert.match(x1, /Typical range/); assert.strictEqual((await p.$$('.veil')).length, 2, 'bed and wake lines on the heart rate'); assert.match(x1, /High sleep stress/); assert.match(x1, /on average/); assert.ok((await p.$$('.wk')).length >= 4, 'weekly trends');
   // the trend view: another period, another metric, days by level
   await p.click('.wk[data-metric="sleepPct"]'); await p.click('[data-span="M"]'); const r0 = await p.textContent('.rg span'); await p.click('[data-shift="1"]'); assert.notStrictEqual(await p.textContent('.rg span'), r0);
   assert.strictEqual((await p.$$eval('.bl1 b', (a) => a.map((q) => parseInt(q.textContent, 10)))).reduce((a, b) => a + b, 0), 30, 'every day is in one level');

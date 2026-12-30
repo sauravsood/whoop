@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 11; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 12; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -403,6 +403,9 @@
         s.asleep = (len * lab.filter(Boolean).length) / lab.length;
       } else if (blk.how === 'you') s.asleep = len; // only the times you gave
       if (cov >= 0.8 && gap <= 30) { addStages(s, hr, blk.how === 'band' ? blk.labels.slice(blk.a, blk.b) : null); if (s.early) s.latency = null; else if (s.lay && s.latency != null) s.latency += s.lay; }
+      // minute by minute, with an hour either side, for the night's heart rate graph
+      const n0 = Math.max(0, blk.a - (s.lay || 0) - 60), n1 = Math.min(b.n, blk.b + 60);
+      s.near = { from: w.from + n0 * MIN, hr: b.m.slice(n0, n1).map((x) => (x == null ? null : Math.round(x))) };
       s.curve = [];
       for (let i = blk.a; i < blk.b; i += 5) { const v = b.m.slice(i, i + 5).filter((x) => x != null); s.curve.push(v.length ? Math.round(mean(v)) : null); }
 
@@ -781,15 +784,27 @@
       const past = [];
       for (let n = 1; n <= 14; n++) past.push.apply(past, calm[addDays(o.day, -n)] || []);
       o.stress = stressOf(calm[o.day], past);
+      // The first day has nothing behind it. Once it holds three calm waking hours of its own, it gives an early
+      // reading against those; the next days use earlier days only. An early sleep stress stays out of the sleep score.
+      if (!o.stress) {
+        const all = past.concat(calm[o.day]), nights = o.sleep && !o.sleepStress ? all : null;
+        o.stress = stressOf(calm[o.day], all);
+        if (o.stress) o.stress.early = true; else o.stressWait = all.length;
+        if (o.stress && nights) {
+          const c = o.sleep.curve.map((h, k) => (h == null ? null : o.stress.zOf(h, o.sleep.ln5 && o.sleep.ln5[k]))), v = c.filter((q) => q != null);
+          if (v.length >= 24) o.sleepStress = { curve: c, avg: mean(v), pct: Math.round(100 * v.filter((q) => q >= 2).length / v.length), early: true };
+        }
+      }
       if (o.stress) {
         const st = o.stress, ds = dayStart(o.day), nx = res.find((x) => x.day === addDays(o.day, 1));
         // the night's stretches that fall on this calendar day
         [o, nx].forEach((x) => { if (x && x.sleep) x.sleep.curve.forEach((h, k) => { const i = Math.floor((x.sleep.bed + k * 5 * MIN - ds) / (5 * MIN)); if (h != null && i >= 0 && i < 288 && st.curve[i] == null) st.curve[i] = st.zOf(h, x.sleep.ln5 && x.sleep.ln5[k]); }); });
+        // the whole day includes activities, as WHOOP's total does
+        (o.curve || []).forEach((h, i) => { const t = ds + i * 5 * MIN; if (h != null && st.curve[i] == null && (o.workouts || []).some((a) => t + 5 * MIN > a.start && t < a.end)) st.curve[i] = st.zOf(h, null); });
         const v = st.curve.filter((x) => x != null);
         st.day = mean(v); st.last = v[v.length - 1]; st.levels = [v.filter((x) => x < 1).length * 5, v.filter((x) => x >= 1 && x < 2).length * 5, v.filter((x) => x >= 2).length * 5];
         delete st.zOf;
       }
-      if (!o.stress) o.stressWait = past.length;
     });
     return res;
   }
