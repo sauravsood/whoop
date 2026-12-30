@@ -549,6 +549,7 @@
       return dayNav() + '<div class="wide"><div class="ws">' + one('Sleep', val('sleepPct', d), COL.sleep) + one('Recovery', val('recovery', d), d.band ? COL[d.band] : COL.track) + one('Strain', val('strain', d), COL.strain) + '</div>' + dayCurve(d, true) + '</div>' + heartStats(d) + '<p class="note turn">Turn your phone sideways to see the day full screen. Slide a finger along the line to read it. The highest is a single reading, the rest are five-minute averages.</p>' +
         ((d.workouts || []).length ? card('Activities', d.workouts.map(actRow).join('')) : '');
     },
+    badges() { return window.StrapBadges ? window.StrapBadges.screen(days, badgeCtx()) : ''; },
     streaks() {
       const first = (days.find((d) => d.hrMin >= 60) || {}).day, R = (hit, k) => S.runs(days, today, hit, k), group = (t, l) => '<section class="card"><h2>' + t + '</h2><div class="sk h"><span></span><span>Now</span><span>Longest</span><span>All days</span></div>' + l.map(([n, c, hit]) => { const q = R(hit, t === 'Sleep' ? (d) => d.sleepPct != null : t === 'Recovery' ? (d) => d.recovery != null : null); return '<div class="sk"><span><u style="background:' + c + '"></u>' + n + '</span><b class="num">' + q.now + '</b><b class="num">' + q.best + '</b><b class="num">' + q.total + '</b></div>'; }).join('') + '</section>';
       return hero({ frac: null, color: COL.warn, text: S.streak(days, today), label: S.streak(days, today) === 1 ? 'day recorded' : 'days in a row', sub: first ? 'Days with at least an hour recorded, since ' + dateOf(first, { day: 'numeric', month: 'long' }) : 'Starts with your first recorded day' }) + '<div style="height:18px"></div>' +
@@ -760,7 +761,7 @@
     },
     more() {
       const l = (icon, name, sub, tab2) => row({ icon, name, sub, tab: tab2, extra: '<span class="dimt" style="width:13px">' + ic('next') + '</span>' });
-      return '<section class="card rows" style="margin-top:0;padding-bottom:4px">' + l('person', 'Your details', 'Age, height, weight, max heart rate', 'you') + l('band', 'Band and backup', 'Connect, sync, export, cloud', 'band') + l('book', 'Journal', 'Habits', 'journal') + l('target', 'Journal insights', 'What helps and hurts recovery', 'insights') + l('nights', 'Habit calendar', 'Each habit, day by day', 'habits') + l('moon', 'Sleep planner', '', 'planner') + l('target', 'Highlights', 'Your peaks over 180 and 30 days', 'highlights') + l('flame', 'Streaks', '', 'streaks') + l('bars', 'Monthly report', '', 'month') + l('heart', 'Health report', 'To share', 'report') + l('heart', 'Healthspan', 'Body age and pace of aging', 'healthspan') + l('wave', 'Breathing session', '', 'breathe') + l('bars', 'WHOOP history', 'Import your export from WHOOP\'s app', 'whoop') + '</section>' + (sample ? '' : '<button class="ghost" id="goSample">See the app with sample data</button>') + '<p class="note">Not affiliated with WHOOP. Scores are estimates and not medical advice.</p>';
+      return '<section class="card rows" style="margin-top:0;padding-bottom:4px">' + l('target', 'Achievements', 'Badges earned from your data', 'badges') + l('person', 'Your details', 'Age, height, weight, max heart rate', 'you') + l('band', 'Band and backup', 'Connect, sync, export, cloud', 'band') + l('book', 'Journal', 'Habits', 'journal') + l('target', 'Journal insights', 'What helps and hurts recovery', 'insights') + l('nights', 'Habit calendar', 'Each habit, day by day', 'habits') + l('moon', 'Sleep planner', '', 'planner') + l('target', 'Highlights', 'Your peaks over 180 and 30 days', 'highlights') + l('flame', 'Streaks', '', 'streaks') + l('bars', 'Monthly report', '', 'month') + l('heart', 'Health report', 'To share', 'report') + l('heart', 'Healthspan', 'Body age and pace of aging', 'healthspan') + l('wave', 'Breathing session', '', 'breathe') + l('bars', 'WHOOP history', 'Import your export from WHOOP\'s app', 'whoop') + '</section>' + (sample ? '' : '<button class="ghost" id="goSample">See the app with sample data</button>') + '<p class="note">Not affiliated with WHOOP. Scores are estimates and not medical advice.</p>';
     },
     you() {
       const p = profile, f = (id, l, v, x) => '<label>' + l + '<input id="' + id + '" type="number" inputmode="decimal" ' + x + ' value="' + (v || '') + '"></label>';
@@ -768,7 +769,7 @@
         f('pWeight', 'Weight (kg)', p.weight, 'min="30" max="250"') + f('pHeight', 'Height (cm)', p.height, 'min="120" max="230"') + f('pMax', 'Max heart rate, if known', p.hrMax, 'min="120" max="220"') + f('pNeed', 'Usual sleep need (hours)', p.sleepNeed || 7.6, 'min="5" max="11" step="0.1"') + '</div><div class="row"><button class="primary" id="saveYou">Save</button></div><p class="note" id="youMsg">Saved only on this phone. Height and weight are used for calories and VO₂ max.</p>');
     },
   };
-  const TITLE = { sleep: '@', recovery: '@', strain: '@', activity: '#', metric: '#', sleepMore: 'Sleep insights', recoveryMore: 'Recovery', strainMore: 'Strain', outlook: 'Daily outlook', editDash: 'My dashboard', health: 'Health', monitor: 'Health monitor', healthspan: 'Healthspan', stress: 'Stress monitor', breathe: 'Breathing', planner: 'Tonight\'s sleep', plus: 'Add', log: 'Add activity', trends: 'Trends', journal: 'Journal', insights: 'Journal insights', more: 'More', you: 'Your details', band: 'Band', heart: 'Heart rate', streaks: 'Streaks', highlights: 'Highlights', month: 'Monthly report', report: 'Health report', habits: 'Habit calendar', editPlan: 'My plan', whoop: 'WHOOP history' };
+  const TITLE = { sleep: '@', recovery: '@', strain: '@', activity: '#', metric: '#', sleepMore: 'Sleep insights', recoveryMore: 'Recovery', strainMore: 'Strain', outlook: 'Daily outlook', editDash: 'My dashboard', health: 'Health', monitor: 'Health monitor', healthspan: 'Healthspan', stress: 'Stress monitor', breathe: 'Breathing', planner: 'Tonight\'s sleep', plus: 'Add', log: 'Add activity', trends: 'Trends', journal: 'Journal', insights: 'Journal insights', more: 'More', you: 'Your details', band: 'Band', heart: 'Heart rate', streaks: 'Streaks', badges: 'Achievements', highlights: 'Highlights', month: 'Monthly report', report: 'Health report', habits: 'Habit calendar', editPlan: 'My plan', whoop: 'WHOOP history' };
   const INFO = {
     sleep: ['Sleep performance', 'Four parts: hours against need (50%), consistency over four days (20%), efficiency (15%) and high stress while asleep (15%). 85 and up is optimal, 70 to 84 sufficient.', 'The parts and their thresholds are the ones WHOOP publishes. The weights are our own estimate, because WHOOP\'s are private.'],
     recovery: ['Recovery', 'HRV (55%) and resting heart rate (25%) are compared with your own last 30 days, and sleep performance (20%) with a good night. Breathing rate and skin temperature only lower the score, when they are far off your normal.', 'Green is 67 and up, yellow 34 to 66, red below 34. These bands match WHOOP\'s. The weights are our own estimate.'],
@@ -897,7 +898,7 @@
     return [['all', 'gauge', 'Total day', 'Everything together, sleep and activities included. Walking you haven\'t logged is left out.', 'stress'], ['', 'person', 'Non activity', 'Your waking hours outside activities.', 'stressCalm'], ['s', 'moon', 'Sleep', 'The time from falling asleep to waking up.', 'stressSleep']].map(([k, icon, name, about, to]) => {
       const x = me.sum[k], some = x[0] + x[1] + x[2], ls = l.map((q) => part(q, k)).filter((q) => q[0] + q[1] + q[2]), now = share(x), was = some && ls.length >= 3 ? [0, 1, 2].map((i) => S.mean(ls.map((q) => share(q)[i]))) : null;
       return '<section class="card sp"><h2>' + ic(icon) + name + '</h2><p class="lab">' + dateOf(d.day, { weekday: 'short', day: 'numeric', month: 'short' }) + ' stress' + (was ? ' <span class="dimt">vs. ' + (l === same ? 'typical ' + wd : 'your last ' + ls.length + ' days') + '</span>' : '') + '</p>' + (some ? bar(now) + (was ? bar(was, 1) : '') : '<div class="bb"><i class="no"></i></div>') +
-        '<div class="s3">' + ['Low', 'Medium', 'High'].map((n, i) => { const df = was && was[i] >= 0.5 ? Math.round((100 * (now[i] - was[i])) / was[i]) : null; return '<div><b class="num">' + (some ? hm(x[i]) : '--') + '</b>' + (df == null ? '' : '<span class="dl1">' + (df > 0 ? '▲ ' : df < 0 ? '▼ ' : '') + Math.abs(df) + '%</span>') + '<span class="lab"><u style="background:' + c[i] + '"></u>' + n + '</span></div>'; }).join('') + '</div>' +
+        '<div class="s3">' + ['Low', 'Medium', 'High'].map((n, i) => { const df = was && was[i] >= 0.5 ? Math.round((100 * (now[i] - was[i])) / was[i]) : null; return '<div><b class="num">' + (some ? hm(x[i]) : '--') + '</b>' + (df == null ? (was ? '<span class="dl1" style="visibility:hidden" aria-hidden="true">0%</span>' : '') : '<span class="dl1">' + (df > 0 ? '▲ ' : df < 0 ? '▼ ' : '') + Math.abs(df) + '%</span>') + '<span class="lab"><u style="background:' + c[i] + '"></u>' + n + '</span></div>'; }).join('') + '</div>' +
         '<p class="note">' + about + (was || !some ? '' : ' There is no typical day to compare with yet: that takes a few more days.') + '</p><button class="lk" data-metric="' + to + '">See trends <svg viewBox="0 0 17 12" aria-hidden="true"><path d="M1 6h15M11 1l5 5-5 5"/></svg></button></section>';
     }).join('');
   }
@@ -931,6 +932,9 @@
   // the missing ones count as 15 minutes to fall asleep plus the 5% awake WHOOP gives for adults.
   const slept = () => last(30).filter((q) => q.sleep && q.sleep.asleep != null && q.inBed);
   const spare = (need) => { const v = slept().map((q) => q.inBed - q.sleep.asleep); while (v.length < 3) v.push(15 + need * 0.05); return Math.max(15, Math.min(90, Math.round(S.mean(v)))); };
+  // badges.js gets the days plus what it can't read itself
+  const badgeCtx = () => ({ sports: SPORTS, height: profileNow().height, age: profileNow().age, icon: (n) => ICON[n] || ICON.target, bodyAge: () => S.bodyAge(days, today, profileNow().age), imported: sample ? null : undefined });
+  function sheetOf(x) { const el = document.createElement('div'); el.className = 'sheet'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', x[0]); el.innerHTML = '<div><h3 style="margin:0">' + esc(x[0]) + '</h3><p>' + x[1] + '</p><p>' + x[2] + '</p><button class="ghost">Close</button></div>'; el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('button')) el.remove(); }); document.body.appendChild(el); }
   const aimNow = () => (sample ? 100 : profile.aim || 100);
   function bedAt(d, aim) { const g = wakeGoal(); return !g || !d.tonight ? null : at(S.addDays(today, 1), g) - ((d.tonight.total * aim) / 100 + spare(d.tonight.total)) * MIN; }
   function bedtime(d) { const t = bedAt(d, aimNow()); return t == null ? null : clock(t); }
@@ -1067,7 +1071,7 @@
   }
 
   // ---------- navigation ----------
-  const HOME = { health: 'health', monitor: 'health', healthspan: 'health', stress: 'health', breathe: 'health', trends: 'trends', plus: 'plus', log: 'plus', more: 'more', journal: 'more', insights: 'more', you: 'more', band: 'more', habits: 'more', highlights: 'more', month: 'more', report: 'more', whoop: 'more' };
+  const HOME = { health: 'health', monitor: 'health', healthspan: 'health', stress: 'health', breathe: 'health', trends: 'trends', plus: 'plus', log: 'plus', more: 'more', journal: 'more', insights: 'more', you: 'more', band: 'more', habits: 'more', badges: 'more', highlights: 'more', month: 'more', report: 'more', whoop: 'more' };
   const ROOTS = ['today', 'health', 'trends', 'more', 'plus'], stack = [];
   const breathe = { start: 0, kind: 'calm' };
   function show(name, back) {
@@ -1158,6 +1162,8 @@
     else if (b.dataset.goal) { const l = plan(), k = b.dataset.goal; write(PLAN, l.includes(k) ? l.filter((x) => x !== k) : l.concat(k)); render(); }
     else if (b.dataset.zoom) { const q = Number(b.dataset.zoom); zoom = q ? Math.max(0, zoom + q) : zoom == null ? 0 : null; render(); }
     else if (b.dataset.how) { howOff = true; if (!sample) write(HOW, 1); render(); }
+    else if (b.dataset.bf && window.StrapBadges) { window.StrapBadges.setFilter(b.dataset.bf); render(); }
+    else if (b.dataset.badge && window.StrapBadges) { const x = window.StrapBadges.detail(days, badgeCtx(), b.dataset.badge); if (x) sheetOf(x); }
     else if (b.dataset.hi) { hiAll = b.dataset.hi === '1'; render(); }
     else if (b.dataset.mon) { monthBack = Math.max(0, monthBack + Number(b.dataset.mon)); render(); }
     else if (b.dataset.share) shareCard(b.dataset.share);

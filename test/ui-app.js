@@ -11,7 +11,7 @@ const OUT = process.env.SHOTS || '/tmp';
     if (init) await page.addInitScript(init, arg);
     await page.goto(url + hash); await page.waitForTimeout(800); return page;
   };
-  const tabs = ['today', 'health', 'plus', 'trends', 'more', 'recovery', 'recoveryMore', 'sleep', 'sleepMore', 'strain', 'strainMore', 'stress', 'monitor', 'healthspan', 'metric', 'outlook', 'editDash', 'insights', 'planner', 'journal', 'you', 'breathe', 'log', 'heart', 'streaks', 'highlights', 'month', 'report', 'habits', 'editPlan'], NONE = ['--', '--', '--'];
+  const tabs = ['today', 'health', 'plus', 'trends', 'more', 'recovery', 'recoveryMore', 'sleep', 'sleepMore', 'strain', 'strainMore', 'stress', 'monitor', 'healthspan', 'metric', 'outlook', 'editDash', 'insights', 'planner', 'journal', 'you', 'breathe', 'log', 'heart', 'streaks', 'badges', 'highlights', 'month', 'report', 'habits', 'editPlan'], NONE = ['--', '--', '--'];
   const go = (p, t) => p.evaluate((x) => { const b = document.body.appendChild(Object.assign(document.createElement('button'), { hidden: true })); b.dataset.tab = x; b.click(); b.remove(); }, t);
   const fits = async (p, t) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), t + ' scrolls sideways');
 
