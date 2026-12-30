@@ -1465,7 +1465,7 @@
   setInterval(() => { syncJournal(); syncSettings(); }, 300000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !sample) refresh(); });
 
-  if (LOG) LOG.init({ S, read, write, card, ic, dayNav, dateOf, RUN, actsOf, saveActs, answer, dayOf, actNow, show, render, store, journalAll: () => (sample ? sample.journal : journal), view: () => view, today: () => today, days: () => days, openAct: (key, start, name) => { view = key; actOpen = String(start); show(name); } });
+  if (LOG) LOG.init({ S, read, write, card, ic, dayNav, dateOf, RUN, actsOf, saveActs, answer, dayOf, actNow, show, render, store, journalAll: () => (sample ? sample.journal : journal), sample: () => !!sample, view: () => view, today: () => today, days: () => days, openAct: (key, start, name) => { view = key; actOpen = String(start); show(name); } });
   document.body.classList.add('app');
   const demo = /^#(sample|first)$/.test(location.hash);
   if (!demo) fromCache();

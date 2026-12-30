@@ -77,3 +77,7 @@ CREATE TABLE IF NOT EXISTS daily (day TEXT PRIMARY KEY, data TEXT NOT NULL, upda
 -- Small values: what Apple Health already has, which notification was sent, the push key pair.
 CREATE TABLE IF NOT EXISTS outside (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_ms INTEGER NOT NULL);
+
+-- Full GPS routes (every point) for the Strava file; the journal keeps a thinner copy.
+-- Made by functions/api/routes.js when first needed. Main key only.
+CREATE TABLE IF NOT EXISTS routes (start INTEGER PRIMARY KEY, day TEXT NOT NULL, data TEXT NOT NULL, updated_ms INTEGER NOT NULL);
