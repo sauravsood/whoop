@@ -34,7 +34,7 @@ One curve serves the whole day and each activity. It changed twice on 30 Decembe
 |---|---|---|---|
 | Days without a workout | 5.7, 3.4 low | 2.6, 0.2 high | 2.5, 0.1 low |
 | Activities | not measured on these 93 | 2.7, 1.9 low | 1.4, 0.7 low |
-| Activities under 30% of reserve | about 5 low, they scored 0 | 4.4, 4.3 low | 1.7, 1.0 low |
+| Activities under 30% of reserve | not measured | 4.4, 4.3 low | 1.7, 1.0 low |
 
 **Invented examples** (resting 55, maximum 180): asleep only 0.6, a quiet day 8.2, with a 45 minute walk 9.6, with a hard hour 16.8, a marathon day 19.8. An hour's stroll at 90 bpm scores 4.8 by itself.
 
