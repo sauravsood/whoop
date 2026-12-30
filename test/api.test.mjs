@@ -88,6 +88,13 @@ await t('connection log is stored, also when the table is missing', async () => 
   assert.strictEqual(r.status, 200);
   assert.strictEqual(env.DB.raw.prepare('select text from diagnostics').get().text, 'log');
 });
+await t('two logs of one millisecond are both kept, a long one keeps its newest lines', async () => {
+  const send = (t, text) => call(sync, 'POST', '/api/sync', { env, key: KEY, body: { diagnostic: { t, version: '2', text } } });
+  await send(7, 'first'); await send(7, 'second'); await send(9, 'old' + 'x'.repeat(60000) + 'newest');
+  const rows = env.DB.raw.prepare('select text from diagnostics order by t_ms').all().map((r) => r.text);
+  assert.deepStrictEqual(rows.slice(-3, -1), ['first', 'second']);
+  assert.ok(rows.at(-1).endsWith('newest') && rows.at(-1).length === 60000);
+});
 await t('stored band records round-trip byte for byte; a retry is a no-op', async () => {
   const Store = createRequire(import.meta.url)('../src/store.js');
   const recs = Array.from({ length: 300 }, (_, i) => Uint8Array.from({ length: 112 }, (_, j) => (i * j + 7) & 255));

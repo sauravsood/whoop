@@ -148,7 +148,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '10';
+  const LOGKEY = 'strap.log.v1', VERSION = '11';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -169,7 +169,7 @@
   function pill() {
     const s = $('status'), on = linkText === 'Live';
     s.textContent = !on ? linkText : /^Sync/.test(syncText) ? syncText : linkText + (syncText ? ', ' + syncText : '');
-    s.className = 'pill ' + (on && syncText === 'Sync stopped' ? 'err' : linkCls);
+    s.className = 'pill ' + (on && /^Sync (stopped|needs)/.test(syncText) ? 'err' : linkCls);
   }
   function showLive(on) { $('connectBox').classList.toggle('hidden', on); $('liveBox').classList.toggle('hidden', !on); }
 
@@ -513,11 +513,11 @@
     gateWait = Date.now() + 10000 * 2 ** Math.min(gateFails++, 5); lastHist = 0; // if a check below fails, tick() tries again
     // Right after opening, the phone's network may not be up yet: ask again, not just once.
     if (!(await versionReady)) versionReady = checkVersion();
-    if (!(await versionReady)) { $('hist').textContent = 'waiting for a version check'; log('History not started: could not confirm that this is the newest version.'); return null; }
+    if (!(await versionReady)) { $('hist').textContent = 'waiting for a version check'; syncStatus('Sync waiting'); log('History not started: could not confirm that this is the newest version.'); return null; }
     const cloud = location.protocol === 'https:' ? await cloudStatus() : { authorized: true };
     if (!cloud) { $('hist').textContent = 'waiting for the internet'; syncStatus('no internet'); return null; }
     if (!cloud.authorized) {
-      $('hist').textContent = 'needs the cloud key';
+      $('hist').textContent = 'needs the cloud key'; syncStatus('Sync needs your key');
       msg('warn', 'Stored history stays on the band until your cloud backup works. Open your private link once in Bluefy.');
       return null;
     }
@@ -543,7 +543,8 @@
         },
       });
       if (h.result === 'probed') probed = true;
-      syncStatus(h.result === 'complete' || h.result === 'empty' ? 'caught up' : h.result === 'probed' ? '' : 'Sync stopped');
+      const more = h.result === 'complete' && h.packets > 300; // another round follows at once
+      syncStatus(more ? 'Syncing…' : h.result === 'complete' || h.result === 'empty' ? 'caught up' : h.result === 'probed' ? '' : 'Sync stopped');
       if (h.result === 'complete' && h.packets <= 300) caughtUpAt = Date.now();
       lastHist = Date.now(); withheld = h.result === 'withheld' || h.result === 'refused' || h.result === 'unsaved';
       DB.flush();
@@ -703,6 +704,9 @@
   const getKey = () => { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
   function setKey(k) { try { k ? localStorage.setItem(KEY, k) : localStorage.removeItem(KEY); } catch (e) {} }
   function cloudMsg(t) { $('cloud').textContent = t; }
+  // How full the database is stays in view next to the time of the last backup.
+  let filling = '';
+  const backedUp = () => cloudMsg((lastSync ? 'Backed up ' + lastSync.toLocaleTimeString() + '.' : 'Cloud backup on.') + filling);
   async function cloudPost(body) {
     const k = getKey();
     if (!k) throw new Error('no key');
@@ -717,8 +721,10 @@
       if (!s.configured) cloudMsg('The cloud database isn\'t set up yet. Your sessions are safe on this phone.');
       else if (!getKey()) cloudMsg('Cloud is ready. Open your setup link once, or paste your cloud key below.');
       else if (!s.authorized) cloudMsg('The cloud key on this phone was rejected. Paste the right one below.');
-      else if (s.bytes > 420e6) cloudMsg('Your free database is ' + Math.round(s.bytes / 5e6) + '% full. When it is full, the band keeps its data until there is room.');
-      else cloudMsg(lastSync ? 'Backed up ' + lastSync.toLocaleTimeString() : 'Cloud backup on.');
+      else {
+        if (s.bytes) filling = s.bytes > 420e6 ? ' Your free database is ' + Math.round(s.bytes / 5e6) + '% full. When it is full, the band keeps its data until there is room.' : '';
+        backedUp();
+      }
       return s;
     } catch (e) { cloudMsg('Offline. Sessions stay on this phone and upload later.'); return null; }
   }
@@ -752,10 +758,10 @@
   async function syncNow() {
     if (syncing || !getKey() || location.protocol !== 'https:') return;
     syncing = true;
-    await sessionsReady;
-    persistSession();
     let sent = 0, failed = null;
     try {
+      await sessionsReady;
+      persistSession();
       for (let round = 0; round < 50 && !failed; round++) {
         const s = loadSessions().find((x) => {
           if (x.source === 'demo') return false; // never upload simulated data
@@ -779,33 +785,46 @@
         for (const b of blocks) { await uploadBlock(b); sent++; }
       }
       if (failed) { log('Cloud sync failed: ' + failed); await cloudStatus(); }
-      else if (sent) { lastSync = new Date(); log('Cloud sync: ' + sent + ' upload(s).'); cloudMsg('Backed up ' + lastSync.toLocaleTimeString()); }
+      else if (sent) { lastSync = new Date(); log('Cloud sync: ' + sent + ' upload(s).'); backedUp(); }
     } catch (e) { log('Cloud sync error: ' + e.message); cloudMsg('Offline. Sessions stay on this phone and upload later.'); }
-    syncing = false;
+    finally { syncing = false; }
   }
-  // A new or wiped phone gets the band records back from the cloud.
+  // A new or wiped phone gets the band records back from the cloud. How far it got is
+  // remembered, so an interrupted restore goes on where it stopped. The phone is looked
+  // at right away, before the band can put anything new in it.
+  const RESTKEY = 'strap.restore';
+  const wasEmpty = DB.count().then((n) => { try { if (!n) localStorage.setItem(RESTKEY, '0'); } catch (e) {} return !n; }).catch(() => false);
+  let restoring = false;
   async function restore() {
+    if (restoring || demo || !getKey() || location.protocol !== 'https:') return;
+    restoring = true;
+    let n = 0;
     try {
-      if (await DB.count()) return;
-      let after = 0, n = 0;
+      await wasEmpty;
+      let after = localStorage.getItem(RESTKEY);
+      if (after == null || after === 'done') return;
       for (;;) {
-        const r = await fetch('/api/records?after=' + after, { headers: { authorization: 'Bearer ' + getKey() } });
-        if (!r.ok) return;
+        const r = await fetch('/api/records?after=' + after, { headers: { authorization: 'Bearer ' + getKey() }, signal: AbortSignal.timeout(30000) });
+        if (!r.ok) throw new Error('status ' + r.status);
         const rows = (await r.json()).records;
         if (!rows.length) break;
-        for (const row of rows) { const recs = await DB.unpack(row); await DB.saveRecords(recs, true); n += recs.length; after = row.seq; }
+        for (const row of rows) { const recs = await DB.unpack(row); await DB.saveRecords(recs, true); n += recs.length; after = row.seq; localStorage.setItem(RESTKEY, String(after)); }
       }
-      if (n) { DB.flush(); showHistory(); log('Restored ' + n + ' records from the cloud.'); }
+      localStorage.setItem(RESTKEY, 'done');
     } catch (e) { log('Restore: ' + C.errText(e)); }
+    finally {
+      restoring = false;
+      if (n) { DB.flush(); showHistory(); log('Restored ' + n + ' records from the cloud.'); }
+    }
   }
   // A setup link like https://whoop.sauravsood.com/#key=... saves the key once.
   (function () {
     const m = /[#&]key=([^&]+)/.exec(location.hash);
     if (m) { setKey(decodeURIComponent(m[1])); history.replaceState(null, '', location.pathname); }
   })();
-  $('keySave').onclick = async () => { setKey($('keyIn').value.trim()); $('keyIn').value = ''; await cloudStatus(); syncNow(); };
+  $('keySave').onclick = async () => { setKey($('keyIn').value.trim()); $('keyIn').value = ''; await cloudStatus(); syncNow(); restore(); };
   $('syncNow').onclick = async () => { await cloudStatus(); await syncNow(); };
-  setInterval(syncNow, 60000);
+  setInterval(() => { syncNow(); restore(); }, 60000);
   cloudStatus().then(async (s) => { if (s && s.authorized) { uploadLog(); await restore(); syncNow(); uploadSurvey(); } });
 
   // ---------- buttons ----------

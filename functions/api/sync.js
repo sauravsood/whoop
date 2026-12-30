@@ -61,8 +61,10 @@ export async function onRequestPost({ request, env }) {
     const d = b.diagnostic;
     if (!num(d.t) || typeof d.text !== 'string') return json({ error: 'bad diagnostic' }, 400);
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS diagnostics (t_ms INTEGER PRIMARY KEY, version TEXT, text TEXT NOT NULL)').run();
-    await env.DB.prepare('INSERT OR REPLACE INTO diagnostics (t_ms, version, text) VALUES (?1, ?2, ?3)')
-      .bind(d.t, str(d.version, 20), d.text.slice(0, 60000)).run();
+    // Two logs from the same millisecond are both kept, and a long one loses its oldest lines.
+    await env.DB.prepare(`INSERT INTO diagnostics (t_ms, version, text) VALUES (
+      CASE WHEN EXISTS (SELECT 1 FROM diagnostics WHERE t_ms = ?1) THEN (SELECT max(t_ms) + 1 FROM diagnostics) ELSE ?1 END, ?2, ?3)`)
+      .bind(d.t, str(d.version, 20), d.text.slice(-60000)).run();
     // Logs are only for fault finding: keep the newest 300, so they never fill the database.
     await env.DB.prepare('DELETE FROM diagnostics WHERE t_ms <= (SELECT t_ms FROM diagnostics ORDER BY t_ms DESC LIMIT 1 OFFSET 300)').run();
     return json({ ok: true });

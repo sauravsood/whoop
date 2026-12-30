@@ -11,14 +11,15 @@ const fs = require('fs');
   const uploads = [];
   // The cloud refuses one batch on the way: the band must keep it.
   let refused = false;
-  const failOnce = () => { if (refused || uploads.filter((x) => x.records).length !== 40) return false; return (refused = true); }; let configured = true;
+  const failOnce = () => { if (refused || uploads.filter((x) => x.records).length !== 40) return false; return (refused = true); }; let configured = true, bytes = 430e6, breakAt = 0;
   await page.route('https://whoop.test/**', async (route) => {
     const req = route.request(), url = new URL(req.url());
     if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(__dirname + '/../index.html') });
     const auth = req.headers()['authorization'] === 'Bearer secret-key';
-    if (url.pathname === '/api/status') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ configured, authorized: configured && auth }) });
+    if (url.pathname === '/api/status') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ configured, authorized: configured && auth, bytes }) });
     if (url.pathname === '/api/records') {
       const after = +url.searchParams.get('after');
+      if (breakAt && after >= breakAt) return route.fulfill({ status: 500, body: '{}' });
       const rows = uploads.filter((u) => u.records).map((u, i) => ({ seq: i + 1, ...u.records }));
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ records: rows.filter((r) => r.seq > after).slice(0, 5) }) });
     }
@@ -60,18 +61,25 @@ const fs = require('fs');
   console.log('first sync chunks:', JSON.stringify(first));
   console.log('uploads:', all.length, 'contiguous:', ok, 'uploaded hr:', next, 'stored hr:', stored.hr.length, 'synced:', JSON.stringify(stored.synced));
   console.log('history check uploaded:', uploads.some((u) => u.historyCheck), '| cloud:', await page.textContent('#cloud'));
+  const kept = await page.textContent('#cloud'); if (!/^Backed up .*86% full/.test(kept)) { console.log('FAIL the size warning went away:', kept); process.exitCode = 1; }
   const recs = [...new Map(uploads.filter((u) => u.records).map((u) => [u.records.id, u])).values()]; // the server keeps one row per id
   const total = recs.reduce((a, u) => a + u.records.n, 0), kb = recs.reduce((a, u) => a + u.records.data.length, 0) / 1024;
   console.log('band records uploaded:', total, 'of 9000 in', recs.length, 'uploads,', Math.round(kb), 'KB');
   // a wiped phone gets them back from the cloud
   await page.evaluate(() => new Promise((ok) => { const q = indexedDB.open('strap'); q.onsuccess = () => { const t = q.result.transaction(['blocks'], 'readwrite'); t.objectStore('blocks').clear(); t.oncomplete = ok; }; }));
+  // The connection breaks half way: the next visit goes on from there.
+  breakAt = 20; await page.reload(); await page.waitForTimeout(2000);
+  const half = await page.evaluate(() => [localStorage.getItem('strap.restore')]); breakAt = 0;
+  console.log('restore interrupted at:', half[0]); if (half[0] !== '20') process.exitCode = 1;
   await page.reload(); await page.waitForTimeout(2500);
   const back = await page.evaluate(async () => { const x = await StrapData.extent(); return (await StrapData.range(x.from, x.to)).temp.length; });
   console.log('restored on a wiped phone:', back);
   if (total !== 9000 || back !== 9000) process.exitCode = 1;
+  // The size warning stays in view, also after a backup.
+  bytes = 450e6; await page.click('#status'); await page.click('#syncNow'); await page.waitForTimeout(500);
+  const full = await page.textContent('#cloud'); console.log('nearly full msg:', full); if (!/90% full/.test(full)) process.exitCode = 1;
   // wrong key path
   await page.evaluate(() => localStorage.setItem('strap.cloud.key', 'bad'));
-  await page.click('#status');
   await page.click('#syncNow'); await page.waitForTimeout(500);
   console.log('bad key msg:', await page.textContent('#cloud'));
   configured = false; await page.reload(); await page.waitForTimeout(500);
