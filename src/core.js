@@ -540,7 +540,7 @@
         out.packets += n;
         keys.forEach((k) => run.recs.delete(k)); // a packet that arrived meanwhile stays for the next batch
         for (const r of all) {
-          if (r[0] === PT.history && r.length >= 13) run.lastIndex = Math.max(run.lastIndex == null ? 0 : run.lastIndex, u32(r, 3));
+          if (r[0] === PT.history && r[1] === 18 && r.length >= 13) run.lastIndex = Math.max(run.lastIndex == null ? 0 : run.lastIndex, u32(r, 3));
           const k = '0x' + r[0].toString(16) + (r[0] === PT.history ? ' v' + r[1] : '') + ' ' + r.length + 'B';
           if (!out.kinds[k]) this.log('First packet of kind ' + k + ': ' + hex(r.subarray(0, 140)));
           out.kinds[k] = (out.kinds[k] || 0) + 1;
@@ -660,8 +660,9 @@
     }
     damaged() { return Object.values(this.asm).reduce((a, x) => a + x.damaged, 0); }
     // Record numbers run without a gap, also from the last stored batch.
+    // Only the per-second records: the optical ones (v26) come with numbers of their own.
     unbroken(run) {
-      const idx = Array.from(run.recs.values()).filter((r) => r[0] === PT.history && r.length >= 13).map((r) => u32(r, 3)).sort((a, b) => a - b);
+      const idx = Array.from(run.recs.values()).filter((r) => r[0] === PT.history && r[1] === 18 && r.length >= 13).map((r) => u32(r, 3)).sort((a, b) => a - b);
       if (!idx.length) return true;
       if ((run.lastIndex != null && idx[0] > run.lastIndex + 1)) return false;
       return idx.every((v, i) => i === 0 || v - idx[i - 1] <= 1);

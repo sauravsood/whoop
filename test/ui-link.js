@@ -87,6 +87,12 @@ const assert = require('assert');
       await page.waitForTimeout(1500); await page.click('#pair'); await page.click('#pair');
       await page.waitForFunction(() => document.getElementById('status').textContent === 'Live, caught up', null, { timeout: 60000 });
       const seen = await page.evaluate(() => window.seen);
+      // A drop right after catching up reconnects, but does not start another round.
+      const asks = () => page.evaluate(() => window.sim.commandsSeen.filter((x) => x === 0x16).length);
+      await page.waitForTimeout(3000); // the check for leftovers
+      await page.evaluate(() => window.sim.drop()); await page.waitForTimeout(500);
+      await page.waitForFunction(() => document.getElementById('status').textContent === 'Live, caught up', null, { timeout: 30000 });
+      assert.strictEqual(await asks(), 0); await page.click('#history'); await page.waitForTimeout(1500); assert.strictEqual(await asks(), 1);
       assert.ok(seen.some((x) => /^Syncing \d+%$/.test(x)), seen.join('|'));
     }),
     scene('read-only mode: the band gives nothing up', { historyLocked: false, historyRecords: 200, mtu: 185 }, async (page, txt) => {

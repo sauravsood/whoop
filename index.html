@@ -831,7 +831,7 @@
         out.packets += n;
         keys.forEach((k) => run.recs.delete(k)); // a packet that arrived meanwhile stays for the next batch
         for (const r of all) {
-          if (r[0] === PT.history && r.length >= 13) run.lastIndex = Math.max(run.lastIndex == null ? 0 : run.lastIndex, u32(r, 3));
+          if (r[0] === PT.history && r[1] === 18 && r.length >= 13) run.lastIndex = Math.max(run.lastIndex == null ? 0 : run.lastIndex, u32(r, 3));
           const k = '0x' + r[0].toString(16) + (r[0] === PT.history ? ' v' + r[1] : '') + ' ' + r.length + 'B';
           if (!out.kinds[k]) this.log('First packet of kind ' + k + ': ' + hex(r.subarray(0, 140)));
           out.kinds[k] = (out.kinds[k] || 0) + 1;
@@ -951,8 +951,9 @@
     }
     damaged() { return Object.values(this.asm).reduce((a, x) => a + x.damaged, 0); }
     // Record numbers run without a gap, also from the last stored batch.
+    // Only the per-second records: the optical ones (v26) come with numbers of their own.
     unbroken(run) {
-      const idx = Array.from(run.recs.values()).filter((r) => r[0] === PT.history && r.length >= 13).map((r) => u32(r, 3)).sort((a, b) => a - b);
+      const idx = Array.from(run.recs.values()).filter((r) => r[0] === PT.history && r[1] === 18 && r.length >= 13).map((r) => u32(r, 3)).sort((a, b) => a - b);
       if (!idx.length) return true;
       if ((run.lastIndex != null && idx[0] > run.lastIndex + 1)) return false;
       return idx.every((v, i) => i === 0 || v - idx[i - 1] <= 1);
@@ -1250,10 +1251,13 @@
       // opts.kind(i) can turn a stored item into another packet type: a type number.
       const kind = o.kind && o.kind(i);
       if (kind) return [kind, i & 0xff, 1, 0].concat(le32(flash.start + i), [0, 0, 8, 0], le32(i), [1, 2, 3, 4]);
+      // opts.optical: now and then a 76-byte optical record, numbered on its own.
+      const opt = o.optical ? Math.floor((i + 22) / 30) : 0;
+      if (o.optical && i % 30 === 7) return [PT.history, 26, 0x80].concat(le32(900000 + opt), le32(flash.start + i), new Array(65).fill(i & 7));
       const b = new Uint8Array(112), v = new DataView(b.buffer);
       const hr = Math.round(o.hrBase - 6 + 5 * Math.sin(i / 700) + 2 * Math.sin(i / 11));
       b[0] = PT.history; b[1] = 18; b[2] = 0x80;
-      v.setUint32(3, 1000 + i, true); v.setUint32(7, flash.start + i, true); v.setUint16(11, 16384, true);
+      v.setUint32(3, 1000 + i - opt, true); v.setUint32(7, flash.start + i, true); v.setUint16(11, 16384, true);
       b[14] = hr; b[15] = 1; v.setUint16(16, Math.round(60000 / hr + 22 * Math.sin(i * 1.9)), true);
       v.setFloat32(33, 0.01 + 0.005 * Math.abs(Math.sin(i)), true);
       v.setFloat32(37, -0.72, true); v.setFloat32(41, 0.49, true); v.setFloat32(45, 0.49, true);
@@ -1387,7 +1391,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '7';
+  const LOGKEY = 'strap.log.v1', VERSION = '8';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -1728,9 +1732,12 @@
     await uploadBlock(b);
     return b.n;
   }
-  async function syncHistory() {
+  let caughtUpAt = 0;
+  async function syncHistory(asked) {
     const b = band, probe = HISTORY_MODE !== 'sync';
     if (histBusy || demo || !b || b.gone || !paired || (probe && probed)) return null;
+    // Caught up a moment ago: a reconnect or a look at the screen needs no new round.
+    if (asked !== true && Date.now() - caughtUpAt < 10 * 60000) { syncStatus('caught up'); return null; }
     // Right after opening, the phone's network may not be up yet: ask again, not just once.
     if (!(await versionReady)) versionReady = checkVersion();
     if (!(await versionReady)) { $('hist').textContent = 'waiting for a version check'; log('History not started: could not confirm that this is the newest version.'); return null; }
@@ -1763,6 +1770,7 @@
       });
       if (h.result === 'probed') probed = true;
       syncStatus(h.result === 'complete' || h.result === 'empty' ? 'caught up' : h.result === 'probed' ? '' : 'Sync stopped');
+      if (h.result === 'complete' && h.packets <= 300) caughtUpAt = Date.now();
       lastHist = Date.now(); withheld = h.result === 'withheld' || h.result === 'refused' || h.result === 'unsaved';
       DB.flush();
       const secs = Math.round((Date.now() - t0) / 1000);
@@ -1790,7 +1798,7 @@
     histBusy = false;
     if (reloadDue) { reloadDue = false; checkVersion(); } $('history').disabled = false;
     // The band can call it done, or pause, with more still waiting: go again until little comes.
-    if (h && !probe && h.packets > 300 && (h.result === 'complete' || h.result === 'stalled')) setTimeout(syncHistory, 1000);
+    if (h && !probe && h.packets > 300 && (h.result === 'complete' || h.result === 'stalled')) setTimeout(() => syncHistory(true), 1000);
     return h;
   }
   // Keep catching up while the page is open.
@@ -2056,7 +2064,7 @@
     else if (navigator.clipboard) navigator.clipboard.writeText(text);
   };
   $('copyLog').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(logLines.join('\n')); };
-  $('history').onclick = () => syncHistory();
+  $('history').onclick = () => syncHistory(true);
   // An iPhone pairing prompt usually takes focus from the page: a hint that it appeared.
   ['blur', 'focus'].forEach((k) => window.addEventListener(k, () => { if (pairingNow) log('Page ' + k + ' during pairing.'); }));
   window.addEventListener('pagehide', persistSession);

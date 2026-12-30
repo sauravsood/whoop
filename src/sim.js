@@ -71,10 +71,13 @@
       // opts.kind(i) can turn a stored item into another packet type: a type number.
       const kind = o.kind && o.kind(i);
       if (kind) return [kind, i & 0xff, 1, 0].concat(le32(flash.start + i), [0, 0, 8, 0], le32(i), [1, 2, 3, 4]);
+      // opts.optical: now and then a 76-byte optical record, numbered on its own.
+      const opt = o.optical ? Math.floor((i + 22) / 30) : 0;
+      if (o.optical && i % 30 === 7) return [PT.history, 26, 0x80].concat(le32(900000 + opt), le32(flash.start + i), new Array(65).fill(i & 7));
       const b = new Uint8Array(112), v = new DataView(b.buffer);
       const hr = Math.round(o.hrBase - 6 + 5 * Math.sin(i / 700) + 2 * Math.sin(i / 11));
       b[0] = PT.history; b[1] = 18; b[2] = 0x80;
-      v.setUint32(3, 1000 + i, true); v.setUint32(7, flash.start + i, true); v.setUint16(11, 16384, true);
+      v.setUint32(3, 1000 + i - opt, true); v.setUint32(7, flash.start + i, true); v.setUint16(11, 16384, true);
       b[14] = hr; b[15] = 1; v.setUint16(16, Math.round(60000 / hr + 22 * Math.sin(i * 1.9)), true);
       v.setFloat32(33, 0.01 + 0.005 * Math.abs(Math.sin(i)), true);
       v.setFloat32(37, -0.72, true); v.setFloat32(41, 0.49, true); v.setFloat32(45, 0.49, true);

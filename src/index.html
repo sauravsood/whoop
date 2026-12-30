@@ -148,7 +148,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '7';
+  const LOGKEY = 'strap.log.v1', VERSION = '8';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -489,9 +489,12 @@
     await uploadBlock(b);
     return b.n;
   }
-  async function syncHistory() {
+  let caughtUpAt = 0;
+  async function syncHistory(asked) {
     const b = band, probe = HISTORY_MODE !== 'sync';
     if (histBusy || demo || !b || b.gone || !paired || (probe && probed)) return null;
+    // Caught up a moment ago: a reconnect or a look at the screen needs no new round.
+    if (asked !== true && Date.now() - caughtUpAt < 10 * 60000) { syncStatus('caught up'); return null; }
     // Right after opening, the phone's network may not be up yet: ask again, not just once.
     if (!(await versionReady)) versionReady = checkVersion();
     if (!(await versionReady)) { $('hist').textContent = 'waiting for a version check'; log('History not started: could not confirm that this is the newest version.'); return null; }
@@ -524,6 +527,7 @@
       });
       if (h.result === 'probed') probed = true;
       syncStatus(h.result === 'complete' || h.result === 'empty' ? 'caught up' : h.result === 'probed' ? '' : 'Sync stopped');
+      if (h.result === 'complete' && h.packets <= 300) caughtUpAt = Date.now();
       lastHist = Date.now(); withheld = h.result === 'withheld' || h.result === 'refused' || h.result === 'unsaved';
       DB.flush();
       const secs = Math.round((Date.now() - t0) / 1000);
@@ -551,7 +555,7 @@
     histBusy = false;
     if (reloadDue) { reloadDue = false; checkVersion(); } $('history').disabled = false;
     // The band can call it done, or pause, with more still waiting: go again until little comes.
-    if (h && !probe && h.packets > 300 && (h.result === 'complete' || h.result === 'stalled')) setTimeout(syncHistory, 1000);
+    if (h && !probe && h.packets > 300 && (h.result === 'complete' || h.result === 'stalled')) setTimeout(() => syncHistory(true), 1000);
     return h;
   }
   // Keep catching up while the page is open.
@@ -817,7 +821,7 @@
     else if (navigator.clipboard) navigator.clipboard.writeText(text);
   };
   $('copyLog').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(logLines.join('\n')); };
-  $('history').onclick = () => syncHistory();
+  $('history').onclick = () => syncHistory(true);
   // An iPhone pairing prompt usually takes focus from the page: a hint that it appeared.
   ['blur', 'focus'].forEach((k) => window.addEventListener(k, () => { if (pairingNow) log('Page ' + k + ' during pairing.'); }));
   window.addEventListener('pagehide', persistSession);

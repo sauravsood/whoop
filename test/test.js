@@ -208,6 +208,13 @@ async function t(name, fn) {
     assert.strictEqual(h.result, 'stalled'); assert.strictEqual(flash.erased.length, 0);
     tr.disconnect();
   }));
+  run(() => t('history: optical records with their own numbers are not mistaken for gaps', async () => {
+    const flash = {}, s = saver();
+    const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 120, flash, mtu: 185, optical: true });
+    const h = await band.syncHistory({ ...quick, save: s.save });
+    assert.deepStrictEqual([h.result, h.refusals], ['complete', 0]); nothingLost(flash, s);
+    tr.disconnect();
+  }));
   run(() => t('history: a packet that arrives during a save is stored too', async () => {
     const flash = {}, s = saver();
     const { tr, band } = await connectSim({ historyLocked: false, historyRecords: 60, flash, mtu: 185 });
