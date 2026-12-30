@@ -13,6 +13,7 @@ module.exports = () => {
     gatt: {
       connected: false,
       connect: async () => {
+        if (window.refuse > 0) { window.refuse--; window.refused = (window.refused || 0) + 1; throw 2; } // what Bluefy does right after opening
         const o = window.simOpts || {}, opts = Array.isArray(o) ? o[Math.min(links, o.length - 1)] : o;
         links++; window.simLinks = links;
         sim = window.WhoopSim.createSimTransport(Object.assign({ mtu: 20, flash: window.simFlash }, opts));

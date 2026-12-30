@@ -16,7 +16,7 @@ const assert = require('assert');
     catch (e) { process.exitCode = 1; console.log('FAIL ' + name + ': ' + e.message + '\n' + await txt('log')); }
     await ctx.close();
   }
-  const live = async (txt) => { assert.strictEqual(await txt('status'), 'Live'); assert.match(await txt('hr'), /^\d+$/); };
+  const live = async (txt) => { assert.match(await txt('status'), /^(Live|Sync)/); assert.match(await txt('hr'), /^\d+$/); };
   await Promise.all([
     scene('band that refuses pairing: heart rate stays up on one link', { bond: 'drop' }, async (page, txt) => {
       await page.waitForTimeout(8000); await live(txt);
@@ -75,6 +75,19 @@ const assert = require('assert');
       await page.addInitScript(() => { window.known = true; });
       await page.reload(); await page.waitForTimeout(5000); await live(txt);
       assert.strictEqual(await page.evaluate(() => window.simFlash.trim), 100);
+    }),
+    scene('opening the page while Bluetooth refuses at first: keeps trying, then syncs, no tap', { historyLocked: false, historyRecords: 100, mtu: 185 }, async (page, txt) => {
+      await page.waitForTimeout(1500); await page.click('#pair'); await page.click('#pair'); await page.waitForTimeout(3000);
+      await page.addInitScript(() => { window.known = true; window.refuse = 4; });
+      await page.reload(); await page.waitForFunction(() => window.simFlash.trim === 100, null, { timeout: 30000 }); await live(txt);
+      assert.strictEqual(await page.evaluate(() => window.refused), 4);
+    }),
+    scene('the top button shows the sync: running, then caught up', { historyLocked: false, historyRecords: 1500, mtu: 185 }, async (page, txt) => {
+      await page.evaluate(() => { window.seen = []; new MutationObserver(() => window.seen.push(document.getElementById('status').textContent)).observe(document.getElementById('status'), { childList: true, characterData: true, subtree: true }); });
+      await page.waitForTimeout(1500); await page.click('#pair'); await page.click('#pair');
+      await page.waitForFunction(() => document.getElementById('status').textContent === 'Live, caught up', null, { timeout: 60000 });
+      const seen = await page.evaluate(() => window.seen);
+      assert.ok(seen.some((x) => /^Syncing \d+%$/.test(x)), seen.join('|'));
     }),
     scene('read-only mode: the band gives nothing up', { historyLocked: false, historyRecords: 200, mtu: 185 }, async (page, txt) => {
       await page.waitForTimeout(1500); await page.click('#pair'); await page.click('#pair'); await page.waitForTimeout(4000); await live(txt);

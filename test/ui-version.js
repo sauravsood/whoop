@@ -20,5 +20,6 @@ const fs = require('fs'), assert = require('assert');
   await page.click('#connect'); await page.waitForTimeout(1500); await page.click('#pair'); await page.click('#pair'); await page.waitForTimeout(3000);
   assert.match(await page.textContent('#hist'), /version check/);
   assert.strictEqual(await page.evaluate(() => window.sim.commandsSeen.includes(0x16)), false); console.log('ok  version unknown: live heart rate only, history untouched');
+  mode = 'new'; await page.waitForFunction(() => window.sim.commandsSeen.includes(0x16), null, { timeout: 15000 }); console.log('ok  the network comes back: history starts by itself');
   await browser.close();
 })().catch((e) => { console.log('FAIL ' + e.message); process.exit(1); });

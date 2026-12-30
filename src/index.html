@@ -148,7 +148,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '6';
+  const LOGKEY = 'strap.log.v1', VERSION = '7';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -162,7 +162,15 @@
     el.className = 'msg' + (text ? ' show ' + kind : '');
     el.textContent = text || '';
   }
-  function status(text, cls) { const s = $('status'); s.textContent = text; s.className = 'pill ' + (cls || ''); }
+  // The button at the top right of every screen: the link, and how the sync is going.
+  let linkText = 'Not connected', linkCls = '', syncText = '';
+  function status(text, cls) { linkText = text; linkCls = cls || ''; pill(); }
+  function syncStatus(text) { syncText = text; pill(); }
+  function pill() {
+    const s = $('status'), on = linkText === 'Live';
+    s.textContent = !on ? linkText : /^Sync/.test(syncText) ? syncText : linkText + (syncText ? ', ' + syncText : '');
+    s.className = 'pill ' + (on && syncText === 'Sync stopped' ? 'err' : linkCls);
+  }
   function showLive(on) { $('connectBox').classList.toggle('hidden', on); $('liveBox').classList.toggle('hidden', !on); }
 
   // ---------- version: an old copy of this page must never talk to the band ----------
@@ -174,11 +182,14 @@
       if (!r.ok) return false;
       const v = (await r.json()).version;
       if (v === VERSION) return true;
+      // Never cut off a sync that is really running: the new version can wait a few minutes.
+      if (histBusy && band && !band.gone && Date.now() - lastMove < 20000) { log('Version ' + v + ' is out. It loads when this sync is done.'); reloadDue = true; return true; }
       log('This page is version ' + VERSION + ', the newest is ' + v + '. Reloading.');
       if (!new URLSearchParams(location.search).has('v' + v)) location.replace('/?v' + v + location.hash);
       return new Promise(() => {}); // leaving this page
     } catch (e) { return false; }
   }
+  let histBusy = false, lastMove = 0, reloadDue = false;
   let versionReady = checkVersion();
   versionReady.then((ok) => { $('connect').disabled = false; $('connect').textContent = 'Connect band'; if (!ok) log('Could not check for a newer version.'); });
   window.addEventListener('pageshow', (e) => { if (e.persisted) versionReady = checkVersion(); });
@@ -351,7 +362,9 @@
   }
   // Objects from an old link are dead after a drop: everything is looked up again.
   async function openWebBluetooth(dev) {
-    const server = await limit(15000, 'Connecting', dev.gatt.connect());
+    let server;
+    try { server = await limit(15000, 'Connecting', dev.gatt.connect()); }
+    catch (e) { try { dev.gatt.disconnect(); } catch (x) {} throw e; } // or the next try would meet this one
     linkT0 = Date.now();
     log('Link up: ' + (dev.name || 'band'));
     let hrs = null, priv = null, profile = null;
@@ -411,13 +424,14 @@
   // One full attempt. Resolves once live data is flowing; throws otherwise.
   async function connectOnce(dev, id) {
     if (transport) transport.close && transport.close();
-    transport = demo ? window.WhoopSim.createSimTransport({ mtu: 20 }) : await openWebBluetooth(dev);
-    if (id !== linkId) { transport.disconnect(); return; }
+    const link = demo ? window.WhoopSim.createSimTransport({ mtu: 20 }) : await openWebBluetooth(dev);
+    if (id !== linkId) { link.disconnect(); return; }
+    transport = link;
     const mine = band = new C.Band(transport, { log, onLive, onHello, onBattery,
       onClock: (c) => { clockBad = c.known && !c.ok; if (clockBad) clockWarn(); },
       onWrist: (on) => ($('wear').textContent = on ? '' : 'Band is off your wrist') });
     $('model').textContent = demo ? 'Simulated band' : transport.hrsOnly ? (dev.name || 'Heart rate band') : transport.profile.name;
-    setMode(false);
+    setMode(false); syncStatus('');
     const r = await mine.start();
     if (r.hr) {
       status(demo ? 'Demo' : 'Connected', 'on'); showLive(true);
@@ -440,8 +454,9 @@
     showLive(true); status(demo ? 'Demo' : 'Live', 'on');
   }
 
+  let lastPair = 0;
   async function runPairing(b, holdMs) {
-    pairingNow = true;
+    pairingNow = true; lastPair = Date.now();
     let p;
     try { p = await b.pair(holdMs); } finally { pairingNow = false; }
     log('Pairing result: ' + (p.ok ? 'ok' : p.reason));
@@ -459,7 +474,7 @@
 
   // ---------- stored history: the band records by itself, this catches up ----------
   // A band that withholds history is asked again only on the next connection.
-  let histBusy = false, lastHist = 0, withheld = false;
+  let lastHist = 0, withheld = false;
   const when = (sec) => new Date(sec * 1000).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   async function showHistory() {
     try { const t = await DB.newest(); $('hist').textContent = t ? 'synced to ' + when(t) : 'not synced yet'; } catch (e) {}
@@ -477,13 +492,18 @@
   async function syncHistory() {
     const b = band, probe = HISTORY_MODE !== 'sync';
     if (histBusy || demo || !b || b.gone || !paired || (probe && probed)) return null;
+    // Right after opening, the phone's network may not be up yet: ask again, not just once.
+    if (!(await versionReady)) versionReady = checkVersion();
     if (!(await versionReady)) { $('hist').textContent = 'waiting for a version check'; log('History not started: could not confirm that this is the newest version.'); return null; }
-    if (location.protocol === 'https:' && !(await cloudStatus() || {}).authorized) {
+    const cloud = location.protocol === 'https:' ? await cloudStatus() : { authorized: true };
+    if (!cloud) { $('hist').textContent = 'waiting for the internet'; syncStatus('no internet'); return null; }
+    if (!cloud.authorized) {
       $('hist').textContent = 'needs the cloud key';
       msg('warn', 'Stored history stays on the band until your cloud backup works. Open your private link once in Bluefy.');
       return null;
     }
-    histBusy = true; $('history').disabled = true;
+    if (histBusy || b.gone || b !== band) return null; // another call got here first
+    histBusy = true; lastMove = Date.now(); syncStatus('Syncing…'); $('history').disabled = true;
     let h = null;
     try {
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -496,12 +516,14 @@
         onRange: (r) => { log('Band backlog: ' + JSON.stringify(r)); uploadLog(); },
         stopped: () => !wantConnected,
         onProgress: (o) => {
+          lastMove = Date.now(); syncStatus(o.part ? 'Syncing ' + Math.floor(o.part * 100) + '%' : 'Syncing…');
           if (Date.now() - shown < 500) return;
           shown = Date.now();
           $('hist').textContent = (o.part ? Math.floor(o.part * 100) + '%, ' : '') + (o.records ? o.records.toLocaleString() + ' health records' + (o.newest ? ', up to ' + when(o.newest) : '') : 'saving the band\'s own logs');
         },
       });
       if (h.result === 'probed') probed = true;
+      syncStatus(h.result === 'complete' || h.result === 'empty' ? 'caught up' : h.result === 'probed' ? '' : 'Sync stopped');
       lastHist = Date.now(); withheld = h.result === 'withheld' || h.result === 'refused' || h.result === 'unsaved';
       DB.flush();
       const secs = Math.round((Date.now() - t0) / 1000);
@@ -525,8 +547,9 @@
       }
       if (clockBad) clockWarn();
       uploadLog(); syncNow(); uploadSurvey();
-    } catch (e) { log('History error: ' + C.errText(e)); showHistory(); }
-    histBusy = false; $('history').disabled = false;
+    } catch (e) { log('History error: ' + C.errText(e)); syncStatus('Sync stopped'); showHistory(); }
+    histBusy = false;
+    if (reloadDue) { reloadDue = false; checkVersion(); } $('history').disabled = false;
     // The band can call it done, or pause, with more still waiting: go again until little comes.
     if (h && !probe && h.packets > 300 && (h.result === 'complete' || h.result === 'stalled')) setTimeout(syncHistory, 1000);
     return h;
@@ -540,6 +563,10 @@
     if (away) { away.ticks++; away.longest = Math.max(away.longest, now - lastTick); }
     lastTick = now;
     if (paired && !withheld && now - lastHist > 15 * 60000) syncHistory();
+    // Unlocked before, but not on this link: the stored history needs it, so ask again now and then.
+    if (!paired && !demo && !connecting && !pairingNow && wasPaired() && band && !band.gone && band.hrsAlive && transport && !transport.hrsOnly && now - lastPair > 3 * 60000) {
+      log('Asking the band to unlock its history again.'); runPairing(band, 20000).then(uploadLog);
+    }
   }
   setInterval(tick, 5000);
   // Measures by itself what this browser really does in the background.
@@ -550,28 +577,36 @@
     uploadLog();
   }
 
-  // Keeps trying by itself until live data flows, then stops.
+  // Keeps trying by itself until live data flows, then stops. With a band that has
+  // worked before (quiet) it never gives up: right after opening, the phone's
+  // Bluetooth often refuses the first tries, and nobody should have to tap for that.
+  let hurry = false;
   async function run(maxTries, quiet) {
-    if (connecting) return;
+    if (connecting) { hurry = true; return; }
     connecting = true;
     const id = ++linkId;
     let lastErr = null;
+    if (quiet) maxTries = Infinity;
+    const pause = async (ms) => { hurry = false; for (const t = Date.now(); Date.now() - t < ms && !hurry && wantConnected && id === linkId;) await C.sleep(200); };
     for (let n = 1; n <= maxTries && wantConnected && id === linkId; n++) {
       try {
-        log('Connect attempt ' + n + ' of ' + maxTries + '.');
+        if (n < 11 || n % 10 === 0) log('Connect attempt ' + n + (quiet ? '' : ' of ' + maxTries) + '.');
         await connectOnce(device, id);
         if (id !== linkId) return;
         // The link can drop while pairing; that ends with working heart rate only after a reconnect.
         if (band.gone) { lastErr = new Error('Link dropped'); log('Reconnecting on heart rate only.'); status('Reconnecting…'); await C.sleep(1500); continue; }
         connecting = false;
+        if ($('msg').textContent.startsWith('Looking for your band')) msg('', '');
         if (!session) newSession();
         uploadLog();
         return;
       } catch (e) {
         lastErr = e;
-        log('Attempt ' + n + ' failed: ' + C.errText(e));
+        if (id !== linkId) return;
+        if (n < 11 || n % 10 === 0) log('Attempt ' + n + ' failed: ' + C.errText(e));
         if (transport) transport.disconnect();
-        if (n < maxTries && wantConnected) { status('Trying again…'); await C.sleep(Math.min(15000, 1500 * n)); }
+        if (quiet && n === 5) { msg('warn', 'Looking for your band. Keep it charged and close to the phone. This page keeps trying by itself, and catches up as soon as it finds it.'); uploadLog(); }
+        if (n < maxTries && wantConnected) { status(quiet ? 'Looking for the band…' : 'Trying again…'); await pause(Math.min(10000, 1500 * n)); }
       }
     }
     if (id !== linkId) return;
@@ -579,11 +614,24 @@
     if (!wantConnected) return;
     wantConnected = false;
     status('Not connected', 'err'); showLive(false);
-    if (quiet) { status('Not connected'); log('The band was not in reach.'); } else explain(lastErr || new Error('unknown'));
+    explain(lastErr || new Error('unknown'));
     uploadLog();
   }
 
+  // iOS turns the screen off, and with it this page, unless the page may keep it on.
+  let awake = null;
+  async function keepAwake() {
+    if (document.hidden || !wantConnected) return;
+    if (navigator.bluetooth && navigator.bluetooth.setScreenDimEnabled) { try { navigator.bluetooth.setScreenDimEnabled(false); } catch (e) {} }
+    if (!navigator.wakeLock || (awake && !awake.released)) return;
+    try { awake = await navigator.wakeLock.request('screen'); log('The screen stays on.'); }
+    catch (e) { if (awake !== false) log('The phone did not let the page keep the screen on yet: ' + C.errText(e)); awake = false; }
+  }
+  document.addEventListener('click', keepAwake); // some phones only allow it after a tap
   async function start(dev, auto) {
+    // Already looking for this same band: a tap just means "now".
+    if (connecting && dev === device && !demo && wantConnected) { hurry = true; return; }
+    if (connecting) { linkId++; connecting = false; }
     msg('', '');
     status('Connecting…');
     demo = dev === 'demo'; wantConnected = true;
@@ -592,10 +640,8 @@
       device = dev;
       if (!dev._strapListen) { dev.addEventListener('gattserverdisconnected', onDisconnected); dev._strapListen = true; }
     }
-    if (navigator.bluetooth && navigator.bluetooth.setScreenDimEnabled) {
-      try { navigator.bluetooth.setScreenDimEnabled(false); } catch (e) {}
-    } else if (navigator.wakeLock) { navigator.wakeLock.request('screen').catch(() => {}); }
-    await run(auto ? 2 : 4, auto);
+    keepAwake();
+    await run(4, auto || (!demo && wasPaired()));
   }
   function explain(e) {
     if (e.name === 'NotFoundError') {
@@ -613,7 +659,7 @@
     persistSession();
     if (!wantConnected || demo || connecting) return; // a running attempt handles its own drop
     status('Reconnecting…');
-    run(20);
+    run(20, true);
   }
   async function stop() {
     wantConnected = false; linkId++; connecting = false;
@@ -777,12 +823,12 @@
   window.addEventListener('pagehide', persistSession);
   document.addEventListener('visibilitychange', () => { if (document.hidden) { log('App hidden.'); lastTick = Date.now(); away = { t: Date.now(), hr: 0, ticks: 0, longest: 0 }; persistSession(); DB.flush(); syncNow(); return; }
     log('App back on screen.'); awayReport();
-    versionReady = checkVersion();
+    versionReady = checkVersion(); keepAwake(); hurry = true;
     // iOS pauses the page in the background and the link may have died unnoticed.
     if (demo || !wantConnected || connecting || !band) return;
     setTimeout(() => {
       if (connecting || !wantConnected) return;
-      if (band.gone || !band.hrsAlive) { log('Link went quiet in the background: reconnecting.'); band.linkLost(); if (transport) transport.disconnect(); if (!connecting) { status('Reconnecting…'); run(20); } }
+      if (band.gone || !band.hrsAlive) { log('Link went quiet in the background: reconnecting.'); band.linkLost(); if (transport) transport.disconnect(); if (!connecting) { status('Reconnecting…'); run(20, true); } }
       else syncHistory();
     }, 4000);
   });
