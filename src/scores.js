@@ -597,6 +597,13 @@
   // ---------- sleep performance ----------
   // The four parts and their thresholds are WHOOP's; the weights are ours.
   const SW = { hours: 0.5, consistency: 0.2, efficiency: 0.15, stress: 0.15 };
+  // Your usual range: the average of the last 30 days give or take one standard deviation, once 4 days are known.
+  function usual(days, key, pick, min) {
+    const past = days.filter((d) => d.day < key && d.day >= addDays(key, -30)).map(pick).filter((x) => x != null);
+    if (past.length < 4) return { n: past.length, lo: null, hi: null };
+    const m = mean(past), w = Math.max(sd(past), min || 0);
+    return { n: past.length, lo: Math.max(0, m - w), hi: m + w };
+  }
   const LEVELS = { perf: [70, 85], hours: [70, 85], consistency: [70, 80], efficiency: [80, 90] };
   // 0 poor, 1 sufficient, 2 optimal
   const levelOf = (k, v) => (v == null ? null : k === 'stress' ? (v > 5 ? 0 : v >= 1 ? 1 : 2) : v >= LEVELS[k][1] ? 2 : v >= LEVELS[k][0] ? 1 : 0);
@@ -866,7 +873,7 @@
   }
 
   const api = { VERSION, impactBy, dayKey, dayStart, addDays, dayWindow, analyzeDay, finalize, impact, hrMaxOf, vo2Of, dayCalories, strainOf, caloriesOf,
-    recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, stageProbs, stagesOf, bodyAge, healthYears, strengthOf, baseline, stressOf, targetOf, week, streak, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
+    recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, usual, stageProbs, stagesOf, bodyAge, healthYears, strengthOf, baseline, stressOf, targetOf, week, streak, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StrapScores = api;
 })(typeof window !== 'undefined' ? window : globalThis);
