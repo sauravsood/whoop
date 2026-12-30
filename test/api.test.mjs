@@ -238,6 +238,8 @@ await t('the widget key opens three scores and nothing else', async () => {
   for (const [m, how, p] of [[summary, 'GET', '/api/summary'], [health, 'GET', '/api/health'], [health, 'POST', '/api/health'], [pushApi, 'GET', '/api/push'], [pushApi, 'POST', '/api/push'], [readkey, 'GET', '/api/readkey'], [records, 'GET', '/api/records']])
     assert.strictEqual((await call(m, how, p, { env, key: w, body: how === 'POST' ? {} : undefined })).status, 401, how + ' ' + p);
   assert.strictEqual((await call(widget, 'GET', '/api/widget', { env })).status, 401);
+  const later = Object.assign(Object.create(env), { WIDGET_KEY_VERSION: 'v2' }); // ends the old widget key alone
+  assert.strictEqual((await call(widget, 'GET', '/api/widget', { env: later, key: w })).status, 401); assert.strictEqual((await call(summary, 'GET', '/api/summary', { env: later, key: READ })).status, 200);
   assert.strictEqual((await call(summary, 'GET', '/api/summary', { env, key: READ })).status, 200); // widgets set up earlier go on
 });
 await t('push: only real push services, and a phone can read the message', async () => {
