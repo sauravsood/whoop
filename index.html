@@ -403,6 +403,23 @@
     </details>
   </section>
 
+  <details id="outside">
+    <summary>Widget, notifications, Apple Health, Zwift</summary>
+    <div class="sub" id="outMsg" role="status"></div>
+    <textarea id="outText" class="hidden" readonly rows="4" aria-label="Text to copy" style="width:100%;margin-top:8px;font:12px monospace;border-radius:12px;padding:10px;background:#10141a;color:var(--txt);border:1px solid var(--line)"></textarea>
+    <h2 style="margin-top:14px">Home Screen copy with notifications</h2>
+    <ol class="sub"><li>Copy the link and open it in Safari.</li><li>Tap Share, then Add to Home Screen.</li><li>Open Strap from there and turn on notifications.</li></ol>
+    <div class="row"><button class="ghost" data-copy="home" disabled>Copy the link</button></div>
+    <h2 style="margin-top:14px">Widget</h2>
+    <ol class="sub"><li>Install the free app Scriptable.</li><li>Copy the script and paste it there as a new script.</li><li>Add a Scriptable widget to your Home Screen and pick that script.</li></ol>
+    <div class="row"><button class="ghost" data-copy="widget" disabled>Copy the widget script</button></div>
+    <h2 style="margin-top:14px">Apple Health</h2>
+    <ol class="sub"><li>In Shortcuts, make a new shortcut with "Get Contents of URL" and paste the address.</li><li>Add a header named Authorization and paste the key as its value.</li><li>For each list (heart, resting, breathing, steps, energy, sleep), add "Repeat with Each" and in it "Log Health Sample" with the item's value and date.</li><li>Last, add "Get Contents of URL" again with the "done" address from the answer, the same header and Method POST, so nothing is written twice.</li><li>Each run writes one finished day. Your iPhone counts steps too: Health uses the source at the top of Steps, Data Sources.</li></ol>
+    <div class="row"><button class="ghost" data-copy="url" disabled>Copy the address</button><button class="ghost" data-copy="header" disabled>Copy the key</button></div>
+    <h2 style="margin-top:14px">Zwift and other apps</h2>
+    <ol class="sub"><li>Wear the band and keep it near the phone.</li><li>In Zwift's pairing screen, open Heart Rate and pick your WHOOP.</li><li>If it isn't listed, tap Disconnect above and search again.</li></ol>
+  </details>
+
   <details>
     <summary>Log (send this if something goes wrong)</summary>
     <pre id="log"></pre>
@@ -708,10 +725,25 @@
     const st = i16(b, 65);
     r.skinTemp = st === -5000 ? null : st / 100;
     r.sleep = (b[73] >> 4) & 3; // 0 wake, 1 still, 2 asleep, 3 up
-    r.spo2Raw = b[74]; // others report a percentage (87 to 100) now and then during sleep, else 0 or a status code; not confirmed on our band
+    r.spo2Raw = b[74]; // blood oxygen in % for about 30 s every 20 minutes asleep, else 0 or a status code (see oxygenOf)
     const q = f32(b, 105);
     r.quality = Number.isFinite(q) ? q : null;
     return r;
+  }
+
+  // One blood oxygen reading per window: [[ms, %]]. raw: [[ms, byte 74]] in order. The byte
+  // also carries codes (2, 8, 16, 32, 128, 160...), so only a steady run of possible values
+  // counts, and not one that is a single code added up from others (72, 80, 88). Checked on a real night: 27 to 30 s each, 20 minutes apart, only asleep.
+  function oxygenOf(raw) {
+    const out = []; let run = [];
+    const close = () => { if (run.length >= 15 && !(run.every((x) => x[1] === run[0][1]) && [72, 80, 88].includes(run[0][1]))) { const v = run.map((x) => x[1]).sort((a, b) => a - b); out.push([run[run.length >> 1][0], v[v.length >> 1]]); } run = []; };
+    for (const x of raw) {
+      if (x[1] < 70 || x[1] > 100) continue; // a code in between does not end the window
+      if (run.length && x[0] - run[run.length - 1][0] > 5000) close();
+      run.push(x);
+    }
+    close();
+    return out;
   }
 
   // ---- HRV -------------------------------------------------------------------
@@ -1053,6 +1085,8 @@
         let saved = 0;
         for (let k = 0; k < 4 && run.recs.size && !run.done; k++) saved += await store(); // also what arrived meanwhile
         if (this.gone || run.done) return;
+        // An empty batch when nothing is waiting is just the end. It is still never acknowledged.
+        if (!saved && !m.count && out.range && out.range.used <= 6) return finish('empty');
         if (!saved) {
           this.log('A batch of ' + m.count + ' arrived with nothing to store. Not acknowledged. Marker: ' + (m.raw || ''));
           return finish('unsaved');
@@ -1122,7 +1156,7 @@
 
   const api = { GEN5, GEN4, HRS, PT, OP, META, EV, crc8, crc16modbus, crc32, u16, u32, hex,
     buildFrame, buildCommand, Reassembler, parseResponse, parseHello5, parseRealtime,
-    parseEvent, parseMeta, parseDataRange, parseHrsMeasurement, parseRecord, recordKey, surveyor, rmssd, Band, errText, sleep };
+    parseEvent, parseMeta, parseDataRange, parseHrsMeasurement, parseRecord, recordKey, oxygenOf, surveyor, rmssd, Band, errText, sleep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.WhoopCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -1183,7 +1217,7 @@
 
   // ---- merging: decoded records + live sessions -> plain series for the screens ----
   function merge(records, sessions, from, to) {
-    const out = { hr: [], rr: [], motion: [], accel: [], temp: [], steps: [], sleep: [], activity: [], quality: [], spo2: [] };
+    const out = { hr: [], rr: [], motion: [], accel: [], temp: [], steps: [], sleep: [], activity: [], quality: [], spo2: [], oxygen: [] };
     const seen = new Set(), secs = new Set(), rows = [];
     for (const raw of records) {
       const r = C.parseRecord(raw);
@@ -1210,6 +1244,7 @@
       out.steps.push([t, r.steps]); out.sleep.push([t, r.sleep]);
       if (r.activity != null) out.activity.push([t, r.activity]);
     }
+    out.oxygen = C.oxygenOf(out.spo2); // one % per window
     // The same seconds may also have been recorded live: the band's copy wins.
     const covered = (t) => { const s = Math.floor(t / 1000); for (let d = -2; d <= 2; d++) if (secs.has(s + d)) return true; return false; };
     for (const s of sessions) {
@@ -1558,7 +1593,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '17';
+  const LOGKEY = 'strap.log.v1', VERSION = '18';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -2089,7 +2124,7 @@
       synced += h.records || 0;
       syncStatus(more ? 'Syncing…' : h.result === 'complete' || h.result === 'empty' ? 'caught up' : h.result === 'probed' ? '' : 'Sync stopped');
       if (h.result === 'complete' && h.packets <= 300) caughtUpAt = Date.now();
-      lastHist = Date.now(); withheld = h.result === 'withheld' || h.result === 'refused' || h.result === 'unsaved';
+      lastHist = Date.now(); withheld = h.result === 'withheld' || h.result === 'refused';
       DB.flush();
       const secs = Math.round((Date.now() - t0) / 1000);
       if (spent.n > 5) { const per = (x) => Math.round(x / spent.n); log('Time per batch: band ' + per(Date.now() - t0 - spent.phone - spent.cloud) + ' ms, phone ' + per(spent.phone) + ' ms, database ' + per(spent.cloud) + ' ms.'); }
@@ -2102,8 +2137,8 @@
       } else if (h.result === 'withheld' || h.result === 'refused') {
         $('hist').textContent = 'held back by the band';
         msg('warn', 'The band said yes but sent none of its stored history. Live heart rate and HRV still record while this page is open.', 'syncwarn');
-      } else if (h.result === 'storage' && saveFail === 'upload' && stalls < 3) {
-        $('hist').textContent = 'upload failed, trying again';
+      } else if ((h.result === 'unsaved' || (h.result === 'storage' && saveFail === 'upload')) && stalls < 3) {
+        $('hist').textContent = 'not all stored yet, trying again';
       } else if (h.result === 'storage' || h.result === 'unsaved') {
         $('hist').textContent = 'stopped, band kept its data';
         msg('warn', 'The sync stopped because a batch could not be stored safely. The band was not told to erase it, so it will be offered again.', 'syncwarn');
@@ -2122,9 +2157,9 @@
     if (reloadDue) { reloadDue = false; checkVersion(); } $('history').disabled = false;
     // The band can call it done, or pause, with more still waiting: go again until little comes.
     // A pause that keeps coming back gets three quick tries, then the usual spacing.
-    stalls = h && /^(stalled|storage)$/.test(h.result) ? stalls + 1 : 0;
+    stalls = h && /^(stalled|storage|unsaved)$/.test(h.result) ? stalls + 1 : 0;
     // Not stored: the band kept it all, so ask again soon, not in a quarter of an hour.
-    if (h && !probe && h.result === 'storage' && stalls <= 3) setTimeout(() => syncHistory(true), stalls * 5000);
+    if (h && !probe && /^(storage|unsaved)$/.test(h.result) && stalls <= 3) setTimeout(() => syncHistory(true), stalls * 5000);
     if (h && !probe && ((h.result === 'complete' && h.packets > 300) || (h.result === 'stalled' && stalls <= 3))) setTimeout(() => syncHistory(true), 1000);
     return h;
   }
@@ -4111,6 +4146,78 @@
   window.StrapBadges = { list, screen, strip, detail, setFilter, BADGES, GROUPS, IMPORT, TIERS };
 })();
 </script>
+<script>// outside.js: what leaves the app for a Home Screen widget, a Home Screen copy with
+// notifications, and Apple Health. The screens announce finished days (strap:days); a short
+// summary of each goes to the owner's own database.
+(function (root) {
+  'use strict';
+  const MIN = 60000, r1 = (x) => (x == null ? null : Math.round(x * 10) / 10), r0 = (x) => (x == null ? null : Math.round(x));
+  const start = (key) => { const p = key.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]).getTime(); };
+  const next = (key) => { const p = key.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2] + 1).getTime(); };
+  // One day in short. days: all finished days, oldest first.
+  function summary(d, days, now, band) {
+    const a = start(d.day), b = next(d.day), s = d.sleep;
+    const o = { v: 1, tz: -new Date(Math.min(now, b)).getTimezoneOffset(), start: a, end: b, over: now > b + 6 * 3600000,
+      recovery: r0(d.recovery), sleepPct: r0(d.sleepPct), strain: r1(d.strain), rhr: r1(s && s.rhr), hrv: r1(s && s.hrv), resp: r1(s && s.resp), temp: r1(s && s.temp),
+      steps: r0(d.steps), kcal: r0(d.kcal), hrMin: d.hrMin || 0, nights: d.nights || 0, hr5: d.curve || [] };
+    if (s) { o.sleep = { bed: s.bed, wake: s.wake, asleep: r0(s.asleep) }; if (s.stages) o.sleep.stages = s.stages; }
+    const wakes = days.filter((x) => x.sleep && x.day <= d.day).slice(-7).map((x) => (x.sleep.wake - start(x.day)) / MIN).sort((x, y) => x - y);
+    if (d.tonight && wakes.length >= 3) { o.need = r0(d.tonight.total); o.bedtime = b + (wakes[wakes.length >> 1] - d.tonight.total - 15) * MIN; }
+    if (band) o.band = band;
+    return o;
+  }
+  const mark = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0).toString(36); };
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { summary, mark }; return; }
+
+  const $ = (id) => document.getElementById(id), SENT = 'strap.days.sent.v1';
+  const key = () => { try { return localStorage.getItem('strap.cloud.key') || ''; } catch (e) { return ''; } };
+  const api = (path, body) => fetch('/api/' + path, { method: body ? 'POST' : 'GET', keepalive: document.hidden && !!body, headers: Object.assign({ authorization: 'Bearer ' + key() }, body ? { 'content-type': 'application/json' } : {}), body: body && JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+  const live = () => location.protocol === 'https:' && !!key();
+  let latest = null, timer = null, busy = false, batt = null;
+  async function send() {
+    if (busy || !latest || !live()) return;
+    busy = true;
+    try {
+      let sent = {}; try { sent = JSON.parse(localStorage.getItem(SENT)) || {}; } catch (e) {}
+      const now = Date.now(), last = latest[latest.length - 1];
+      const todo = latest.filter((d) => d.hrMin || d.sleep).map((d) => { const data = summary(d, latest, now, d === last ? batt : null); return { day: d.day, data, m: mark(JSON.stringify(data)) }; }).filter((x) => sent[x.day] !== x.m);
+      for (let i = 0; i < todo.length; i += 20) {
+        const part = todo.slice(i, i + 20), r = await api('summary', { days: part.map((x) => ({ day: x.day, data: x.data })) });
+        if (!r.ok) break;
+        part.forEach((x) => { sent[x.day] = x.m; });
+        try { localStorage.setItem(SENT, JSON.stringify(sent)); } catch (e) {}
+      }
+    } catch (e) {} finally { busy = false; }
+  }
+  // New days come in bursts during a sync: wait for a quiet moment.
+  root.addEventListener('strap:days', (e) => { latest = e.detail; clearTimeout(timer); timer = setTimeout(() => { timer = null; send(); }, 3000); });
+  // Leaving the app freezes the page: send at once what was still waiting.
+  document.addEventListener('visibilitychange', () => { if (document.hidden && timer) { clearTimeout(timer); send(); } });
+  new MutationObserver(() => { const m = /^(\d+)%/.exec($('bat').textContent); if (m) batt = { battery: +m[1], t: Date.now() }; }).observe($('bat'), { childList: true, characterData: true, subtree: true });
+
+  // ---- setup, on the Band page ----
+  const box = $('outside'), say = (t) => { $('outMsg').textContent = t; };
+  let ready = null; // both texts are fetched when the card opens: copying must happen right at the tap
+  box.addEventListener('toggle', async () => {
+    if (!box.open || ready) return;
+    if (!live()) return say('This needs your cloud key. Open your private link once.');
+    say('Getting ready…');
+    try {
+      const r = await api('readkey'), s = await fetch('/widget.js', { cache: 'no-store' });
+      if (!r.ok || !s.ok) throw new Error();
+      const k = (await r.json()).key;
+      ready = { widget: (await s.text()).replace('PASTE-KEY', k), home: location.origin + '/home/#key=' + k, header: 'Bearer ' + k, url: location.origin + '/api/health' };
+      say(''); box.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+    } catch (e) { say('Could not reach your cloud. Close this and open it again.'); }
+  });
+  box.addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-copy]'); if (!b || !ready) return;
+    const text = ready[b.dataset.copy], field = $('outText');
+    try { await navigator.clipboard.writeText(text); say('Copied.'); field.classList.add('hidden'); }
+    catch (x) { field.value = text; field.classList.remove('hidden'); field.select(); say('Copy the text below.'); }
+  });
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
 <script>// profile.js: the Profile page and the Year in Review.
 // Both read one list of days: the ones this app worked out, and WHOOP's own from an
 // imported export where the app has none. WHOOP's scores are shown, never recomputed.
@@ -4303,6 +4410,7 @@
       days = S.finalize(Object.keys(keep).sort().map((k) => keep[k]), profileNow());
       const was = today; today = liveDay(); if (view === was || view > today) view = today;
       days.forEach((d) => { if (d.stress) { const q = stressDay(d); if (q.last != null) { d.stress.levels = q.sum.all; d.stress.last = q.last; } } });
+      if (!sample) window.dispatchEvent(new CustomEvent('strap:days', { detail: days })); // for widgets and notifications: src/outside.js
       loading = false; render();
     })().finally(() => { running = null; if (again) { const k = again; again = null; refresh(k); } });
     return running;
