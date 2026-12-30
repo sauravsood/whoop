@@ -10,10 +10,10 @@ Nothing here is WHOOP's code. WHOOP publishes which inputs it uses, the scales a
 | Sleep consistency | Chance of being in the same state at the same time over four days; needs 3 nights in a row | Scaled like the Sleep Regularity Index (Phillips 2017) | 3 nights |
 | Sleep need | Usual need + strain + debt - naps | 7.6 h to start (editable), up to 1 h debt (average shortfall of the last 7 nights, over at least 3), up to 40 min for strain | Always |
 | Sleep stages | Awake, light, deep (SWS), REM | Own model, see below | 80% of the night, 2 h or more |
-| Strain | 0 to 21, hard to climb at the top, whole day; words for light, moderate, strenuous, all out | Every recorded minute adds `0.75 + 1000 * x^4`, where x is the share of your own heart rate reserve in use (0 at your resting rate, 1 at your maximum); then `4 + 17 * load / (load + 9000)`, where the 4 fades in over an activity's first minutes, and over the night and first hours of a day. See "Strain" below. Muscle load is not measured | Age set |
+| Strain | 0 to 21, hard to climb at the top, whole day; words for light, moderate, strenuous, all out | Every recorded minute adds `0.86 + 1000 * x^3.5`, where x is the share of your own heart rate reserve in use (0 at your resting rate, 1 at your maximum); then `4 + 17 / (1 + (12270 / load)^1.284)`, where the 4 fades in over an activity's first minutes, and over the night and first hours of a day. See "Strain" below. Strength sessions add 90 per minute for muscle load, an average, not a measurement | Age set |
 | Heart rate zones | Shares of heart rate reserve: 40, 60, 70, 80, 90%. Zone time adds up logged and detected activities, not the whole day | | Age set |
 | Strain target | Rises with recovery | 10 at 34%, 14 at 67%, 17 at 100%, plus or minus 1 | Recovery exists |
-| Stress | 0 to 3 from heart rate and HRV against a 14-day baseline; low under 1, medium under 2, high above | Normal curve, 1.5 is a usual waking moment, one value every five minutes; walking is left blank, activities count in the total day only | 3 h of calm waking data on earlier days. Sleep stress may use the day's own, marked as an early reading and left out of the sleep score |
+| Stress | 0 to 3 from heart rate and HRV against a 14-day baseline; low under 1, medium under 2, high above | Normal curve, 1.5 is a usual waking moment, one value every five minutes; far below that moment the scale flattens near 0.3, so nights are low but not a flat zero, as on members' screens; walking is left blank, activities count in the total day only | 3 h of calm waking data on earlier days. Sleep stress may use the day's own, marked as an early reading and left out of the sleep score |
 | Health monitor | Breathing rate, resting heart rate, HRV, skin temperature, usual range | Range is 1.5 SD either side of 30 days | 4 nights |
 | Body age, pace | The idea and most of the inputs | Everything else, see below | 21 nights in 30 days |
 | Journal impact | Yes days against no days, 90 days, 5 of each | Coloured only when beyond two standard errors | 5 + 5 days |
@@ -22,7 +22,7 @@ Other pieces: sleep window from the band's sleep state, else heart rate only (Pe
 
 ## Strain
 
-One curve serves the whole day and each activity. It changed twice on 30 December 2026.
+One curve serves the whole day and each activity. It changed three times on 30 December 2026.
 
 **What was wrong.** First, minutes under 30% of heart rate reserve added nothing, so quiet days read near zero. That line was ours and the same for everyone. Then the days were right, but gentle activities still read about 4 points low.
 
@@ -30,17 +30,21 @@ One curve serves the whole day and each activity. It changed twice on 30 Decembe
 
 **What real exports say.** Checked on 193 days without a workout and 93 activities (strength left out) from three WHOOP members. No activity of 11 minutes or more scores under 4.0, not even gentle yoga; one of 3 minutes scores 0.3. Days start at about 4.2. So the scale starts at 4. Typical gap to WHOOP (root mean square) and average gap:
 
-| | Cutoff at 30% | First new curve | Now |
+| | Cutoff at 30% | First new curve | Second |
 |---|---|---|---|
 | Days without a workout | 5.7, 3.4 low | 2.6, 0.2 high | 2.5, 0.1 low |
 | Activities | not measured on these 93 | 2.7, 1.9 low | 1.4, 0.7 low |
 | Activities under 30% of reserve | not measured | 4.4, 4.3 low | 1.7, 1.0 low |
 
-**Invented examples** (resting 55, maximum 180): asleep only about 2, a quiet day 8.2, with a 45 minute walk 9.6, with a hard hour 16.8, a marathon day 19.8. An hour's stroll at 90 bpm scores 4.8 by itself.
+**Checked against a full year.** A member's own export (381 days, 287 activities; private, only the fitted constants are used here) again has no day under 4.0 and no real activity under 4.1. It has many hard sessions, which the three open exports lack, so the curve was refitted to it and tested on sessions kept out of the fit. Typical miss (median) on activities other than lifting: 0.3, was 0.55 to 0.6. Days with such activities: 0.6, was 0.7. Quiet days: 1.0, was 1.3. On the three other members it does slightly worse than before (days 2.9, was 2.5, root mean square), and the member's own year won.
 
-**How it is personal.** Only through your own resting rate (nights of the last 14 days) and your own maximum. 110 bpm costs more with a lower maximum. The patent also names age, sex and anaerobic threshold; WHOOP doesn't publish how it uses them, so we don't guess. Age still sets the first maximum.
+**Lifting.** Heart rate alone read those sessions 4 to 5 points low, because WHOOP adds a muscle load. An average amount per minute of lifting brings the typical miss to 1.1. It can't tell a heavy session from a light one.
 
-**Limits.** The exports give daily and activity averages, not every beat, so the spread within a day and each member's maximum were assumed. Three members are few. How fast the 4 fades in rests on a handful of short activities. For the day it builds up slowly, because WHOOP says you wake with a relatively low strain and [a member's guide](https://blog.melissau.com/p/whoop-strain-score-explained) calls a few points normal; the exact pace is ours. Gentle activities still read about 1 low. A wrong maximum shifts the score.
+**Invented examples** (resting 55, maximum 180): asleep only about 2, a quiet day 8.1, with a 45 minute walk 9.7, with a hard hour 17.2, a marathon day 20.3. An hour's stroll at 90 bpm scores 4.5 by itself.
+
+**How it is personal.** Only through your own resting rate (nights of the last 14 days) and your own maximum. 110 bpm costs more with a lower maximum. The patent also names age, sex and anaerobic threshold; WHOOP doesn't publish how it uses them, so we don't guess. Age sets the first maximum. A higher one replaces it once two days have reached it, or when an imported WHOOP history has one on record. A single higher reading in an import is left alone, as it can be a misread.
+
+**Limits.** The exports give daily and activity averages, not every beat, so the spread within a day and each member's maximum were assumed. Three members are few. How fast the 4 fades in rests on a handful of short activities. For the day it builds up slowly, because WHOOP says you wake with a relatively low strain and [a member's guide](https://blog.melissau.com/p/whoop-strain-score-explained) calls a few points normal; the exact pace is ours. Sessions above 17 still read about 0.7 low. A wrong maximum shifts the score.
 
 **Walks.** WHOOP [finds activities](https://www.whoop.com/us/en/thelocker/how-whoop-detects-and-labels-your-workouts-activities/) from heart rate and movement together after about 15 minutes, and says long walks show up when the heart works enough. Ours: 15 minutes or more at 60 steps a minute, with the heart rate averaging 20% of reserve. Those two limits are our own.
 
@@ -63,7 +67,7 @@ Checked on 30 December 2026. "Follows" means our way of measuring matches what W
 | Sleep performance | Four parts with published thresholds | Follows. The weights are our estimate |
 | Sleep need, debt | Usual need, strain, debt, naps | Follows for the parts. The amounts are our estimate |
 | Recovery | HRV, resting rate, sleep, breathing; first score after about 4 days, full baseline about 30 ([source](https://community.whoop.com/t/how-long-does-it-take-for-whoop-to-learn-your-baseline-metrics/359)) | Follows for the parts and the wait. The weights are our estimate |
-| Strain | 0 to 21, whole day, resets at midnight ([source](https://whoop.com/thelocker/how-does-whoop-strain-work-101)) | **Fixed**, follows. Quiet hours counted for nothing before. The curve is our estimate, and muscle load isn't measured |
+| Strain | 0 to 21, whole day, resets at midnight ([source](https://whoop.com/thelocker/how-does-whoop-strain-work-101)) | **Fixed**, follows. Quiet hours counted for nothing before. The curve is our estimate; muscle load is an average per minute of lifting |
 | Strain target | Higher on green days, lower on red (same page) | Follows. The exact points are our estimate |
 | Calories | Resting burn from height, weight, age and sex, plus active burn ([source](https://whoop.com/thelocker/calorie-tracking-science)) | **Fixed**, follows. It showed active calories only. The formulas are published ones, not WHOOP's |
 | VO2 max | Overnight heart rate, activity, sex, age, height and weight; weekly; 14 recoveries in 21 days ([source](https://www.whoop.com/us/en/thelocker/how-accurate-is-whoop-vo2-max/)) | **Fixed**, follows for most inputs. It was maximum over resting heart rate. WHOOP also uses sleep, and running with GPS |

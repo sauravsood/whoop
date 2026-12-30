@@ -11,7 +11,7 @@
   // sleep early on, dreaming later, and a few short times awake.
   function cycle(h) {
     const p = (h % 1.55) / 1.55, n = Math.floor(h / 1.55);
-    if (h > 0.5 && [2.9, 4.62, 6.1].some((w) => h > w && h < w + 0.05)) return [15, 5];
+    if (h > 0.5 && [1.7, 2.9, 4.62, 6.1].some((w) => h > w && h < w + 0.07)) return [24, 6];
     if (p > 0.22 && p < 0.6 - n * 0.08) return [-2.5, 0.5];
     if (p > 0.86 - n * 0.06) return [3 + 2 * Math.sin(h * 90), 3];
     return [0.6 * Math.sin(h * 14), 1.8];
@@ -26,9 +26,10 @@
         const c = cycle((t - bed) / HOUR);
         v = o.sleepHr + 6 * (1 - x) * (1 - x) + c[0] + (r() - 0.5) * c[1] * 2;
       } else {
-        v = 74 + 9 * Math.sin(t / 2.3e6) + 7 * Math.sin(t / 2.1e5) + (r() - 0.5) * 8 + (Math.sin(t / 9e4) > 0.6 ? 10 : 0);
-        const w = o.workout, h = (t - ds) / HOUR;
-        if (w && h >= w[0] && h < w[0] + w[1] / 60) v = w[2] + 8 * Math.sin(t / 1.5e5) + (r() - 0.5) * 3;
+        const h = (t - ds) / HOUR; // calmer after waking and before bed, busier in the afternoon
+        v = 70 + 7 * Math.sin((Math.PI * (h - 7)) / 15) + 4 * Math.sin(t / 2.3e6) + 4 * Math.sin(t / 7.3e5) + 4 * Math.sin(t / 2.1e5) + (r() - 0.5) * 8 + (Math.sin(t / 9e4) > 0.6 ? 8 : 0);
+        const w = (o.workouts || (o.workout ? [o.workout] : [])).find((q) => h >= q[0] && h < q[0] + q[1] / 60);
+        if (w) v = w[2] + 8 * Math.sin(t / 1.5e5) + (r() - 0.5) * 3;
       }
       hr.push([t, Math.round(v)]);
     }
@@ -53,15 +54,17 @@
     for (let i = n; i >= 0; i--) {
       const key = S.addDays(today, -i), prev = S.addDays(today, -i - 1);
       const late = r() < 0.3, hard = r() < 0.4, wine = r() < 0.35;
+      const full = i % 7 < 2 && n > 20, FULL = [[7.5, 30, 112, 'Walk'], [9.25, 55, 142, 'Tennis'], [17.5, 40, 118, 'Strength'], [19, 25, 108, 'Walk']]; // two busy days a week
       const lastWine = journal[prev] && journal[prev].answers.alcohol;
       days[key] = () => day(key, {
         bed: -0.9 + (late ? 1.2 : 0) + (i % 5) * 0.08, wake: 6.6 + (i % 3) * 0.2, sleepHr: 52 + (lastWine ? 2.5 : 0) + (i % 4) * 0.5,
         rmssd: (lastWine ? 53 : 62) + ((i * 37) % 11) - 5, resp: 14.4 + ((i * 13) % 5) * 0.1, temp: ((i * 7) % 5) * 0.08, pace: 14 + ((i * 11) % 9),
-        workout: hard ? [18, 45, 148] : i % 3 ? [7.5, 30, 112] : null }, 100 + i);
+        workouts: full ? FULL : null, workout: hard ? [18, 45, 148] : i % 3 ? [7.5, 30, 112] : null }, 100 + i);
       journal[key] = { answers: { alcohol: wine, lateMeal: late, stress: r() < 0.3, water: r() < 0.6, read: r() < 0.5, caffeine: r() < 0.4 }, updated: 0 };
       if (wine) journal[key].answers._amt = { alcohol: 1 + (Number(key.slice(8)) % 3) };
       const at = (h) => S.dayStart(key) + h * HOUR;
-      if (hard || i % 3) journal[key].answers._acts = [hard ? { id: i + 1, type: i % 2 ? 'Run' : 'Strength', start: at(18), end: at(18.75) } : { id: i + 1, type: 'Walk', start: at(7.5), end: at(8) }];
+      if (full) journal[key].answers._acts = FULL.map((w, k) => ({ id: 100 * (i + 1) + k, type: w[3], start: at(w[0]), end: at(w[0] + w[1] / 60) }));
+      else if (hard || i % 3) journal[key].answers._acts = [hard ? { id: i + 1, type: i % 2 ? 'Run' : 'Strength', start: at(18), end: at(18.75) } : { id: i + 1, type: 'Walk', start: at(7.5), end: at(8) }];
     }
     return { days, journal };
   }
