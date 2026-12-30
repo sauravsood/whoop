@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 28; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 29; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -719,7 +719,7 @@
 
   // ---------- stress, 0 to 3 ----------
   // Heart rate above and HRV below your own waking, resting level of the last
-  // 14 days. 1.5 is a usual moment for you. Exercise, walking and sleep are left out.
+  // 14 days. About 1.4 is a usual moment for you. Exercise, walking and sleep are left out.
   function restingWindows(o, next) {
     if (!o.curve || o.rest == null) return [];
     const ds = dayStart(o.day), busy = new Set(o.busy || []), top = o.hrMax || 190;
@@ -733,9 +733,10 @@
     });
     return res;
   }
-  // Far below a calm waking moment, as in deep sleep, the scale flattens out instead of
-  // sitting at zero, so a restless spell at night still shows.
-  const NIGHT = 1.3, soft = (z) => (z < 0 ? z / Math.sqrt(1 + (z / NIGHT) * (z / NIGHT)) : z);
+  // From how unusual a moment is (z) to 0 to 3. An ordinary waking day should be mostly medium,
+  // where a plain normal curve would give low, medium and high a third each. The stretch is our own estimate. Far below a
+  // calm waking moment, as in deep sleep, it flattens near 0.3, so a restless spell at night still shows.
+  const levelAt = (z) => { let u = 0.52 * z - 0.08; if (u < 0) u /= Math.pow(1 + Math.pow(u / 1.3, 4), 0.25); return Math.round(30 * normCdf(u)) / 10; };
   const CALM3 = 36, CALM1 = 12; // calm waking time in 5-minute pieces: three hours for a full reading, one for an early one
   function stressOf(wins, past, least) {
     const hrs = past.map((x) => x.hr), lns = past.map((x) => x.ln).filter((x) => x != null);
@@ -745,10 +746,10 @@
     wins.forEach((x) => {
       const a = (x.hr - h.mean) / h.sd;
       const z = l && x.ln != null ? (a + (l.mean - x.ln) / l.sd) / 2 / Math.sqrt(0.75) : a; // 0.75: spread of the mean of two z at r = 0.5
-      curve[x.i] = Math.round(30 * normCdf(soft(z))) / 10;
+      curve[x.i] = levelAt(z);
     });
     const v = curve.filter((x) => x != null);
-    const zOf = (hr, ln) => { const a = (hr - h.mean) / h.sd; return Math.round(30 * normCdf(soft(l && ln != null ? (a + (l.mean - ln) / l.sd) / 2 / Math.sqrt(0.75) : a))) / 10; };
+    const zOf = (hr, ln) => { const a = (hr - h.mean) / h.sd; return levelAt(l && ln != null ? (a + (l.mean - ln) / l.sd) / 2 / Math.sqrt(0.75) : a); };
     return v.length ? { curve, zOf, avg: mean(v), last: v[v.length - 1], high: v.filter((x) => x >= 2).length * 5, hrvShare: wins.filter((x) => x.ln != null).length / wins.length } : null;
   }
 

@@ -109,10 +109,10 @@ t('recovery: hidden for 4 nights, averages 58 with a spread of 22, right directi
   const all = []; for (let i = 0; i < 6000; i++) { const a = g(), e = 0.5 * a + Math.sqrt(0.75) * g(); const x = go(4 + 0.15 * a, 55 - 2 * e); all.push(x); }
   const m = S.mean(all); near(m, 58, 1.5); near(Math.sqrt(S.mean(all.map((x) => (x - m) ** 2))), 22, 1.5);
 });
-t('stress: usual is near 1.5, tense is high, exercise and sleep are blank', () => {
+t('stress: usual is near 1.4, tense is high, exercise and sleep are blank', () => {
   const past = Array.from({ length: 200 }, (_, i) => ({ hr: 70 + (i % 11), ln: 3.4 + (i % 7) * 0.05 }));
   const at = (hr, ln) => S.stressOf([{ i: 0, hr, ln }], past).last;
-  near(at(75, 3.55), 1.5, 0.1); assert.ok(at(92, 3.0) > 2.7); assert.ok(at(62, 4.1) < 0.4); assert.ok(at(92, null) > 2.5);
+  near(at(75, 3.55), 1.4, 0.1); assert.ok(at(92, 3.0) > 2.7); assert.ok(at(62, 4.1) < 0.4); assert.ok(at(92, null) > 2.5);
   assert.strictEqual(S.stressOf([{ i: 0, hr: 70, ln: 3 }], past.slice(0, 20)), null);
 });
 t('naps come off the next night and only from the band', () => {
