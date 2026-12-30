@@ -53,12 +53,14 @@ const OUT = process.env.SHOTS || '/tmp';
   await go(p, 'journal'); await p.click('[data-q="alcohol"][data-a="1"]'); await p.click('summary'); await p.fill('#addQ', '<img src=x onerror=alert(1)>'); await p.click('#addQGo'); await p.reload(); await p.waitForTimeout(800); await go(p, 'journal'); await p.click('[data-go="-1"]');
   assert.strictEqual(await p.getAttribute('[data-q="alcohol"][data-a="1"]', 'aria-pressed'), 'true'); assert.strictEqual(await p.locator('#screen img').count(), 0); console.log('ok   journal survives a reload, own questions are escaped');
 
-  await go(p, 'log'); await p.fill('#aFrom', '10:00'); await p.fill('#aTo', '10:40'); await p.selectOption('#aType', 'Yoga'); await p.click('#saveAct'); await p.waitForTimeout(900);
-  assert.match(await p.textContent('#screen'), /Yoga/); await p.click('.act:has-text("Yoga")'); assert.match(await p.textContent('#screen'), /0:40/); await p.screenshot({ path: OUT + '/activity.png', fullPage: true });
-  assert.match(await p.textContent('#screen'), /Added by you/); await p.click('summary:has-text("Edit activity")'); await p.selectOption('#eType', 'Rowing'); await p.fill('#eFrom', '10:10'); await p.fill('#eTo', '11:00'); await p.click('#editAct'); await p.waitForTimeout(900);
-  assert.ok(!/Yoga/.test(await p.textContent('#screen'))); await p.click('.act:has-text("Row")'); assert.match(await p.textContent('#screen'), /0:50/);
-  await p.click('summary:has-text("Edit activity")'); await p.fill('#eTo', '10:05'); await p.click('#editAct'); assert.match(await p.textContent('#actMsg'), /later end/); console.log('ok   an activity can be edited, bad times are refused');
-  await p.click('#delAct'); await p.waitForTimeout(900); assert.ok(!/Row/.test(await p.textContent('#screen'))); console.log('ok   an activity can be logged, opened and deleted');
+  // logging.js: times carry their date, so an activity may cross midnight.
+  const dayOfForm = async () => (await p.inputValue('#lgFrom')).slice(0, 10), set = async (id, d, hm) => p.fill(id, d + 'T' + hm);
+  await go(p, 'log'); let dd = await dayOfForm(); await set('#lgFrom', dd, '10:00'); await set('#lgTo', dd, '10:40'); await p.selectOption('#lgType', 'Yoga'); await p.click('#lgSave'); await p.waitForTimeout(900);
+  assert.match(await p.textContent('#top'), /Yoga/); await p.screenshot({ path: OUT + '/activity.png', fullPage: true }); assert.match(await p.textContent('#screen'), /0:40/);
+  assert.match(await p.textContent('#screen'), /Added by you/); await p.click('#lgMenu'); assert.match(await p.textContent('.sheet'), /Export for Strava/); await p.click('[data-lgdo="edit"]'); await p.selectOption('#lgType', 'Rowing'); await set('#lgFrom', dd, '10:10'); await set('#lgTo', dd, '11:00'); await p.click('#lgEdit'); await p.waitForTimeout(900);
+  assert.match(await p.textContent('#top'), /Rowing/); assert.match(await p.textContent('#screen'), /0:50/);
+  await p.click('#lgMenu'); await p.click('[data-lgdo="edit"]'); await set('#lgTo', dd, '10:05'); await p.click('#lgEdit'); assert.match(await p.textContent('#lgMsg'), /end must be after/); console.log('ok   an activity can be edited, bad times are refused');
+  await p.click('#lgMenu'); await p.click('[data-lgdo="ask"]'); await p.click('[data-lgdo="del"]'); await p.waitForTimeout(900); assert.ok(!/Rowing/.test(await p.textContent('#screen'))); console.log('ok   an activity can be logged, opened and deleted');
   await go(p, 'journal'); assert.strictEqual(await p.getAttribute('[data-q="alcohol"][data-a="1"]', 'aria-pressed'), 'true'); await p.click('[data-amt="alcohol"][data-by="1"]'); await p.click('[data-amt="alcohol"][data-by="1"]'); assert.strictEqual(await p.textContent('.am b'), '2');
   await go(p, 'habits'); await p.selectOption('#hPick', 'alcohol'); assert.match(await p.textContent('#screen'), /2\.0|Drinks a time/); await go(p, 'journal'); await p.click('[data-q="alcohol"][data-a="1"]'); assert.strictEqual(await p.locator('.am').count(), 0); console.log('ok   journal amounts are kept and go with the answer');
   await go(p, 'editPlan'); await p.click('[data-plan="2"]'); await go(p, 'today'); await p.click('[data-go="1"]'); assert.match(await p.textContent('.plan'), /Sleep deeper/); await p.click('[data-go="-1"]'); await go(p, 'sleep'); await p.click('[data-info="hoursPct"]'); assert.match(await p.textContent('.sheet'), /Optimal/); assert.ok(await p.isVisible('.sheet')); await p.click('.sheet button');
@@ -67,8 +69,8 @@ const OUT = process.env.SHOTS || '/tmp';
 
   p = await open('', require('./fake-bluetooth.js')); await p.click('#goConnect'); await p.waitForTimeout(5000);
   assert.match(await p.textContent('.liveHr'), /^\d+$/);
-  await go(p, 'plus'); await p.click('[data-start="Run"]'); await p.waitForTimeout(2200); assert.match(await p.textContent('#actClock'), /^00:0[1-4]$/); await p.click('#stopAct'); await p.waitForTimeout(800);
-  assert.match(await p.textContent('#screen'), /Run/); console.log('ok   an activity can be started and finished live'); console.log('ok   connecting from Today shows live heart rate');
+  await go(p, 'plus'); await p.click('[data-lgstart="Run"]'); await p.waitForTimeout(2200); assert.match(await p.textContent('#actClock'), /^00:0[1-4]$/); await p.click('#stopAct'); await p.waitForTimeout(800);
+  assert.match(await p.textContent('#top'), /Run/); assert.match(await p.textContent('#screen'), /Recorded live/); console.log('ok   an activity can be started and finished live'); console.log('ok   connecting from Today shows live heart rate');
 
   // The day turns with the sleep: the same app at different hours.
   const at = async (hour, hash, data) => {
