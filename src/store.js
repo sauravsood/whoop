@@ -113,21 +113,25 @@
     return dbp;
   }
   // Resolves only once the transaction is committed. iOS can kill the database
-  // connection while the app is in the background, so a failure reopens it once.
-  async function tx(store, mode, fn, again) {
+  // connection while the app is in the background, so a failure reopens it, twice at most.
+  // It can also freeze a transaction that then never ends: give up on it after a while.
+  // (Saving the same block or session twice is harmless.)
+  const limit = (ms, p) => { let k; return Promise.race([p, new Promise((_, no) => { k = setTimeout(() => no(new Error('storage did not answer')), ms); })]).finally(() => clearTimeout(k)); };
+  async function tx(store, mode, fn, tries = 0) {
     try {
-      const db = await open();
-      return await new Promise((ok, no) => {
+      const db = await limit(10000, open());
+      return await limit(fn.long ? 600000 : mode === 'readwrite' ? 10000 : 30000, new Promise((ok, no) => {
         const t = mode === 'readwrite' ? db.transaction(store, mode, { durability: 'strict' }) : db.transaction(store, mode);
         let res;
         fn(t.objectStore(store), (v) => (res = v));
         t.oncomplete = () => ok(res);
-        t.onabort = t.onerror = () => no(t.error || new Error('storage failed'));
-      });
+        t.onabort = t.onerror = (ev) => no(t.error || (ev.target && ev.target.error) || new Error('storage failed'));
+      }));
     } catch (e) {
-      if (again || e.name === 'QuotaExceededError') throw e;
+      if (tries > 1 || e.name === 'QuotaExceededError') throw e;
       dbp = null;
-      return tx(store, mode, fn, true);
+      if (tries) await C.sleep(500);
+      return tx(store, mode, fn, tries + 1);
     }
   }
   const all = (store, index, range, limit) => tx(store, 'readonly', (s, ret) => {
@@ -177,10 +181,12 @@
     async markSent(blocks) { await tx('blocks', 'readwrite', (s) => blocks.forEach((b) => s.put(Object.assign(b, { up: 1 })))); },
     async count() { return tx('blocks', 'readonly', (s, ret) => { const q = s.count(); q.onsuccess = () => ret(q.result); }); },
     async each(fn) { // every stored packet, one block in memory at a time
-      return tx('blocks', 'readonly', (s, ret) => {
+      const walk = (s, ret) => {
         const q = s.openCursor();
         q.onsuccess = () => { if (!q.result) return ret(true); split(q.result.value).forEach(fn); q.result.continue(); };
-      });
+      };
+      walk.long = true;
+      return tx('blocks', 'readonly', walk);
     },
     async newest() { // unix seconds of the latest stored record
       return tx('blocks', 'readonly', (s, ret) => { const q = s.index('t1').openCursor(null, 'prev'); q.onsuccess = () => ret(q.result ? q.result.value.t1 : 0); });

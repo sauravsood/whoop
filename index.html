@@ -925,14 +925,16 @@
       const o = Object.assign({ firstMs: 20000, idleMs: 30000, graceMs: 300, writeMs: 8000, batchMs: 180000, maxRefusals: 15 }, opt);
       const out = { result: null, range: null, status: null, packets: 0, records: 0, kinds: {}, batches: 0, refusals: 0, newest: null };
       if (this.sync) return Object.assign(out, { result: 'stopped' });
-      const run = this.sync = { recs: new Map(), offer: new Set(), main: new Set(), before: null, repeats: 0, progress: Date.now(), seen: 0, last: Date.now(), chain: Promise.resolve(),
+      const run = this.sync = { idleMs: o.idleMs, recs: new Map(), offer: new Set(), main: new Set(), before: null, repeats: 0, progress: Date.now(), seen: 0, last: Date.now(), chain: Promise.resolve(),
         lastToken: null, lastAckAt: 0, damaged: this.damaged(), lastIndex: null, streak: 0, gapTries: 0, realGaps: 0, done: null };
       const finish = (r) => { if (!run.done) run.done = r; };
       const store = async () => {
         const all = Array.from(run.recs.values()), keys = Array.from(run.recs.keys());
         if (!all.length) return 0;
         let n = 0;
+        run.saving = true; // a slow upload is not a silent band; batchMs still limits it
         try { n = await o.save(all); } catch (e) { this.log('Could not store a batch: ' + errText(e)); }
+        run.saving = false; run.last = Date.now();
         if (n !== all.length) { this.log('Stored ' + n + ' of ' + all.length + ' packets.'); finish('storage'); return 0; }
         out.packets += n;
         keys.forEach((k) => run.recs.delete(k)); // a packet that arrived meanwhile stays for the next batch
@@ -1044,7 +1046,7 @@
           if (this.gone) finish('dropped');
           else if (o.stopped && o.stopped()) finish('stopped');
           else if (!run.seen && Date.now() - run.last > o.firstMs) finish(out.range && out.range.used <= 6 ? 'empty' : 'withheld');
-          else if (run.seen && (Date.now() - run.last > o.idleMs || Date.now() - run.progress > o.batchMs)) finish('stalled');
+          else if (run.seen && ((!run.saving && Date.now() - run.last > o.idleMs) || Date.now() - run.progress > o.batchMs)) finish('stalled');
           else await sleep(50);
         }
         await run.chain;
@@ -1054,6 +1056,12 @@
       } finally { this.sync = null; }
       if (!this.gone && !this.hrsAlive && !this.t.quiet) await this.liveOn(); // some firmware pauses live data meanwhile
       return out;
+    }
+    // Back on screen after a pause: a stream that is still alive shows it within seconds.
+    // If not, the sync ends now and a new one starts, instead of sitting out the full wait.
+    nudge(ms = 5000) {
+      const run = this.sync;
+      if (run && run.seen) run.last = Math.min(run.last, Date.now() - run.idleMs + ms);
     }
     damaged() { return Object.values(this.asm).reduce((a, x) => a + x.damaged, 0); }
     // Record numbers run without a gap, also from the last stored batch.
@@ -1190,21 +1198,25 @@
     return dbp;
   }
   // Resolves only once the transaction is committed. iOS can kill the database
-  // connection while the app is in the background, so a failure reopens it once.
-  async function tx(store, mode, fn, again) {
+  // connection while the app is in the background, so a failure reopens it, twice at most.
+  // It can also freeze a transaction that then never ends: give up on it after a while.
+  // (Saving the same block or session twice is harmless.)
+  const limit = (ms, p) => { let k; return Promise.race([p, new Promise((_, no) => { k = setTimeout(() => no(new Error('storage did not answer')), ms); })]).finally(() => clearTimeout(k)); };
+  async function tx(store, mode, fn, tries = 0) {
     try {
-      const db = await open();
-      return await new Promise((ok, no) => {
+      const db = await limit(10000, open());
+      return await limit(fn.long ? 600000 : mode === 'readwrite' ? 10000 : 30000, new Promise((ok, no) => {
         const t = mode === 'readwrite' ? db.transaction(store, mode, { durability: 'strict' }) : db.transaction(store, mode);
         let res;
         fn(t.objectStore(store), (v) => (res = v));
         t.oncomplete = () => ok(res);
-        t.onabort = t.onerror = () => no(t.error || new Error('storage failed'));
-      });
+        t.onabort = t.onerror = (ev) => no(t.error || (ev.target && ev.target.error) || new Error('storage failed'));
+      }));
     } catch (e) {
-      if (again || e.name === 'QuotaExceededError') throw e;
+      if (tries > 1 || e.name === 'QuotaExceededError') throw e;
       dbp = null;
-      return tx(store, mode, fn, true);
+      if (tries) await C.sleep(500);
+      return tx(store, mode, fn, tries + 1);
     }
   }
   const all = (store, index, range, limit) => tx(store, 'readonly', (s, ret) => {
@@ -1254,10 +1266,12 @@
     async markSent(blocks) { await tx('blocks', 'readwrite', (s) => blocks.forEach((b) => s.put(Object.assign(b, { up: 1 })))); },
     async count() { return tx('blocks', 'readonly', (s, ret) => { const q = s.count(); q.onsuccess = () => ret(q.result); }); },
     async each(fn) { // every stored packet, one block in memory at a time
-      return tx('blocks', 'readonly', (s, ret) => {
+      const walk = (s, ret) => {
         const q = s.openCursor();
         q.onsuccess = () => { if (!q.result) return ret(true); split(q.result.value).forEach(fn); q.result.continue(); };
-      });
+      };
+      walk.long = true;
+      return tx('blocks', 'readonly', walk);
     },
     async newest() { // unix seconds of the latest stored record
       return tx('blocks', 'readonly', (s, ret) => { const q = s.index('t1').openCursor(null, 'prev'); q.onsuccess = () => ret(q.result ? q.result.value.t1 : 0); });
@@ -1499,7 +1513,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '14';
+  const LOGKEY = 'strap.log.v1', VERSION = '15';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -1603,10 +1617,13 @@
   // Sessions live in the phone's database; this is the copy in memory, newest first.
   let sessionList = [];
   const loadSessions = () => sessionList;
+  let saveAgain = false;
   async function saveSession(s) {
     if (!sessionList.some((x) => x.id === s.id)) { sessionList.unshift(s); sessionList.sort((a, b) => b.id - a.id); }
-    try { await DB.saveSession(s); unmsg('save'); }
-    catch (e) { log('Could not save the session: ' + C.errText(e)); msg('warn', 'This phone would not save the session. Free up some storage, then reopen this page.', 'save'); }
+    try { await DB.saveSession(s); saveAgain = false; unmsg('save'); }
+    catch (e) { log('Could not save the session: ' + C.errText(e)); saveAgain = true;
+      // In the background iOS may close the storage. It is saved again on the way back, so warn only on screen.
+      if (!document.hidden || e.name === 'QuotaExceededError') msg('warn', 'This phone would not save the session. Free up some storage, then reopen this page.', 'save'); }
   }
   // Older versions kept sessions in localStorage: move them over, then let go.
   const sessionsReady = (async () => {
@@ -1913,9 +1930,22 @@
   const HISTORY_MODE = window.strapHistoryMode || 'sync';
   let probed = false;
   let spent = { n: 0, phone: 0, cloud: 0 }; // where the time goes, for the log
+  let saveFail = ''; // the step that a batch did not get past: 'phone' or 'upload'
   async function keep(packets) {
-    const t0 = Date.now(), b = await DB.saveRecords(packets), t1 = Date.now();
-    await uploadBlock(b);
+    const t0 = Date.now(); saveFail = 'phone';
+    const b = await DB.saveRecords(packets), t1 = Date.now();
+    saveFail = 'upload';
+    // On the phone already. Right after coming back on screen the first upload often dies
+    // with the old connection, so try again before giving up on the whole sync.
+    for (let n = 1; ; n++) {
+      try { await uploadBlock(b); break; }
+      catch (e) {
+        if (e.status && e.status < 500) saveFail = 'refused'; // more tries will not help: say so at once
+        if (n >= 3 || (e.status && e.status < 500)) throw e;
+        log('Upload failed (' + C.errText(e) + '), trying again.'); await C.sleep(n * 1500);
+      }
+    }
+    saveFail = '';
     spent.n++; spent.phone += t1 - t0; spent.cloud += Date.now() - t1;
     return b.n;
   }
@@ -1993,6 +2023,8 @@
       } else if (h.result === 'withheld' || h.result === 'refused') {
         $('hist').textContent = 'held back by the band';
         msg('warn', 'The band said yes but sent none of its stored history. Live heart rate and HRV still record while this page is open.', 'syncwarn');
+      } else if (h.result === 'storage' && saveFail === 'upload' && stalls < 3) {
+        $('hist').textContent = 'upload failed, trying again';
       } else if (h.result === 'storage' || h.result === 'unsaved') {
         $('hist').textContent = 'stopped, band kept its data';
         msg('warn', 'The sync stopped because a batch could not be stored safely. The band was not told to erase it, so it will be offered again.', 'syncwarn');
@@ -2011,8 +2043,10 @@
     if (reloadDue) { reloadDue = false; checkVersion(); } $('history').disabled = false;
     // The band can call it done, or pause, with more still waiting: go again until little comes.
     // A pause that keeps coming back gets three quick tries, then the usual spacing.
-    stalls = h && h.result === 'stalled' ? stalls + 1 : 0;
-    if (h && !probe && h.packets > 300 && (h.result === 'complete' || (h.result === 'stalled' && stalls <= 3))) setTimeout(() => syncHistory(true), 1000);
+    stalls = h && /^(stalled|storage)$/.test(h.result) ? stalls + 1 : 0;
+    // Not stored: the band kept it all, so ask again soon, not in a quarter of an hour.
+    if (h && !probe && h.result === 'storage' && stalls <= 3) setTimeout(() => syncHistory(true), stalls * 5000);
+    if (h && !probe && ((h.result === 'complete' && h.packets > 300) || (h.result === 'stalled' && stalls <= 3))) setTimeout(() => syncHistory(true), 1000);
     return h;
   }
   // Keep catching up while the page is open.
@@ -2151,10 +2185,11 @@
   // How full the database is stays in view next to the time of the last backup.
   let filling = '';
   const backedUp = () => cloudMsg((lastSync ? 'Backed up ' + lastSync.toLocaleTimeString() + '.' : 'Cloud backup on.') + filling);
-  async function cloudPost(body) {
+  let uploadNow = null; // the band's batch on its way: one that froze with the page is cut off on return
+  async function cloudPost(body, stop) {
     const k = getKey();
     if (!k) throw new Error('no key');
-    return fetch('/api/sync', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + k }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+    return fetch('/api/sync', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + k }, body: JSON.stringify(body), signal: stop || AbortSignal.timeout(20000) });
   }
   async function cloudStatus() {
     if (location.protocol !== 'https:') { cloudMsg('Cloud backup works on the live site only.'); return null; }
@@ -2192,9 +2227,13 @@
   async function uploadBlock(b) {
     if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || location.protocol === 'file:') return; // tests without a server
     const p = await DB.pack(DB.split(b));
-    const r = await cloudPost({ records: Object.assign(p, { id: b.id, serial: bandInfo.serial, t0: b.t0, t1: b.t1 }) });
-    if (!r.ok) throw new Error('cloud answered ' + r.status);
-    const a = await r.json();
+    const stop = new AbortController(), mine = uploadNow = { t: Date.now(), stop }, timer = setTimeout(() => stop.abort(), 20000);
+    let a;
+    try {
+      const r = await cloudPost({ records: Object.assign(p, { id: b.id, serial: bandInfo.serial, t0: b.t0, t1: b.t1 }) }, stop.signal);
+      if (!r.ok) throw Object.assign(new Error('cloud answered ' + r.status), { status: r.status });
+      a = await r.json();
+    } finally { clearTimeout(timer); if (uploadNow === mine) uploadNow = null; }
     if (!a.stored || a.stored.n !== b.n || a.stored.sha256 !== await DB.sha256(DB.fromB64(p.data))) throw new Error('cloud did not confirm the data');
     await DB.markSent([b]);
   }
@@ -2329,10 +2368,12 @@
   $('history').onclick = () => syncHistory(true);
   // An iPhone pairing prompt usually takes focus from the page: a hint that it appeared.
   ['blur', 'focus'].forEach((k) => window.addEventListener(k, () => { if (pairingNow) log('Page ' + k + ' during pairing.'); }));
-  window.addEventListener('pagehide', persistSession);
+  window.addEventListener('pagehide', () => { log('This page is being closed or loaded again.'); persistSession(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { log('App hidden.'); lastTick = Date.now(); away = { t: Date.now(), hr: 0, ticks: 0, longest: 0 }; persistSession(); DB.flush(); syncNow(); return; }
-    log('App back on screen.'); awayReport();
-    versionReady = checkVersion(); gateWait = gateFails = 0; noBand = false; keepAwake(); hurry = true;
+    log('App back on screen.'); awayReport(); if (saveAgain) persistSession();
+    versionReady = checkVersion(); gateWait = gateFails = stalls = 0; noBand = false; keepAwake(); hurry = true;
+    if (histBusy && band && !band.gone) band.nudge();
+    if (uploadNow && Date.now() - uploadNow.t > 8000) uploadNow.stop.abort();
     // iOS pauses the page in the background and the link may have died unnoticed.
     if (!wantConnected) findKnown();
     if (demo || !wantConnected || connecting || !band) return;
