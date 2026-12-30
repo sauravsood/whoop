@@ -46,6 +46,15 @@ const fs = require('fs'), assert = require('assert');
     if (u.pathname === '/api/status') return route.fulfill({ contentType: 'application/json', body: '{"configured":true,"authorized":true}' });
     route.fulfill({ contentType: 'application/json', body: '{"ok":true,"records":[]}' });
   });
+  const page4 = await browser.newPage(); let loads4 = 0;
+  await page4.addInitScript(require('./fake-bluetooth.js'));
+  await page4.route('https://whoop.test/**', (route) => {
+    const u = new URL(route.request().url());
+    if (u.pathname === '/version.json') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ version: String(cur - 1), min }) });
+    if (u.pathname === '/') { loads4++; return route.fulfill({ contentType: 'text/html', body: html }); }
+    route.fulfill({ contentType: 'application/json', body: '{}' });
+  });
+  await page4.goto('https://whoop.test/#band'); await page4.waitForTimeout(2500); assert.strictEqual(loads4, 1); assert.ok(await page4.isEnabled('#connect')); console.log('ok  an older version number never reloads the page');
   const back = () => page3.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await page3.goto('https://whoop.test/#band'); await page3.waitForTimeout(800); await page3.click('#connect'); await page3.waitForTimeout(2000);
   out = '999'; await back(); await page3.waitForTimeout(3500);

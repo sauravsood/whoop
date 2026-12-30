@@ -83,9 +83,10 @@ const assert = require('assert');
     }),
     scene('Bluefy refuses a remembered band until it hears it: connects without a tap', { historyLocked: false, historyRecords: 100, mtu: 185 }, async (page, txt) => {
       await page.waitForTimeout(1500); await page.click('#pair'); await page.click('#pair'); await page.waitForTimeout(3000);
-      await page.addInitScript(() => { window.known = true; window.late = 2; window.bluefy = 'hears'; });
+      await page.addInitScript(() => { window.known = true; window.late = 2; window.bluefy = 'hears'; window.hearAfter = 9000; });
       await page.reload(); assert.strictEqual(await page.evaluate(() => document.body.dataset.band), 'finding');
-      await page.waitForFunction(() => document.body.dataset.band === 'live', null, { timeout: 20000 }); await page.waitForTimeout(1000); await live(txt);
+      await page.waitForTimeout(3000); assert.strictEqual(await txt('connect'), 'Finding your band…'); assert.ok(await page.isDisabled('#connect')); assert.ok(await page.isEnabled('#other'));
+      await page.waitForFunction(() => document.body.dataset.band === 'live', null, { timeout: 25000 }); await page.waitForTimeout(1000); await live(txt);
       assert.deepStrictEqual(await page.evaluate(() => [window.picks || 0, window.refused || 0]), [0, 0]);
     }),
     scene('Bluefy refuses a remembered band whatever we do: asks for a tap, and the tap works', { historyLocked: false, historyRecords: 100, mtu: 185 }, async (page, txt) => {

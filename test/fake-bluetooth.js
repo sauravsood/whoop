@@ -48,7 +48,7 @@ module.exports = () => {
   };
   Object.defineProperty(dev, 'watchAdvertisements', { get: () => !window.bluefy ? undefined : async () => {
     if (window.bluefy !== 'hears') throw 2;
-    setTimeout(() => { window.heard = true; if (listeners.advertisementreceived) listeners.advertisementreceived({ rssi: -60 }); }, 1200);
+    setTimeout(() => { window.heard = true; if (listeners.advertisementreceived) listeners.advertisementreceived({ rssi: -60 }); }, window.hearAfter || 1200);
   } });
   Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: { requestDevice: async () => { window.picks = (window.picks || 0) + 1; return dev; },
     // window.late: how many times the list is not ready yet (first an error, then empty)

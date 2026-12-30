@@ -1478,7 +1478,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '12';
+  const LOGKEY = 'strap.log.v1', VERSION = '13';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -1510,11 +1510,20 @@
   function showLive(on) { live = on; $('connectBox').classList.toggle('hidden', on); $('liveBox').classList.toggle('hidden', !on); linkState(); }
   // For the screens: 'new' (no band yet), 'finding' (a known band, no tap needed),
   // 'tap' (a known band, but by itself it did not work last time; it is still tried), 'live'.
+  // While a remembered band is being listened for, a tap would only cut that short.
+  // "Use another band" opens the picker at any time.
+  let checked = false;
+  function connectButton() {
+    const wait = document.body.dataset.band === 'finding' && !(device && device._ready);
+    $('connect').disabled = !checked || wait;
+    $('connect').textContent = !checked ? 'Checking version…' : wait ? 'Finding your band…' : 'Connect band';
+  }
   function linkState() {
     const ours = wantConnected && !demo && device;
     const s = live ? 'live' : !wasPaired() ? 'new' : (ours && device._ready && fails < 8) || ((seeking || (ours && fails < 2)) && !autoFails()) ? 'finding' : 'tap';
-    if (document.body.dataset.band === s) return;
-    document.body.dataset.band = s; window.dispatchEvent(new Event('strap:link'));
+    const same = document.body.dataset.band === s;
+    document.body.dataset.band = s; connectButton();
+    if (!same) window.dispatchEvent(new Event('strap:link'));
   }
 
   // ---------- version: an old copy of this page must never talk to the band ----------
@@ -1526,7 +1535,8 @@
       const r = await fetch('/version.json?' + Date.now(), { cache: 'no-store', signal: AbortSignal.timeout(6000) });
       if (!r.ok) return false;
       const { version: v, min } = await r.json();
-      if (v === VERSION) return true;
+      // Just after an update, some servers still give the older number: that is no reason to move.
+      if (v === VERSION || +v < +VERSION) return true;
       // Never cut off a sync that is really running: the new version can wait a few minutes.
       if (histBusy && band && !band.gone && Date.now() - lastMove < 20000) { log('Version ' + v + ' is out. It loads when this sync is done.'); reloadDue = true; return true; }
       if (new URLSearchParams(location.search).has('v' + v)) { log('Version ' + v + ' is out, but this browser still shows version ' + VERSION + '.'); return false; } // asked again later
@@ -1541,7 +1551,7 @@
   let histBusy = false, lastMove = 0, reloadDue = false;
   let versionReady = checkVersion();
   $('update').onclick = () => checkVersion(true);
-  versionReady.then((ok) => { $('connect').disabled = false; $('connect').textContent = 'Connect band'; if (!ok) log('Could not check for a newer version.'); });
+  versionReady.then((ok) => { checked = true; connectButton(); if (!ok) log('Could not check for a newer version.'); });
   window.addEventListener('pageshow', (e) => { if (e.persisted) versionReady = checkVersion(); });
 
   // ---------- sessions ----------
@@ -1725,7 +1735,7 @@
   async function openWebBluetooth(dev, mine) {
     const current = () => mine() || (!wantConnected && !picking);
     let server;
-    if (!dev._ready) { log('Remembered band: ' + await hear(dev, fails < 2 ? 8000 : 3000, mine)); if (!mine()) { dev._quiet && dev._quiet(); throw new Error('overtaken'); } }
+    if (!dev._ready) { log('Remembered band: ' + await hear(dev, fails < 2 ? 12000 : 4000, mine)); if (!mine()) { dev._quiet && dev._quiet(); throw new Error('overtaken'); } }
     try { server = await limit(15000, 'Connecting', dev.gatt.connect()); }
     catch (e) { if (current()) { try { dev.gatt.disconnect(); } catch (x) {} } throw e; } // or the next try would meet this one
     finally { if (dev._quiet) { dev._quiet(); dev._quiet = null; } }
@@ -2211,6 +2221,7 @@
     other = false;
     // Tries in the background can make Bluefy's picker fail, so they stop first.
     if (picking && Date.now() - picking < 5000) return; // a double tap
+    log('Opening the band picker' + (connecting ? ', which stops the search that was running.' : '.'));
     const me = picking = Date.now();
     if (connecting) {
       linkId++; connecting = false; wantConnected = false;
@@ -2303,6 +2314,9 @@
     msg('warn', 'Open this page in the free Bluefy app to connect your band. Safari on iPhone has no Bluetooth for web pages. You can try the demo here.');
   }
   showHistory();
+  // How this page came to load: 'reload' is a refresh, or iOS restarting a page it had
+  // dropped to save memory; the app's own reloads are logged before they happen.
+  try { const nav = performance.getEntriesByType('navigation')[0]; log('Page load: ' + (nav ? nav.type : 'unknown') + (document.hidden ? ', hidden' : '') + '.'); } catch (e) {}
   log('Ready, version ' + VERSION + '. Bluetooth: ' + (navigator.bluetooth ? 'yes' : 'no') + ', known-band list: ' + (navigator.bluetooth && navigator.bluetooth.getDevices ? 'yes' : 'no') + ', screen lock: ' + ('wakeLock' in navigator ? 'yes' : 'no') + '. ' + navigator.userAgent);
 })();
 </script>
