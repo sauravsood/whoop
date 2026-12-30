@@ -123,6 +123,48 @@ const assert = require('assert');
       assert.strictEqual(await asks(), 0); await page.click('#history'); await page.waitForTimeout(1500); assert.strictEqual(await asks(), 1);
       assert.ok(seen.some((x) => /^Syncing \d+%$/.test(x)), seen.join('|'));
     }),
+    scene('banner: none for a short catch-up', { historyLocked: false, historyRecords: 40, mtu: 185 }, async (page, txt) => {
+      await page.waitForTimeout(1500); await page.click('#pair'); await page.click('#pair');
+      await page.waitForFunction(() => /^Unlocked/.test(document.getElementById('msg').textContent), null, { timeout: 15000 });
+      await page.evaluate(() => { window.said = []; new MutationObserver(() => window.said.push(document.getElementById('msg').textContent)).observe(document.getElementById('msg'), { childList: true }); });
+      await page.waitForFunction(() => document.getElementById('status').textContent === 'Live, caught up', null, { timeout: 30000 });
+      await page.waitForTimeout(8000); // the good news fades by itself
+      assert.strictEqual(await txt('msg'), ''); assert.ok(!await page.isVisible('#msg'));
+      await page.click('#history'); await page.waitForTimeout(4000);
+      assert.deepStrictEqual((await page.evaluate(() => window.said)).filter(Boolean), []);
+    }),
+    scene('banner: a covered warning comes back, and good news does not cover it', {}, async (page, txt) => {
+      const src = require('fs').readFileSync(require('path').join(__dirname, '../src/index.html'), 'utf8');
+      const code = src.slice(src.indexOf("  let shownTag = ''"), src.indexOf("  $('msg').addEventListener"));
+      assert.ok(code.length > 500);
+      const seen = await page.evaluate((code) => {
+        document.getElementById('msg').id = 'old'; const d = document.createElement('div'); d.id = 'msg'; document.body.appendChild(d);
+        const { msg, unmsg, closedTags, hideMsg } = new Function('$', code + '; return { msg, unmsg, closedTags, hideMsg };')((id) => document.getElementById(id));
+        const out = [], now = () => out.push(d.textContent);
+        msg('warn', 'storage', 'save'); msg('warn', 'clock', 'clock'); now();
+        msg('good', 'done'); now();
+        unmsg('clock'); now();
+        closedTags.add('save'); hideMsg(); now();
+        msg('warn', 'storage', 'save'); now();
+        unmsg('save'); msg('warn', 'storage', 'save'); now();
+        return out;
+      }, code);
+      assert.deepStrictEqual(seen, ['clock', 'clock', 'storage', '', '', 'storage']);
+    }),
+    scene('banner: a long sync shows one with the time left, it can be closed, and it ends with the sync', { historyLocked: false, historyRecords: 9000, mtu: 512 }, async (page, txt) => {
+      await page.evaluate(() => {
+        const save = StrapStore.saveRecords; window.slow = 1000;
+        StrapStore.saveRecords = async (...a) => { await new Promise((k) => setTimeout(k, window.slow)); return save.apply(StrapStore, a); };
+        window.both = 0; setInterval(() => { if (/Catching up/.test(document.getElementById('msg').textContent) && /caught up/.test(document.getElementById('status').textContent)) window.both++; }, 5);
+      });
+      await page.waitForTimeout(1500); await page.click('#pair'); await page.click('#pair');
+      await page.waitForFunction(() => /about \d+ minutes left/.test(document.getElementById('msg').textContent), null, { timeout: 25000 });
+      await page.click('#msg .x'); await page.waitForTimeout(2500); assert.strictEqual(await txt('msg'), ''); // closed stays closed
+      await page.evaluate(() => { window.slow = 0; });
+      await page.waitForFunction(() => /^All caught up: 9,000 records/.test(document.getElementById('msg').textContent), null, { timeout: 40000 });
+      await page.waitForFunction(() => document.getElementById('msg').textContent === '', null, { timeout: 9000 });
+      assert.strictEqual(await page.evaluate(() => window.both), 0);
+    }),
     scene('read-only mode: the band gives nothing up', { historyLocked: false, historyRecords: 200, mtu: 185 }, async (page, txt) => {
       await page.waitForTimeout(1500); await page.click('#pair'); await page.click('#pair'); await page.waitForTimeout(4000); await live(txt);
       assert.deepStrictEqual(await page.evaluate(() => [window.simFlash.trim, window.sim.commandsSeen.includes(0x17)]), [0, false]);
@@ -142,6 +184,9 @@ const assert = require('assert');
       await page.click('#pair'); await page.click('#pair'); await page.waitForTimeout(3000); await live(txt);
       assert.strictEqual(await page.evaluate(() => window.simFlash.trim), 0);
       assert.match(await txt('msg'), /not told to erase/);
+      await page.waitForTimeout(7000); assert.match(await txt('msg'), /not told to erase/); // a warning does not fade
+      await page.click('#msg'); assert.strictEqual(await txt('msg'), '');
+      await page.click('#history'); await page.waitForTimeout(3000); assert.strictEqual(await txt('msg'), ''); // same trouble, already closed
     }),
     scene('old sessions move to the new storage', { hrs: true }, async (page) => {
       // Put there as the page starts: written just before a reload, Chrome may not show it to the new page.
