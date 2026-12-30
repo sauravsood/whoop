@@ -79,13 +79,21 @@ const OUT = process.env.SHOTS || '/tmp';
   const cached = await p.evaluate(() => Object.keys(localStorage)); await p.reload(); await p.waitForTimeout(500);
   assert.ok(!(await p.evaluate(() => document.body.classList.contains('loading'))), 'saved days show at once ' + cached); console.log('ok   connect card follows the band, saved days show at once');
   // One night still reads as an analysis; more nights bring your own range.
-  p = await open('#first'); await p.waitForFunction(() => /\d/.test(document.querySelector('.dial .n').textContent), null, { timeout: 30000 });
-  await go(p, 'sleep'); assert.match(await p.textContent('.nr'), /Helped|Room to improve|Held you back/); assert.match(await p.textContent('.nr'), /After 4 earlier nights/);
-  await p.click('.pv'); assert.match(await p.textContent('#screen'), /Usual for adults/);
+  const ready = (q) => q.waitForFunction(() => /\d/.test(document.querySelector('.dial .n').textContent), null, { timeout: 30000 });
+  p = await open('#first'); await ready(p);
+  await go(p, 'sleepMore'); assert.match(await p.textContent('.nr'), /Helped|Room to improve|Held you back/); assert.match(await p.textContent('.nr'), /After 4 earlier nights/);
+  await go(p, 'sleep'); let x1 = await p.textContent('#screen'); assert.match(x1, /Typical for adults/); assert.match(x1, /start with your second day/);
   await p.click('[data-stage="d"]'); assert.match(await p.textContent('[data-stage="d"]'), /Most adults get 15 to 25%/); assert.ok(await p.$('.chart[data-c] rect[fill-opacity=".3"]'), 'deep sleep is marked on the heart rate'); await fits(p, 'stage');
   await p.click('[data-stage="d"]'); assert.ok(!(await p.$('.sr.on')), 'a second tap closes it');
-  p = await open('#sample'); await p.waitForFunction(() => /\d/.test(document.querySelector('.dial .n').textContent), null, { timeout: 30000 });
-  await go(p, 'sleepMore'); assert.match(await p.textContent('#screen'), /Your usual range/); assert.match(await p.textContent('#screen'), /Usual \d/);
+  p = await open('#sample'); await ready(p);
+  await go(p, 'sleep'); x1 = await p.textContent('#screen'); assert.match(x1, /Typical range/); assert.match(x1, /on average/); assert.ok((await p.$$('.wk')).length >= 4, 'weekly trends');
+  // the trend view: another period, another metric, days by level
+  await p.click('.wk[data-metric="sleepPct"]'); await p.click('[data-span="M"]'); const r0 = await p.textContent('.rg span'); await p.click('[data-shift="1"]'); assert.notStrictEqual(await p.textContent('.rg span'), r0);
+  assert.strictEqual((await p.$$eval('.bl1 b', (a) => a.map((q) => parseInt(q.textContent, 10)))).reduce((a, b) => a + b, 0), 30, 'every day is in one level');
+  await p.selectOption('#mPick', 'hrv'); assert.match(await p.textContent('.say'), /heart rate variability/); assert.strictEqual(await p.isDisabled('[data-shift="-1"]'), true);
+  // small rings appear on Home once the big ones are out of sight; a day in the journal week opens that day
+  await go(p, 'today'); await p.evaluate(() => scrollTo(0, 600)); await p.waitForFunction(() => document.querySelector('#mini').classList.contains('on')); await p.evaluate(() => scrollTo(0, 0)); await p.waitForFunction(() => !document.querySelector('#mini').classList.contains('on'));
+  await p.click('.jw button'); assert.match(await p.textContent('#screen'), /What happened/); assert.strictEqual(await p.$$eval('.js [aria-current]', (a) => a.length), 1);
   console.log('ok   sleep analysis: one night, stage tap, own range later');
   assert.deepStrictEqual(errors, []); await browser.close();
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

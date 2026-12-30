@@ -1,30 +1,36 @@
 # Scorecard: WHOOP's features against this app
 
-- **Matched**: works the same way and looks the same as WHOOP's public screenshots, with our own name, icons and code.
+- **Matched**: laid out and working as seen on WHOOP's own screens, in its App Store pictures or in a walkthrough video (listed below), with our own name, icons and code.
 - **Close**: same idea and layout, with a difference that is written down.
 - **Estimated**: same inputs and scale where WHOOP publishes them, but the formula is ours, because WHOOP's is private. The numbers will differ. See [scores.md](scores.md).
 - **Not possible**: the real limit is written next to it.
 
-Screens were compared with the App Store screenshots of 29 December 2026 and WHOOP's support articles. Screens WHOOP doesn't show in public are our best reading of its descriptions.
+Screens were compared with the App Store screenshots of 29 December 2026, WHOOP's support articles, and on 30 December 2026 with videos of members using the app. Only still frames were viewed, with the sound off, so timing and feel of animations are not compared.
+
+- **A**: [full walkthrough](https://www.youtube.com/watch?v=NrCpf_m75XM), recorded 15 April 2026
+- **B**: [stress over 30 days](https://www.youtube.com/watch?v=EOClTpi4R7Q), recorded July 2026
+- **C**: [sleep planner](https://www.youtube.com/watch?v=2P_oLXjDJBo), published about November 2026
 
 | Area | Feature | Status | Why |
 |---|---|---|---|
 | Home | Three rings: Sleep, Recovery, Strain with target arc | Matched | |
 | Home | Day switcher, streak, battery, insight cards | Close | Insight sentences come from fixed rules; a new day starts once a sleep has been read, as in WHOOP, or at noon without one |
-| Home | Health and Stress Monitor cards, My Day, activities, Tonight's Sleep | Matched | |
-| Home | My Plan | Close | Four fixed weekly goals |
+| Home | Rings that shrink to a sticky row on scroll; Health and Stress Monitor cards, My Day, activities, Tonight's Sleep, journal week | Matched | A 0:10 to 0:50, C 0:05 |
+| Home | Tab bar | Close | Floating bar as in A; Trends stands where WHOOP has Community, and an add button where it has its AI coach |
+| Home | My Plan | Close | Same card with percent accomplished; four fixed weekly goals |
 | Home | My Dashboard you can edit | Matched | |
 | Home | Daily Outlook | Close | Fixed rules instead of an AI writer |
-| Recovery | Page, four drivers, arrows against 30 days, breakdown | Matched | |
+| Recovery | Page, four drivers, arrows against 30 days, weekly trends | Matched | A 5:10, 7:35. The behaviour chips there are on Journal insights here |
 | Recovery | The score | Estimated | Same inputs, colours and baseline, and the same average (58%) and spread as published for members; private weights |
-| Sleep | Page, four parts, poor / sufficient / optimal | Matched | Same thresholds |
+| Sleep | One long page: dial, four parts, hours, need, consistency, efficiency, sleep stress, weekly trends | Close | Same order and content as A 1:00 to 4:10, same thresholds. The stage chart is kept on purpose; WHOOP shows only heart rate there |
 | Sleep | Sleep Performance, consistency, need, debt | Estimated | Private weights |
 | Sleep | Awake, light, deep, REM, restorative sleep, latency, wake events | Estimated | From heart rate, 68% right against sleep-lab nights; not tested on this band |
 | Sleep | Each stage against a typical range, tap a stage to see it on the heart rate, restorative sleep over the week, metrics with usual ranges ([source](https://www.whoop.com/us/en/thelocker/app-update-sleep-details-page/)) | Close | Your own range after 4 earlier nights. Until then the shares [WHOOP gives for adults](https://www.whoop.com/thelocker/average-sleep-stages-time) |
 | Sleep | What helped and held back the night | Our own | Fixed rules, listed in scores.md |
-| Sleep | Sleep planner with goals and bedtime | Close | No vibrating alarm |
+| Sleep | Sleep planner with goals and bedtime | Close | Layout as in C; shows your usual times where WHOOP shows an optimal window; no alarm |
 | Sleep | Naps | Estimated | Need the band's stored history |
-| Strain | Page, zones, strength time, steps, target | Matched | Same zone limits |
+| Strain | Page, zones, strength time, steps, target, weekly trends | Matched | A 8:05, 11:12. Zone time counts logged activities only, as WHOOP states on that screen |
+| Strain | Activity page: strain, heart rate, zones with typical range | Close | A 12:40. No split into heart and muscle load |
 | Strain | The score | Estimated | Heart part only |
 | Strain | Muscle load, Strength Trainer | Not possible to match | WHOOP works it out from movement with a private method and exercise library |
 | Strain | Start, log, detect and name activities | Close | Fewer sports; detection from heart rate |
@@ -34,17 +40,37 @@ Screens were compared with the App Store screenshots of 29 December 2026 and WHO
 | Health | VO2 max | Estimated | Jurca 2005 from sleeping heart rate, activity, sex, age, height and weight; weekly after 14 nights in 21 days, as in WHOOP |
 | Health | ECG, blood pressure | Not possible | Other hardware and medical clearance |
 | Health | Cycle and pregnancy insights, blood tests | Not possible from the band alone | Need cycle entries or a lab |
-| Stress | 0 to 3 through the day, levels, week comparison; total day, sleep and non-activity trends | Estimated | Private formula |
+| Stress | Page: gauge, day chart with sleep and activities, total day against a usual weekday, trend by level | Close | Layout as in B 1:30 to 1:40 and 5:04. The chart runs from midnight, WHOOP's over the last 24 hours; six months shows high stress only |
+| Stress | The 0 to 3 value | Estimated | Private formula |
 | Stress | Relaxation and alertness breathing | Close | Own exercises |
-| Journal | Yes / no habits, choose what to track, own questions | Close | 32 habits, not 160+ |
+| Journal | Yes / no habits, week strip, choose what to track, own questions | Close | Layout as in A 14:50; 32 habits, not 160+ |
 | Journal | Recovery Impact Analysis | Close | Same layout; own statistics |
-| Trends | Week, month, 6 months for every number, weekly report | Close | Reports are read on screen, no PDF |
+| Trends | Trend view: metric picker, average, change, sentence, week / month / 6 months, breakdown by level | Matched | A 1:20, 5:30, 8:20 |
+| Trends | Weekly report | Close | Read on screen, no PDF |
 | Coach | Chat | Not possible privately | Needs an AI service, and health data would leave this app |
 | Community | Teams, leaderboards | Not possible | One person uses this app |
 | Band | Live heart rate, stored history, cloud copy | See the README | Owned by the sync code |
 | Band | Vibrating alarm | Not possible yet | Sending it needs a band command WHOOP doesn't publish; not tried, to avoid harming the band |
 | App | Notifications and home-screen widgets | Not possible | Bluefy pages can't send them |
 | App | Recording with the page closed | Depends on the band | It relies on the band's own memory and catches up when opened |
+
+## What the videos showed, 30 December 2026
+
+| What was off or missing | Seen in | Now |
+|---|---|---|
+| Sleep was split over two pages and had no hours against need bars, bedtime chart, efficiency strips or sleep stress chart | A 1:00 to 4:10 | One long page with all of them |
+| Trend pages had no metric picker, average with change, date arrows, sentence or breakdown | A 1:20, 5:30 to 10:50 | Added for every number |
+| Zone time counted the whole day | A 11:12 | Logged activities only |
+| Recovery and Strain had no weekly trends | A 7:35, 8:05 | Added |
+| Rings scrolled out of sight on Home; dashboard was one list; no journal week | A 0:10 to 0:50 | Added |
+| Activity page lacked beats-per-minute limits, seconds and a typical range per zone | A 12:40 | Added |
+| Journal looked like the other pages and had no week strip | A 14:50 | Warm background, week strip, a card per question |
+| Healthspan had no pace scale from -1 to 3 | A 18:10, 18:50 | Added |
+| Stress had a full ring, no sleep or activity bands, and no comparison with a usual weekday | B 1:30 to 1:40 | Gauge, bands, comparison |
+| Stress trend was a daily average | B 5:04 | High, medium and low shares with high stress time |
+| Planner was a number in a box | C 0:26 | Timeline with bedtime, wake time and time in bed |
+
+**Seen but not possible here:** the AI coach, Community, the alarm in the band, muscle load, and WHOOP's own videos and podcasts. **Not checked:** animations, and screens the videos skip.
 
 ## Outside review, 29 December 2026
 
@@ -74,3 +100,10 @@ Every screen was gone over at iPhone size with one invented night (`#first`) and
 - **Used from the review:** a faint light edge on cards, and brighter grey for blanks and tab labels.
 - **Already there:** equal-width digits and the press timing.
 - **Not used, to stay close to WHOOP's look:** 16 px corners and flat card colours.
+
+## Sleep analysis review, 30 December 2026
+
+Gemini reviewed the rules in writing, without any health data.
+
+- **Used:** restorative sleep is held against you only once your own range is known; falling asleep in under five minutes is not praised, since it can also mean tiredness; wake time during the night is now a line of its own.
+- **Not used:** an 85% efficiency threshold (WHOOP publishes 90 and 80), and waiting longer than four nights for a range (four is also where our recovery score starts).
