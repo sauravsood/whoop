@@ -160,6 +160,15 @@ t('muscle load follows the sets when there are any', () => {
   near(plain.muscle, 5400, 1); near(hard.muscle, 24 * 270 / 0.7225, 1); assert.ok(easy.muscle < plain.muscle && hard.strain > plain.strain && easy.strain < plain.strain);
   near(one([{ x, r: 5, kg: 100 }]).muscle, 0.4 * 5400, 1); assert.ok(one(n(20, { x: 'Pull-up', r: 8, kg: 0, bw: true })).muscle > 0.9 * 20 * 270); assert.ok(isFinite(one([{ x, kg: 50 }, { x: 'Plank', s: 60 }]).strain));
 });
+t('monthly report: numbers per day and a readable PDF', () => {
+  const R = require('../src/report.js'), day = (n, o) => Object.assign({ day: '2026-06-' + String(n).padStart(2, '0'), hrMin: 1400, strain: 10, recovery: 70, need: { total: 480 }, sleep: { asleep: 420, hrv: 50, rhr: 55 }, workouts: [{ type: 'Run', start: 0, end: 36e5, strain: 9, zones: [10, 20, 20, 10, 0] }, { type: 'Sauna', recovery: true, start: 0, end: 9e5 }] }, o);
+  const m = R.monthData([day(1), day(8, { strain: 14 }), day(9, { hrMin: 300 }), { day: '2026-05-20', sleep: { hrv: 60, rhr: 50 } }], '2026-06', '2026-06-20');
+  assert.strictEqual(m.keys.length, 30); near(m.weekday[0].v, 12, 1e-9); assert.strictEqual(m.weekday[1].v, null, 'a short day stays out'); assert.ok(m.short[8] && !m.short[0]);
+  assert.deepStrictEqual(m.types.map((x) => [x.name, x.count, x.min]), [['Run', 3, 180]]); assert.deepStrictEqual(m.half.slice(-2).map((x) => x.hrv), [60, 50]); near(m.weeks[1].low, 100, 1e-9);
+  const s = Buffer.from(R.pdf({ title: 'Zoë’s (30°)', sub: 'x', foot: 'f', items: [].concat(...Array(9).fill([{ h: 'A' }, { bars: [1, null, 3], hi: 4, color: '#112233', line: [2, 2, 2], labels: [[0, 'a']] }]), [{ table: [['a', 'b'], ['c', 'd']], w: [0.5, 0.5] }, { p: 'word '.repeat(80) }]) })).toString('latin1');
+  assert.match(s, /^%PDF-1.4/); assert.match(s, /5a6feb9273/, 'accents and curly quotes are kept'); const n = Number(/\/Count (\d+)/.exec(s)[1]); assert.ok(n >= 2); assert.ok(!/NaN|undefined/.test(s));
+  const at = Number(/startxref\n(\d+)/.exec(s)[1]); assert.strictEqual(s.slice(at, at + 4), 'xref'); s.slice(at).match(/\d{10} 00000 n/g).forEach((q, i) => assert.ok(s.slice(parseInt(q, 10)).startsWith(i + 1 + ' 0 obj')));
+});
 t('zones by maximum heart rate change the zones and nothing else', () => {
   const h = { 100: 600, 130: 600, 170: 600 }, a = S.strainOf(h, 50, 200, null, 0), b = S.strainOf(h, 50, 200, null, 0, true);
   assert.deepStrictEqual(a.zones.map(Math.round), [10, 0, 0, 10, 0]); assert.deepStrictEqual(b.zones.map(Math.round), [10, 10, 0, 10, 0]);
