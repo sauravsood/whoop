@@ -3861,15 +3861,18 @@
     return res;
   }
 
-  // Averages of the seven days ending on key, and of the seven before.
-  function week(days, key) {
+  // WHOOP describes its day averages as basic ones over your days with data, and gives a day no score only when there
+  // is too little data. It names no number of hours, so the hour asked for here is our own line.
+  const scored = (d) => d.hrMin >= 60;
+  // Averages of the seven days ending on key, and of the seven before. The day in progress adds no strain or steps yet.
+  function week(days, key, today) {
     const one = (end) => {
       const ds = days.filter((d) => d.day <= end && d.day > addDays(end, -7));
       const avg = (f) => { const v = ds.map(f).filter((x) => x != null && x !== false); return v.length ? { v: mean(v), n: v.length } : null; };
       const zones = [0, 0, 0, 0, 0];
       ds.forEach((d) => (d.zones || []).forEach((m, i) => { zones[i] += m; }));
-      return { recovery: avg((d) => d.recovery), strain: avg((d) => (d.partial ? null : d.strain)), asleep: avg((d) => d.sleep && d.sleep.asleep), hrv: avg((d) => d.sleep && d.sleep.hrv), rhr: avg((d) => d.sleep && d.sleep.rhr), steps: avg((d) => (d.hrMin >= 600 ? d.steps : null)), stress: avg((d) => d.stress && !d.stress.early && d.stress.avg),
-        zones, acts: ds.reduce((a, d) => a + (d.workouts || []).length, 0), hrDays: ds.filter((d) => d.hrMin >= 600).length };
+      return { recovery: avg((d) => d.recovery), strain: avg((d) => (scored(d) && d.day !== today ? d.strain : null)), asleep: avg((d) => d.sleep && d.sleep.asleep), hrv: avg((d) => d.sleep && d.sleep.hrv), rhr: avg((d) => d.sleep && d.sleep.rhr), steps: avg((d) => (scored(d) && d.day !== today ? d.steps : null)), stress: avg((d) => d.stress && !d.stress.early && d.stress.avg),
+        zones, acts: ds.reduce((a, d) => a + (d.workouts || []).length, 0), hrDays: ds.filter(scored).length };
     };
     return { now: one(key), before: one(addDays(key, -7)) };
   }
@@ -3919,8 +3922,8 @@
   function healthYears(ds, p) {
     const avg = (f) => { const v = ds.map(f).filter((x) => x != null); return v.length >= 10 ? mean(v) : null; };
     ds = ds.filter((d) => d.hrMin || d.sleep); // days before the band was worn don't count
-    const full = ds.filter((d) => d.hrMin >= 600 && d.zones), wk = (f) => (full.length >= 10 ? 7 * mean(full.map(f)) : null);
-    const v = { hours: avg((d) => (d.sleep && d.sleep.asleep != null ? d.sleep.asleep / 60 : null)), consistency: avg((d) => d.consistency), rhr: avg((d) => d.sleep && d.sleep.rhr), steps: avg((d) => (d.hrMin >= 600 ? d.steps : null)),
+    const full = ds.filter((d) => scored(d) && d.zones), wk = (f) => (full.length >= 10 ? 7 * mean(full.map(f)) : null);
+    const v = { hours: avg((d) => (d.sleep && d.sleep.asleep != null ? d.sleep.asleep / 60 : null)), consistency: avg((d) => d.consistency), rhr: avg((d) => d.sleep && d.sleep.rhr), steps: avg((d) => (scored(d) ? d.steps : null)),
       easy: wk((d) => { const z = d.reserve || d.zones; return z[0] + z[1] + z[2]; }), hard: wk((d) => { const z = d.reserve || d.zones; return z[3] + z[4]; }), strength: ds.length ? strengthOf(ds) * 7 / ds.length : null };
     const rows = [], add = (id, value, ln) => { if (value != null) rows.push({ id, value, years: 0.7 * ln / YEAR }); };
     add('hours', v.hours, v.hours == null ? 0 : v.hours < 7 ? (7 - v.hours) * Math.log(1.06) : Math.max(0, v.hours - 8) * Math.log(1.13));
@@ -3973,7 +3976,7 @@
     return impact(days, j, 'q');
   }
 
-  const api = { VERSION, impactBy, dayKey, dayStart, addDays, dayWindow, analyzeDay, finalize, impact, hrMaxOf, vo2Of, dayCalories, strainOf, scaleOf, liftOf, caloriesOf,
+  const api = { VERSION, scored, impactBy, dayKey, dayStart, addDays, dayWindow, analyzeDay, finalize, impact, hrMaxOf, vo2Of, dayCalories, strainOf, scaleOf, liftOf, caloriesOf,
     recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, usual, stageProbs, stagesOf, moves, MOVE, bodyAge, healthYears, leanOf, strengthOf, baseline, stressOf, targetOf, week, streak, runs, vo2Level, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StrapScores = api;
@@ -4393,7 +4396,7 @@
       (c.badges ? '<h3>Achievements</h3><section class="card pfC">' + c.badges + '<button class="ghost pfB" data-tab="badges">See all</button></section>' : '') +
       (yrs.length ? '<button class="card pfY" data-tab="review"><span class="lab">' + newest(all) + '</span><b>Year in Review</b><em>Your sleep, recovery and strain, year by year</em>' + c.ic('next') + '</button>' : '') +
       '<h3>Highlights</h3><section class="card pfC">' + seg('hi', period, PER) + rings(c, l) + line('Streaks') + '<div class="pf3 pfR">' + [['moon', COL.sleep, run((d) => d.sleepPct >= 70, st.sleep70), '70%+ Sleep'], ['person', COL.good, run((d) => d.recovery >= 67, st.green), 'Green Recovery'], ['bolt', COL.strain, run((d) => d.strain > 10, st.strain10), '10+ Strain']].map(([i, col, n, t]) => '<div>' + medal(c, i, col) + '<b>' + dayW(n) + '</b><em>' + t + '</em></div>').join('') + '</div>' + line('Notable stats') +
-      stat(c, 'heart', 'Lowest RHR', '', c.n0(ext('rhr', a.lowestRhr, 1)), 'bpm') + stat(c, 'heart', 'Highest RHR', '', c.n0(ext('rhr', a.highestRhr)), 'bpm') + stat(c, 'hrv', 'Lowest HRV', '', c.n0(ext('hrv', a.lowestHrv, 1)), 'ms') + stat(c, 'hrv', 'Highest HRV', '', c.n0(ext('hrv', a.highestHrv)), 'ms') + stat(c, 'heart', 'Max Heart Rate', '', c.n0(max), 'bpm') + stat(c, 'moon', 'Longest Sleep', '', c.hm(ext('asleep')), 'hr') + stat(c, 'person', 'Lowest Recovery', '', c.n0(ext('recovery', a.lowestRecovery, 1)), '%') + '</section>' + activities(c, all) +
+      stat(c, 'heart', 'Lowest RHR', '', c.n0(ext('rhr', a.lowestRhr, 1)), 'bpm') + stat(c, 'heart', 'Highest RHR', '', c.n0(ext('rhr', a.highestRhr)), 'bpm') + stat(c, 'hrv', 'Lowest HRV', '', c.n0(ext('hrv', a.lowestHrv, 1)), 'ms') + stat(c, 'hrv', 'Highest HRV', '', c.n0(ext('hrv', a.highestHrv)), 'ms') + stat(c, 'heart', 'Max Heart Rate', c.oneOff && period === 'all' && c.oneOff.v > max ? 'One-off peak ' + c.oneOff.v + ', ' + new Date(c.oneOff.day + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '', c.n0(max), 'bpm') + stat(c, 'moon', 'Longest Sleep', '', c.hm(ext('asleep')), 'hr') + stat(c, 'person', 'Lowest Recovery', '', c.n0(ext('recovery', a.lowestRecovery, 1)), '%') + '</section>' + activities(c, all) +
       '<p class="note">' + (all.some((d) => d.whoop) ? 'Days before this app come from your WHOOP history and keep WHOOP\'s scores. ' : '') + 'A level for every 25 recoveries is our reading; WHOOP doesn\'t publish its rule.</p>';
   }
 
@@ -4995,7 +4998,7 @@
   const shift = (mo, by) => { const d = new Date(+mo.slice(0, 4), +mo.slice(5, 7) - 1 + by, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); };
   const monthName = (mo, o) => new Date(+mo.slice(0, 4), +mo.slice(5, 7) - 1, 15).toLocaleDateString(undefined, o || { month: 'long', year: 'numeric' });
   const wday = (key) => (new Date(+key.slice(0, 4), +key.slice(5, 7) - 1, +key.slice(8, 10), 12).getDay() + 6) % 7, WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  const whole = (d, today) => d && d.strain != null && d.day < today && d.hrMin >= 600; // a day with enough heart rate to compare
+  const whole = (d, today) => d && d.strain != null && d.day < today && d.hrMin >= 60; // a finished day with a score, as in scores.js
 
   // everything the month's charts need, as plain numbers
   function monthData(all, mo, today, list) {
@@ -5040,13 +5043,13 @@
     const key = (l) => '<div class="legend">' + l.map((q) => '<i class="k" style="background:' + q[1] + '"></i>' + q[0]).join('') + '</div>', box = (t, b) => (b ? c.card(t, b) : '');
     const rec = bars('Recovery each day', m.recovery, { say: (x) => x + '%', tone: (x) => (x >= 67 ? C.good : x >= 34 ? C.mid : C.low), more: { hi: 100, grid: [0, 33, 66, 100], color: C.good } });
     const top = Math.ceil(Math.max(8, ...some(m.asleep), ...some(m.need)) + 0.5), slp = bars('Sleep each night against what you needed', m.asleep, { say: (x, i) => c.hm(x * 60) + (m.need[i] ? ' of ' + c.hm(m.need[i] * 60) + ' needed' : ''), more: { hi: top, grid: [0, top / 2, top], color: C.sleep, two: { v: m.need, color: C.teal } } });
-    const str = bars('Strain each day', m.strain, { say: (x, i) => c.n1(x) + (m.short[i] ? (m.keys[i] === c.today ? ' so far' : ', under 10 hours recorded') : ''), tone: (x, i) => (m.short[i] ? '#4b6f86' : C.strain), more: { hi: 21, grid: [0, 7, 14, 21], color: C.strain } });
+    const str = bars('Strain each day', m.strain, { say: (x, i) => c.n1(x) + (m.short[i] ? (m.keys[i] === c.today ? ' so far' : ', under an hour recorded') : ''), tone: (x, i) => (m.short[i] ? '#4b6f86' : C.strain), more: { hi: 21, grid: [0, 7, 14, 21], color: C.strain } });
     const wk = some(m.weekday.map((q) => q.v)).length >= 3 ? c.chart({ name: 'Average strain by weekday', type: 'bar', color: C.strain, lo: 0, hi: 21, grid: [0, 7, 14, 21], values: c.n1, pts: m.weekday.map((q, i) => ({ v: q.v, label: WD[i], tip: q.v == null ? '' : c.n1(q.v) + ' over ' + q.n + (q.n === 1 ? ' day' : ' days') })), ticks: WD.map((x, i) => [i, x]) }) : null;
     const zs = (z) => z.reduce((a, b) => a + b, 0), acts = m.types.length ? m.types.map((t) => { const s = zs(t.zones); return '<div class="rpA"><div><b>' + c.esc(t.name) + '</b><span class="num">' + t.count + 'x</span><span class="num">' + c.hm(t.min) + '</span><span class="num" style="color:' + C.strain + '">' + (t.strain.length ? c.n1(mean(t.strain)) : '--') + '</span></div>' + (s ? '<div class="rpZ">' + t.zones.map((v, i) => (v ? '<i style="flex:' + v + ';background:' + c.ZCOL[i] + '"></i>' : '')).join('') + '</div>' : '') + '</div>'; }).join('') + '<p class="note" style="margin-top:10px">Times done, total time and average strain. The bar is time in heart rate zones.</p>' + key(c.ZCOL.map((q, i) => ['Z' + (i + 1), q])) : null;
     const wt = Math.max(...m.weeks.map((w) => w.low + w.high)), ints = wt > 0 ? c.chart({ name: 'Minutes in zones 1 to 3 and 4 to 5, week by week', type: 'bar', color: c.ZCOL[1], lo: 0, hi: Math.ceil(wt / 60) * 60, pts: m.weeks.map((w) => ({ v: w.low + w.high, label: 'From the ' + w.from, tip: c.n0(w.low) + ' min easier, ' + c.n0(w.high) + ' min hard', parts: [[w.low, c.ZCOL[1]], [w.high, c.ZCOL[3]]] })), ticks: m.weeks.map((w, i) => [i, w.from + '-' + w.to]) }) + key([['Zones 1-3', c.ZCOL[1]], ['Zones 4-5', c.ZCOL[3]]]) : null;
     const six = (k, name, unit) => (some(m.half.map((q) => q[k])).length >= 2 ? c.chart({ name, type: 'line', color: C.line, flat: true, h: 120, values: c.n0, pts: m.half.map((q) => ({ v: q[k], label: monthName(q.mo), tip: q[k] == null ? '' : c.n0(q[k]) + ' ' + unit })), ticks: m.half.map((q, i) => [i, monthName(q.mo, { month: 'short' })]) }) : null);
     const y = yearMap(c.all, c.mo, kind, c), seg = '<div class="seg rpS">' + [['recovery', 'Recovery'], ['sleep', 'Sleep'], ['strain', 'Strain']].map((q) => '<button data-year="' + q[0] + '" aria-pressed="' + (q[0] === kind) + '">' + q[1] + '</button>').join('') + '</div>';
-    return { recovery: box('Recovery each day', rec), sleep: box('Sleep against need', slp && slp + key([['Hours asleep', C.sleep], ['Needed', C.teal]])), strain: box('Strain each day', str && str + (m.short.some(Boolean) ? key([['Full day', C.strain], ['Today, or under 10 hours', '#4b6f86']]) : '')) + box('Strain by weekday', wk),
+    return { recovery: box('Recovery each day', rec), sleep: box('Sleep against need', slp && slp + key([['Hours asleep', C.sleep], ['Needed', C.teal]])), strain: box('Strain each day', str && str + (m.short.some(Boolean) ? key([['Finished day', C.strain], ['Not in the average', '#4b6f86']]) : '')) + box('Strain by weekday', wk),
       acts: box('Activities', acts) + box('Easier and hard time each week', ints), year: c.card('A year of days', seg + y.svg + '<p class="note" style="margin-top:10px">' + y.n + (y.n === 1 ? ' day' : ' days') + ' with a score. Darker or empty squares are lower or missing.</p>'), half: box('Heart rate variability, six months', six('hrv', 'Average heart rate variability by month', 'ms')) + box('Resting heart rate, six months', six('rhr', 'Average resting heart rate by month', 'bpm')) };
   }
 
@@ -5098,7 +5101,7 @@
     const m = monthData(c.all, c.mo, c.today, week), items = [{ h: 'Averages' }, { table: [week ? ['', 'Last 7 days', '7 days before'] : ['', 'This month', 'Month before']].concat(rows), w: [0.5, 0.25, 0.25] }], has = (v) => some(v).length, lab = week ? week.map((k, i) => [i, WD[wday(k)] + ' ' + +k.slice(8)]) : dayTicks(m.keys);
     if (has(m.recovery)) items.push({ h: 'Recovery each day, %' }, { bars: m.recovery, hi: 100, color: INK.good, colors: m.recovery.map((x) => (x == null ? null : x >= 67 ? INK.good : x >= 34 ? INK.mid : INK.low)), labels: lab });
     if (has(m.asleep)) items.push({ h: 'Hours asleep each night, with the sleep needed as a line' }, { bars: m.asleep, hi: Math.ceil(Math.max(8, ...some(m.asleep), ...some(m.need))), color: INK.sleep, line: m.need, labels: lab });
-    if (has(m.strain)) items.push({ h: 'Strain each day, 0 to 21' }, { bars: m.strain, hi: 21, color: INK.strain, colors: m.short.map((s) => (s ? '#9cc3da' : INK.strain)), labels: lab }); if (m.short.some(Boolean)) items.push({ p: 'Lighter bars: under 10 hours recorded, or today.' });
+    if (has(m.strain)) items.push({ h: 'Strain each day, 0 to 21' }, { bars: m.strain, hi: 21, color: INK.strain, colors: m.short.map((s) => (s ? '#9cc3da' : INK.strain)), labels: lab }); if (m.short.some(Boolean)) items.push({ p: 'Lighter bars: today so far, or under an hour recorded.' });
     if (m.types.length) items.push({ h: 'Activities' }, { table: [['', 'Times', 'Total time', 'Average strain']].concat(m.types.slice(0, 20).map((t) => [t.name, String(t.count), c.hm(t.min), t.strain.length ? c.n1(mean(t.strain)) : '--'])), w: [0.4, 0.2, 0.2, 0.2] });
     if (!week) [['hrv', 'Heart rate variability by month, ms'], ['rhr', 'Resting heart rate by month, bpm']].forEach(([k, h]) => { const v = m.half.map((q) => q[k]), s = some(v); if (s.length >= 2) items.push({ h }, { type: 'line', bars: v, lo: Math.floor((Math.min(...s) - 3) / 5) * 5, hi: Math.ceil((Math.max(...s) + 3) / 5) * 5, color: INK.strain, labels: m.half.map((q, i) => [i, monthName(q.mo, { month: 'short' })]) }); });
     return { title: 'Monthly report', sub: monthName(c.mo) + c.tag, foot: c.foot, items };
@@ -5108,7 +5111,7 @@
     const items = [{ h: 'Averages, with the lowest and highest day' }, { table: [['', '30 days', 'Range', '180 days', 'Range']].concat(rows.map((r) => [r[0], r[1][0], r[1][1], r[2][0], r[2][1]])), w: [0.36, 0.13, 0.19, 0.13, 0.19] }], lab = days30.map((d, i) => [i, c.shortDay(d.day)]).filter((_, i) => i % 7 === 0);
     [['rhr', 'Resting heart rate, last 30 days, bpm'], ['hrv', 'Heart rate variability, last 30 days, ms'], ['resp', 'Breaths a minute asleep, last 30 days'], ['spo2', 'Blood oxygen asleep, last 30 days, % (estimate)']].forEach(([k, h]) => { const v = days30.map((d) => (d.sleep && d.sleep[k] != null ? d.sleep[k] : null)), s = some(v); if (s.length >= 2) items.push({ h }, { type: 'line', bars: v, lo: k === 'spo2' ? 88 : Math.floor(Math.min(...s) - 2), hi: k === 'spo2' ? 100 : Math.ceil(Math.max(...s) + 2), color: INK.strain, labels: lab }); });
     const sl = days30.map((d) => (d.sleep && d.sleep.asleep != null ? d.sleep.asleep / 60 : null)); if (some(sl).length >= 2) items.push({ h: 'Hours asleep, last 30 nights' }, { bars: sl, hi: Math.ceil(Math.max(8, ...some(sl))), color: INK.sleep, labels: lab });
-    items.push({ h: 'About these numbers' }, { p: 'Worked out from a wrist band by an app its owner made, not by a medical device. Heart rate variability is RMSSD, and resting heart rate is the calm part of sleep. Strain and steps leave out today and days with under 10 hours recorded.' + (c.foreign ? ' Some days come from an import of WHOOP\'s own data export.' : '') });
+    items.push({ h: 'About these numbers' }, { p: 'Worked out from a wrist band by an app its owner made, not by a medical device. Heart rate variability is RMSSD, and resting heart rate is the calm part of sleep. Strain and steps count every finished day, also when the band was worn for only part of it.' + (c.foreign ? ' Some days come from an import of WHOOP\'s own data export.' : '') });
     return { title: 'Health report', sub: c.date + c.tag, foot: c.foot, items };
   }
   const api = { charts, pick, pdf, monthDoc, weekDoc, healthDoc, monthData, widthOf };
@@ -5214,6 +5217,14 @@
   }
   const at = (key, hhmm) => { const p = hhmm.split(':').map(Number), d = new Date(S.dayStart(key)); d.setHours(p[0], p[1]); return d.getTime(); };
   const profileNow = () => (sample ? sample.first ? {} : { age: 40, sex: 'm', weight: 75, height: 178, wakeGoal: '06:45' } : Object.assign({}, profile, { hrSeen: hrSeen() }));
+  // The highest single reading, when it is above the maximum in use. It never moves the zones.
+  const oneOff = () => {
+    const w = !sample && window.StrapWhoop, used = (days.length && days[days.length - 1].hrMax) || S.hrMaxOf(profileNow()); let top = null;
+    const see = (v, day) => { if (v != null && v <= 230 && (!top || v > top.v)) top = { v, day }; };
+    if (w && w.days) w.days().forEach((x) => { see(x.cycle && x.cycle.maxHr, x.day); x.workouts.forEach((a) => see(a.maxHr, x.day)); });
+    days.forEach((d) => see(d.peak, d.day));
+    return top && used && top.v > used ? { v: Math.round(top.v), day: top.day, used } : null;
+  };
   // the maximum heart rate WHOOP had on record, once its history is imported
   const hrSeen = () => { const w = window.StrapWhoop, x = w && w.snapshot && w.snapshot(), v = x && x.allTime && x.allTime.maxHr; return v >= 120 && v <= 220 ? v : null; };
   const dayOf = (key) => days.find((d) => d.day === key) || { day: key, hrMin: 0, vitals: {}, need: { total: 456, base: 456, debt: 0, extra: 0, nap: 0 } };
@@ -5603,7 +5614,7 @@
   // WHOOP takes zone time from activities, not from the whole day.
   const ZCOL = ['#9fb4c0', '#5cbcf5', '#00c98a', '#ffa82b', '#ff5a3c'];
   const zpart = (d, i) => (d.workouts || []).reduce((x, w) => x + ((w.zones && w.zones[i]) || 0), 0);
-  const zsum = (d, a, b) => { if (!d.zones || d.partial) return null; let t = 0; for (let i = a; i < b; i++) t += zpart(d, i); return t; };
+  const zsum = (d, a, b) => { if (!d.zones || !S.scored(d)) return null; let t = 0; for (let i = a; i < b; i++) t += zpart(d, i); return t; };
   const sl = (f) => (d) => (d.sleep && d.sleep[f] != null ? d.sleep[f] : null);
   // better: 1 more is better, -1 less is, 0 neither. min: smallest spread that counts as a change.
   const MET = {
@@ -5633,11 +5644,10 @@
     stressSleep: { name: 'Sleep stress', icon: 'sleepHeart', get: (d) => (d.sleepStress ? d.sleepStress.avg : null), fmt: n1, type: 'line', lo: 0, hi: 3, grid: [0, 1, 2, 3], color: COL.sleep, better: -1, min: 0.1, about: 'Average stress level while asleep, on the same scale as the day.' },
     vo2: { name: 'VO₂ max', icon: 'lungs', get: (d) => d.vo2, fmt: n0, type: 'line', color: COL.teal, better: 1, min: 1, about: 'Estimated every Sunday from your sleeping heart rate, activity, age, sex, height and weight. Needs 14 nights in 21 days, and your height and weight in Your details.' },
   };
-  // Totals from a partly recorded day say nothing about a usual day.
   const TOTALS = ['steps', 'kcal', 'strain', 'strength'];
-  // Averages of what adds up over a day leave out today and days with under 10 hours recorded.
-  const whole = (k, ds) => (['steps', 'kcal', 'strain'].includes(k) ? ds.filter((d) => d.day < today && d.hrMin >= 600) : ds);
-  const vs = (k, key) => S.versus(TOTALS.includes(k) ? days.filter((d) => d.day === (key || view) || d.hrMin >= 600) : days, key || view, MET[k].get, MET[k].better, MET[k].min);
+  // Averages count every day that has a score, however long the band was worn, as WHOOP does. Only the day in progress waits.
+  const whole = (k, ds) => (['steps', 'kcal', 'strain'].includes(k) ? ds.filter((d) => d.day < today && S.scored(d)) : ds);
+  const vs = (k, key) => S.versus(TOTALS.includes(k) ? days.filter((d) => d.day === (key || view) || S.scored(d)) : days, key || view, MET[k].get, MET[k].better, MET[k].min);
   const val = (k, d) => { const v = MET[k].get(d); return v == null ? '--' : MET[k].fmt(v); };
   const mrow = (k, d, o) => { if (!shown(k)) return ''; const x = vs(k); return row(Object.assign({ icon: MET[k].icon, name: MET[k].name, value: val(k, d), arrow: x, metric: k, was: x.n < 4 || x.v == null ? '' : MET[k].fmt(x.mean) }, o)); };
   // Numbers you'd rather not see: gone from Home, Health, Trends, day pages and reports, still worked out.
@@ -5761,11 +5771,11 @@
         (!a.length ? card('', '<p class="sub">Nothing recorded in this month.</p>' + (() => { const wl = allDays().filter((d) => d.from === 'whoop' && d.day.slice(0, 7) < mo).pop(); if (!wl) return '';
           const back = (p2[0] - +wl.day.slice(0, 4)) * 12 + (p2[1] - +wl.day.slice(5, 7)) - monthBack; return '<button class="ghost" data-mon="' + back + '" style="margin-top:12px">WHOOP\'s months, up to ' + new Date(wl.day.slice(0, 7) + '-15T12:00:00').toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) + '</button>'; })()) : card('Recovery days', some ? '<div class="bb">' + rc.map((q) => (q[2] ? '<i style="flex:' + q[2] + ';background:' + q[1] + '"></i>' : '')).join('') + '</div>' + rc.map((q) => '<div class="bl1"><u style="background:' + q[1] + '"></u><b class="num">' + q[2] + 'x</b> ' + q[0] + '</div>').join('') : '<p class="sub">Recovery starts after 4 nights.</p>') +
           G.recovery + box('Recovery', ['recovery', 'hrv', 'rhr', 'resp', 'spo2']) + G.sleep + box('Sleep', ['sleepPct', 'asleep', 'consistency', 'efficiency']) + G.strain + box('Strain', ['strain', 'steps', 'kcal']) + G.acts + (zn.some((v) => v) ? zoneCard(zn) : '') + G.half + G.year +
-          card('What moved your recovery', imp.length ? imp.map((r) => '<div class="q"><span>' + esc(r[0]) + '</span><b class="num" style="color:' + (r[1].diff > 0 ? COL.teal : COL.warn) + '">' + (r[1].diff > 0 ? '+' : '−') + Math.abs(r[1].diff) + '%</b></div>').join('') : '<p class="sub">Needs journal answers: 5 "yes" and 5 "no" days in the month, with a clear difference.</p>') + '<p class="note">' + a.length + (a.length === 1 ? ' day' : ' days') + ' with data. The small number is the month before. Averages of strain, steps and calories leave out today and days with under 10 hours recorded.</p>' + whoopNote(a) + '<button class="primary" data-pdf="month" style="margin-top:14px">Save as PDF</button>');
+          card('What moved your recovery', imp.length ? imp.map((r) => '<div class="q"><span>' + esc(r[0]) + '</span><b class="num" style="color:' + (r[1].diff > 0 ? COL.teal : COL.warn) + '">' + (r[1].diff > 0 ? '+' : '−') + Math.abs(r[1].diff) + '%</b></div>').join('') : '<p class="sub">Needs journal answers: 5 "yes" and 5 "no" days in the month, with a clear difference.</p>') + '<p class="note">' + a.length + (a.length === 1 ? ' day' : ' days') + ' with data. The small number is the month before. Averages count every finished day, also when the band was worn for only part of it.</p>' + whoopNote(a) + '<button class="primary" data-pdf="month" style="margin-top:14px">Save as PDF</button>');
     },
     report() {
       const r = reportRows();
-      return '<p class="sub" style="margin:0 0 14px">Average, with the lowest and highest day below it. Strain and steps leave out today and days with under 10 hours recorded.</p><section class="card"><table class="rp"><tr><th></th><th>30 days</th><th>180 days</th></tr>' + r.map((x) => '<tr><td>' + x[0] + '</td><td><b class="num">' + x[1][0] + '</b>' + x[1][1] + '</td><td><b class="num">' + x[2][0] + '</b>' + x[2][1] + '</td></tr>').join('') + '</table></section><button class="primary" data-pdf="health" style="margin-bottom:10px">Save as PDF</button><button class="ghost" id="shareReport"' + (sample ? ' disabled' : '') + '>Share as text</button><p class="note" id="repMsg">Nothing leaves this phone until you choose where to send it. Consumer estimates, not a medical test.</p>';
+      return '<p class="sub" style="margin:0 0 14px">Average, with the lowest and highest day below it. Strain and steps count every finished day, also when the band was worn for only part of it.</p><section class="card"><table class="rp"><tr><th></th><th>30 days</th><th>180 days</th></tr>' + r.map((x) => '<tr><td>' + x[0] + '</td><td><b class="num">' + x[1][0] + '</b>' + x[1][1] + '</td><td><b class="num">' + x[2][0] + '</b>' + x[2][1] + '</td></tr>').join('') + '</table></section><button class="primary" data-pdf="health" style="margin-bottom:10px">Save as PDF</button><button class="ghost" id="shareReport"' + (sample ? ' disabled' : '') + '>Share as text</button><p class="note" id="repMsg">Nothing leaves this phone until you choose where to send it. Consumer estimates, not a medical test.</p>';
     },
     habits() {
       const J = sample ? sample.journal : journal, its = CATALOG.reduce((x, g) => x.concat(g[1]), []).concat(sample ? [] : read(ITEMS, [])).filter((q) => Object.keys(J).some((k) => J[k].answers[q[0]] != null) || items().some((y) => y[0] === q[0])); if (!its.some((q) => q[0] === habit)) habit = (its[0] || [''])[0];
@@ -5909,7 +5919,7 @@
         '<button class="ghost" data-share="activity" style="margin-bottom:12px">Share this activity</button>' + (LOG ? LOG.actPanel(a, !!sample) : sample ? '' : '<details class="card" style="margin-top:12px"' + (a.id ? '' : ' open') + '><summary>' + (a.id ? 'Edit activity' : 'What was it?') + '</summary><div class="fields" style="margin-top:14px"><label>Activity<select id="eType">' + (a.type ? '' : '<option value="">Choose</option>') + SPORTS.map((x) => '<option' + (x === a.type ? ' selected' : '') + '>' + x + '</option>').join('') + '<optgroup label="Recovery (no strain)">' + RECOVERY.map((x) => '<option' + (x === a.type ? ' selected' : '') + '>' + x + '</option>').join('') + '</optgroup></select></label><span></span><label>Started<input type="time" id="eFrom" value="' + hhmm(a.start) + '"></label><label>Ended<input type="time" id="eTo" value="' + hhmm(a.end) + '"></label></div><div class="row"><button class="primary" id="editAct">Save</button><button class="ghost" id="delAct">' + (a.id ? 'Delete' : 'Not an activity') + '</button></div><p class="note" id="actMsg">Slide a finger along the heart rate above to find the times. Strain is worked out again.</p></details>');
     },
     trends() {
-      const w = S.week(days, today), cmp = (name, icon, k, f, better) => {
+      const w = S.week(days, today, today), cmp = (name, icon, k, f, better) => {
         const a = w.now[k], b = w.before[k]; if (!a) return '';
         const df = b ? a.v - b.v : null, flat = df == null || f(a.v) === f(b.v);
         return row({ icon, name, value: f(a.v), was: b ? f(b.v) : '', arrow: df == null ? null : { dir: flat ? 0 : df > 0 ? 1 : -1, good: flat ? 0 : (df > 0 ? 1 : -1) * (better || 0) } });
@@ -5994,7 +6004,7 @@
     you() {
       const p = profile, f = (id, l, v, x) => '<label>' + l + '<input id="' + id + '" type="number" inputmode="decimal" ' + x + ' value="' + (v || '') + '"></label>';
       return card('Your details', '<div class="fields"><label style="grid-column:1/-1">Name (optional)<input id="pName" type="text" maxlength="40" autocomplete="off" value="' + esc(p.name || '') + '"></label>' + f('pAge', 'Age', p.age, 'min="13" max="100"') + '<label>Sex (for the formulas)<select id="pSex"><option value="x">Prefer not to say</option><option value="m"' + (p.sex === 'm' ? ' selected' : '') + '>Male</option><option value="f"' + (p.sex === 'f' ? ' selected' : '') + '>Female</option></select></label>' +
-        f('pWeight', 'Weight (' + massU() + ')', p.weight && +massOf(p.weight).toFixed(1), 'step="0.1"') + f('pHeight', imperial() ? 'Height (inches)' : 'Height (cm)', p.height && (imperial() ? +(p.height / 2.54).toFixed(1) : p.height), 'step="0.1"') + f('pMax', 'Max heart rate, if known', p.hrMax, 'min="120" max="220"') + f('pFat', 'Body fat %, if known', p.fat, 'min="3" max="60"') + f('pNeed', 'Usual sleep need (hours)', p.sleepNeed || 7.6, 'min="5" max="11" step="0.1"') + '</div><div class="row"><button class="primary" id="saveYou">Save</button></div><p class="note" id="youMsg">' + (cloudKey() ? 'Saved on this phone, with a copy in your own private cloud database.' : 'Saved only on this phone.') + ' Height and weight are used for calories and VO₂ max.</p>');
+        f('pWeight', 'Weight (' + massU() + ')', p.weight && +massOf(p.weight).toFixed(1), 'step="0.1"') + f('pHeight', imperial() ? 'Height (inches)' : 'Height (cm)', p.height && (imperial() ? +(p.height / 2.54).toFixed(1) : p.height), 'step="0.1"') + f('pMax', 'Max heart rate, if known', p.hrMax, 'min="120" max="220"') + f('pFat', 'Body fat %, if known', p.fat, 'min="3" max="60"') + f('pNeed', 'Usual sleep need (hours)', p.sleepNeed || 7.6, 'min="5" max="11" step="0.1"') + '</div><div class="row"><button class="primary" id="saveYou">Save</button></div><p class="note" id="youMsg">' + (cloudKey() ? 'Saved on this phone, with a copy in your own private cloud database.' : 'Saved only on this phone.') + ' Height and weight are used for calories and VO₂ max.</p>' + ((o) => (o ? '<p class="note" id="oneOff">Your zones use a maximum heart rate of ' + o.used + '. The highest single reading is ' + o.v + ' on ' + dateOf(o.day, { day: 'numeric', month: 'short', year: 'numeric' }) + ', kept as a one-off peak.</p>' : ''))(oneOff()));
     },
   };
   if (LOG) Object.assign(screens, LOG.screens);
@@ -6045,7 +6055,7 @@
   // Makes the file here on the phone and hands it to the share sheet; where that can't take files, a link opens it.
   async function sharePdf(which) {
     const mo = monthAt(monthBack), c = repCtx(mo), R = window.StrapReport, of = (m) => c.all.filter((d) => d.day.slice(0, 7) === m && (d.hrMin || d.sleep)), avg = (m, k) => { const v = whole(k, of(m)).map(MET[k].get).filter((x) => x != null); return v.length ? MET[k].fmt(S.mean(v)) : '--'; };
-    const wk = S.week(days, today), wr = [['Recovery', 'recovery', (v) => n0(v) + '%'], ['Strain, full days', 'strain', n1], ['Hours of sleep', 'asleep', hm], ['Heart rate variability, ms', 'hrv', n0], ['Resting heart rate, bpm', 'rhr', n0], ['Stress awake', 'stress', n1]].filter((q) => shown(q[1]) && wk.now[q[1]]).map((q) => [q[0], q[2](wk.now[q[1]].v), wk.before[q[1]] ? q[2](wk.before[q[1]].v) : '--']);
+    const wk = S.week(days, today, today), wr = [['Recovery', 'recovery', (v) => n0(v) + '%'], ['Strain, full days', 'strain', n1], ['Hours of sleep', 'asleep', hm], ['Heart rate variability, ms', 'hrv', n0], ['Resting heart rate, bpm', 'rhr', n0], ['Stress awake', 'stress', n1]].filter((q) => shown(q[1]) && wk.now[q[1]]).map((q) => [q[0], q[2](wk.now[q[1]].v), wk.before[q[1]] ? q[2](wk.before[q[1]].v) : '--']);
     const doc = which === 'week' ? R.weekDoc(c, wr) : which === 'month' ? R.monthDoc(c, ['recovery', 'hrv', 'rhr', 'resp', 'spo2', 'temp', 'sleepPct', 'asleep', 'consistency', 'efficiency', 'strain', 'steps', 'kcal'].filter(shown).map((k) => [perDay(k) + (MET[k].unit ? ', ' + MET[k].unit : ''), avg(mo, k), avg(monthAt(monthBack + 1), k)])) : R.healthDoc(c, reportRows(), last(30, today, true).map((d, i) => Object.assign({ day: S.addDays(today, i - 29) }, d)));
     const name = (which === 'week' ? 'weekly-report-' + today : which === 'month' ? 'monthly-report-' + mo : 'health-report-' + today) + '.pdf', blob = new Blob([R.pdf(doc)], { type: 'application/pdf' }), file = typeof File === 'function' ? new File([blob], name, { type: 'application/pdf' }) : null;
     try { if (file && navigator.canShare && navigator.canShare({ files: [file] })) return await navigator.share({ files: [file] }); } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -6200,7 +6210,7 @@
   // What src/profile.js needs from here. Body age is ours once there are enough nights, else WHOOP's from an import, named as such.
   const profCtx = () => {
     const w = sample ? null : window.StrapWhoop, sn = w && w.snapshot && w.snapshot(), he = (sn && sn.health) || null, age = profileNow().age, h = S.bodyAge(days, spanEnd(today), profileNow());
-    return { S, days, today, whoop: w, name: sample ? 'Sample' : profile.name, ic, ring, n0, n1, hm, big3, shortDay, dateOf, mass: massOf, massU, sportIcon: (t) => (/shower|plunge|steam|ice/i.test(t) ? 'drop' : /sauna/i.test(t) ? 'flame' : /recovery/i.test(t) ? 'stretch' : t === 'Activity' ? 'bolt' : sportIcon({ Walking: 'Walk', Weightlifting: 'Strength', 'Strength Trainer': 'Strength', 'Functional Fitness': 'Strength', Running: 'Run', 'Dog Walking': 'Walk', 'Paddle Tennis': 'Tennis', Stretching: 'Yoga', Meditation: 'Yoga' }[t] || t)),
+    return { oneOff: oneOff(), S, days, today, whoop: w, name: sample ? 'Sample' : profile.name, ic, ring, n0, n1, hm, big3, shortDay, dateOf, mass: massOf, massU, sportIcon: (t) => (/shower|plunge|steam|ice/i.test(t) ? 'drop' : /sauna/i.test(t) ? 'flame' : /recovery/i.test(t) ? 'stretch' : t === 'Activity' ? 'bolt' : sportIcon({ Walking: 'Walk', Weightlifting: 'Strength', 'Strength Trainer': 'Strength', 'Functional Fitness': 'Strength', Running: 'Run', 'Dog Walking': 'Walk', 'Paddle Tennis': 'Tennis', Stretching: 'Yoga', Meditation: 'Yoga' }[t] || t)),
       badges: window.StrapBadges ? window.StrapBadges.strip(days, badgeCtx()) : '',
       age: () => (h.age != null ? { age: h.age, years: h.years } : he && he.whoopAge != null ? { age: he.whoopAge, years: he.yearsYounger == null ? 0 : -he.yearsYounger, whoop: shortDay(sn.key) } : { age: null, years: null, wait: age ? S.bodyAge(days, today, 0).nights + ' of 21 nights' : 'Needs your age and 21 nights' }),
       compare: () => { const N = { hours: 'Hours of sleep', consistency: 'Sleep consistency', steps: 'Steps', easy: 'Time in zones 1-3', hard: 'Time in zones 4-5', strength: 'Strength activity time', rhr: 'Resting heart rate', vo2: 'VO₂ max', lean: 'Lean body mass' }; return h.age != null ? { rows: h.rows.slice().sort((a, b) => a.years - b.years).map((q) => [N[q.id] || q.id, q.years, null]), total: [h.years, null], from: 'Worked out here from your own days and published studies.' } : he && he.contributors && he.contributors.length ? { rows: he.contributors, total: he.contributorsTotal, from: 'WHOOP\'s own numbers from ' + shortDay(sn.key) + ', shown as given.' } : null; } };
@@ -6221,8 +6231,8 @@
   const last = (n, end, all) => Array.from({ length: n }, (_, i) => (all ? dayAll : dayOf)(S.addDays(end || today, i - n + 1)));
   // A month view starts no earlier than your first recorded day, but shows a week at least.
   const since = (n) => { const f = days.find((d) => d.hrMin > 0 || d.sleep); return f ? Math.max(7, Math.min(n, Math.round((S.dayStart(view) - S.dayStart(f.day)) / 864e5) + 1)) : n; };
-  // Days whose totals are too short to compare: shown, but dimmer, and left out of averages.
-  const isShort = (k, d) => ['steps', 'kcal', 'strain'].includes(k) && MET[k].get(d) != null && (d.day >= today || d.hrMin < 600), DIM = '#5d6a72';
+  // Days that aren't in the averages: shown, but dimmer.
+  const isShort = (k, d) => ['steps', 'kcal', 'strain'].includes(k) && MET[k].get(d) != null && (d.day >= today || !S.scored(d)), DIM = '#5d6a72';
   function trend(k, n, end, usual, now) {
     const m = MET[k], ds = last(n, end, tab === 'metric'), short = (d) => dateOf(d, { day: 'numeric', month: 'short' }), color = (d) => (k === 'recovery' ? COL[d.band] : isShort(k, d) ? DIM : null);
     let pts = ds.map((d) => ({ v: m.get(d), label: short(d.day), tip: val(k, d), color: color(d), parts: m.parts && m.get(d) != null ? m.parts(d) : null })), ticks, type = m.type, segs = null, avg = null;
@@ -6262,7 +6272,7 @@
     const tot = (l) => (!l.length ? null : m.sum ? (l.reduce((x, y) => x + y, 0) * 7) / n : S.mean(l)), a = tot(now), enough = was.length >= Math.min(4, now.length), b = enough ? tot(was) : null, pc = a != null && b ? Math.round((100 * (a - b)) / b) : a != null && b === 0 && a === 0 ? 0 : null, good = pc && Math.abs(a - b) >= (m.min || 0) && !['resp', 'temp'].includes(metric) ? (pc > 0 ? 1 : -1) * m.better : 0; // small changes, and numbers that only have a normal range, stay grey
     const from = S.addDays(end, -n + 1), first = (allDays().find((d) => m.get(d) != null) || { day: view }).day, sh = (d) => dateOf(d, { day: 'numeric', month: 'short' });
     const range = ['hrv', 'rhr', 'resp', 'spo2', 'temp'].includes(metric), u = range ? S.usual(days, from, m.get, m.min) : null, band = u && u.lo != null ? [u.lo, u.hi] : null, name = /^(HRV|VO)/.test(m.name) ? m.name : m.name.charAt(0).toLowerCase() + m.name.slice(1), F = (v) => m.fmt(v) + (m.unit ? ' ' + m.unit : '');
-    const text = a == null ? (last(n, end, 1).some((d) => m.get(d) != null) ? 'No full day here yet. An average needs days with 10 hours recorded, and leaves out today.' : 'Nothing recorded in these days.') : band && span === 'W' ? 'Your average ' + name + ' this week (' + F(a) + ') was ' + (a < band[0] ? 'below' : a > band[1] ? 'above' : 'within') + ' your typical range of ' + m.fmt(band[0]) + ' to ' + F(band[1]) + '.' : b == null ? 'There isn\'t an earlier ' + (span === '6M' ? 'half year' : per) + ' to compare with yet.' : 'Your ' + (m.sum ? 'weekly ' : 'average ') + name + ' (' + F(a) + ') was ' + (m.fmt(a) === m.fmt(b) ? 'the same as' : a > b ? 'above' : 'below') + ' the ' + per + ' before' + (m.fmt(a) === m.fmt(b) ? '.' : ' (' + F(b) + ').');
+    const text = a == null ? (last(n, end, 1).some((d) => m.get(d) != null) ? 'No finished day here yet. Today joins the average once it is over.' : 'Nothing recorded in these days.') : band && span === 'W' ? 'Your average ' + name + ' this week (' + F(a) + ') was ' + (a < band[0] ? 'below' : a > band[1] ? 'above' : 'within') + ' your typical range of ' + m.fmt(band[0]) + ' to ' + F(band[1]) + '.' : b == null ? 'There isn\'t an earlier ' + (span === '6M' ? 'half year' : per) + ' to compare with yet.' : 'Your ' + (m.sum ? 'weekly ' : 'average ') + name + ' (' + F(a) + ') was ' + (m.fmt(a) === m.fmt(b) ? 'the same as' : a > b ? 'above' : 'below') + ' the ' + per + ' before' + (m.fmt(a) === m.fmt(b) ? '.' : ' (' + F(b) + ').');
     let br = ''; const lv = metric === 'vo2' ? S.vo2Level(a, profileNow().age, profileNow().sex) : null;
     if (lv) br = '<p class="say">That is <b>' + lv.toLowerCase() + '</b> for your age and sex.</p><p class="note">Cooper Institute ratings: fair from the 40th percentile, good 60th, excellent 80th, superior 95th.</p>';
     if (a != null && (LEVEL_OF[metric] || metric === 'recovery')) {
@@ -6273,7 +6283,7 @@
     return '<label class="pick"><span class="ic">' + ic(m.icon) + '</span><select id="mPick" aria-label="Metric">' + Object.keys(MET).filter((k) => shown(k) || k === metric).map((k) => '<option value="' + k + '"' + (k === metric ? ' selected' : '') + '>' + MET[k].name + '</option>').join('') + '</select>' + ic('next') + '</label>' +
       '<div class="tv"><div><div class="lab">' + (m.sum ? (span === 'W' ? 'Weekly total' : 'Avg. weekly total') : 'Average') + '</div><div class="num">' + (a == null ? '--' : m.fmt(a)) + (m.unit && a != null ? '<small>' + m.unit + '</small>' : '') + '</div>' + (pc == null ? '' : '<span class="dl1 ' + (good > 0 ? 'g' : good < 0 ? 'b' : '') + '">' + (pc > 0 ? '▲ ' : pc < 0 ? '▼ ' : '') + Math.abs(pc) + '% vs. prior ' + per + '</span>') + '</div>' +
       '<div class="tr"><div class="seg">' + ['W', 'M', '6M'].map((x) => '<button data-span="' + x + '" aria-pressed="' + (x === span) + '" aria-label="' + { W: 'Week', M: 'Month', '6M': '6 months' }[x] + '">' + x + '</button>').join('') + '</div><div class="rg"><button data-shift="1" aria-label="Earlier"' + (from <= first ? ' disabled' : '') + '>' + ic('back') + '</button><span>' + sh(from) + ' - ' + sh(end) + '</span><button data-shift="-1" aria-label="Later"' + (spanBack ? '' : ' disabled') + '>' + ic('next') + '</button></div></div></div>' +
-      '<p class="say">' + text + '</p>' + (band && span !== '6M' ? '<div class="ky"><span><u style="background:rgba(255,255,255,.2)"></u>Typical range</span></div>' : metric === 'hoursPct' ? (span === '6M' ? '' : twoAvg(n, end) + keyOf(metric)) : keyOf(metric)) + trend(metric, n, end, band) + (n <= 60 && last(n, end, 1).some((d) => isShort(metric, d)) ? '<div class="legend"><i class="k" style="background:' + DIM + '"></i>Today, or under 10 hours recorded: not in the average</div>' : '') + whoopNote(last(n, end, 1)) + br + '<section class="card" style="margin-top:22px"><h2>What it is</h2><p class="sub">' + m.about + '</p></section>' +
+      '<p class="say">' + text + '</p>' + (band && span !== '6M' ? '<div class="ky"><span><u style="background:rgba(255,255,255,.2)"></u>Typical range</span></div>' : metric === 'hoursPct' ? (span === '6M' ? '' : twoAvg(n, end) + keyOf(metric)) : keyOf(metric)) + trend(metric, n, end, band) + (n <= 60 && last(n, end, 1).some((d) => isShort(metric, d)) ? '<div class="legend"><i class="k" style="background:' + DIM + '"></i>Not in the average: today so far, or under an hour recorded</div>' : '') + whoopNote(last(n, end, 1)) + br + '<section class="card" style="margin-top:22px"><h2>What it is</h2><p class="sub">' + m.about + '</p></section>' +
       '<details class="card"><summary>Show as a table</summary><table><tr><th>Day</th><th>' + m.name + '</th></tr>' + last(Math.min(n, 60), end, 1).reverse().map((d) => '<tr><td>' + dateOf(d.day) + (d.from === 'whoop' ? ' <span class="dimt">WHOOP</span>' : '') + '</td><td>' + val(metric, d) + '</td></tr>').join('') + '</table></details>';
   }
   const CATALOG = LOG ? LOG.CATALOG : [

@@ -903,15 +903,18 @@
     return res;
   }
 
-  // Averages of the seven days ending on key, and of the seven before.
-  function week(days, key) {
+  // WHOOP describes its day averages as basic ones over your days with data, and gives a day no score only when there
+  // is too little data. It names no number of hours, so the hour asked for here is our own line.
+  const scored = (d) => d.hrMin >= 60;
+  // Averages of the seven days ending on key, and of the seven before. The day in progress adds no strain or steps yet.
+  function week(days, key, today) {
     const one = (end) => {
       const ds = days.filter((d) => d.day <= end && d.day > addDays(end, -7));
       const avg = (f) => { const v = ds.map(f).filter((x) => x != null && x !== false); return v.length ? { v: mean(v), n: v.length } : null; };
       const zones = [0, 0, 0, 0, 0];
       ds.forEach((d) => (d.zones || []).forEach((m, i) => { zones[i] += m; }));
-      return { recovery: avg((d) => d.recovery), strain: avg((d) => (d.partial ? null : d.strain)), asleep: avg((d) => d.sleep && d.sleep.asleep), hrv: avg((d) => d.sleep && d.sleep.hrv), rhr: avg((d) => d.sleep && d.sleep.rhr), steps: avg((d) => (d.hrMin >= 600 ? d.steps : null)), stress: avg((d) => d.stress && !d.stress.early && d.stress.avg),
-        zones, acts: ds.reduce((a, d) => a + (d.workouts || []).length, 0), hrDays: ds.filter((d) => d.hrMin >= 600).length };
+      return { recovery: avg((d) => d.recovery), strain: avg((d) => (scored(d) && d.day !== today ? d.strain : null)), asleep: avg((d) => d.sleep && d.sleep.asleep), hrv: avg((d) => d.sleep && d.sleep.hrv), rhr: avg((d) => d.sleep && d.sleep.rhr), steps: avg((d) => (scored(d) && d.day !== today ? d.steps : null)), stress: avg((d) => d.stress && !d.stress.early && d.stress.avg),
+        zones, acts: ds.reduce((a, d) => a + (d.workouts || []).length, 0), hrDays: ds.filter(scored).length };
     };
     return { now: one(key), before: one(addDays(key, -7)) };
   }
@@ -961,8 +964,8 @@
   function healthYears(ds, p) {
     const avg = (f) => { const v = ds.map(f).filter((x) => x != null); return v.length >= 10 ? mean(v) : null; };
     ds = ds.filter((d) => d.hrMin || d.sleep); // days before the band was worn don't count
-    const full = ds.filter((d) => d.hrMin >= 600 && d.zones), wk = (f) => (full.length >= 10 ? 7 * mean(full.map(f)) : null);
-    const v = { hours: avg((d) => (d.sleep && d.sleep.asleep != null ? d.sleep.asleep / 60 : null)), consistency: avg((d) => d.consistency), rhr: avg((d) => d.sleep && d.sleep.rhr), steps: avg((d) => (d.hrMin >= 600 ? d.steps : null)),
+    const full = ds.filter((d) => scored(d) && d.zones), wk = (f) => (full.length >= 10 ? 7 * mean(full.map(f)) : null);
+    const v = { hours: avg((d) => (d.sleep && d.sleep.asleep != null ? d.sleep.asleep / 60 : null)), consistency: avg((d) => d.consistency), rhr: avg((d) => d.sleep && d.sleep.rhr), steps: avg((d) => (scored(d) ? d.steps : null)),
       easy: wk((d) => { const z = d.reserve || d.zones; return z[0] + z[1] + z[2]; }), hard: wk((d) => { const z = d.reserve || d.zones; return z[3] + z[4]; }), strength: ds.length ? strengthOf(ds) * 7 / ds.length : null };
     const rows = [], add = (id, value, ln) => { if (value != null) rows.push({ id, value, years: 0.7 * ln / YEAR }); };
     add('hours', v.hours, v.hours == null ? 0 : v.hours < 7 ? (7 - v.hours) * Math.log(1.06) : Math.max(0, v.hours - 8) * Math.log(1.13));
@@ -1015,7 +1018,7 @@
     return impact(days, j, 'q');
   }
 
-  const api = { VERSION, impactBy, dayKey, dayStart, addDays, dayWindow, analyzeDay, finalize, impact, hrMaxOf, vo2Of, dayCalories, strainOf, scaleOf, liftOf, caloriesOf,
+  const api = { VERSION, scored, impactBy, dayKey, dayStart, addDays, dayWindow, analyzeDay, finalize, impact, hrMaxOf, vo2Of, dayCalories, strainOf, scaleOf, liftOf, caloriesOf,
     recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, usual, stageProbs, stagesOf, moves, MOVE, bodyAge, healthYears, leanOf, strengthOf, baseline, stressOf, targetOf, week, streak, runs, vo2Level, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StrapScores = api;
