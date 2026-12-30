@@ -34,7 +34,7 @@ Screens were compared with the App Store screenshots of 29 December 2026, WHOOP'
 | Sleep | Naps | Estimated | Need the band's stored history |
 | Strain | Page, zones, strength time, steps, target, weekly trends | Matched | A 8:05, 11:12. Zone time counts logged activities only, as WHOOP states on that screen |
 | Strain | Activity page: strain, heart rate, zones with typical range, date and how it was captured, edit type and times | Close | A 12:40; editing and source as in [WHOOP's 2026 updates](https://www.whoop.com/us/en/thelocker/2026-whats-new/); key statistics and steps against 30 days as in [E](https://www.youtube.com/watch?v=GqKZ-NXWn-g). No split into heart and muscle load, doesn't ask where the band was worn, start and end must be on the same day. Editing is tested on invented data only |
-| Strain | The score | Estimated | Heart part only |
+| Strain | The score | Estimated | Heart part only. Fitted to days WHOOP members shared openly, see scores.md. Says up to what time it counts while the band is behind |
 | Strain | Muscle load, Strength Trainer | Not possible to match | WHOOP works it out from movement with a private method and exercise library |
 | Strain | Start, log, detect and name activities | Close | Fewer sports; detection from heart rate |
 | Health | Health Monitor ranges: breathing, resting rate, HRV, skin temperature | Estimated | Tiles with your usual range, skin temperature from your baseline, as in [D](https://www.youtube.com/watch?v=nImOMdxnC_k) |
@@ -130,3 +130,9 @@ Its second review covered the stress page, trends and planner.
 
 - **Used:** today's stress is compared with the same hours of earlier days, a usual weekday needs three of them, and the planner allows for time awake at night as well as falling asleep, and small trend changes, breathing rate and temperature stay grey.
 - **Not used, because WHOOP does it this way (video B):** activities count in total day stress, and high stress time sits above bars that add up to 100%. Time with the band off is therefore not visible in those bars.
+
+Its third review covered day strain, with invented days.
+
+- **Agreed:** ignoring everything under 30% of heart rate reserve makes quiet days read too low.
+- **Used:** the first new curve rose so steeply that two noisy minutes added 4.6 points. The one in use adds 2.0.
+- **Its case against:** counting quiet minutes narrows the gap between a rest day and a light walk. True, and WHOOP members' own days show the same.

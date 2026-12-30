@@ -22,8 +22,20 @@ t('noise has no breathing rate', () => {
   assert.strictEqual(S.respFrom(ps), null);
 });
 t('strain reference days', () => {
-  const at = (x, min) => S.strainOf({ [50 + x * 100]: min * 60 }, 50, 150, 'm').strain;
-  assert.strictEqual(at(0.1, 900), 0); near(at(0.35, 30), 2.3, 0.2); near(at(0.75, 45), 11.8, 0.2); near(at(0.75, 180), 20.2, 0.2);
+  // invented days: [bpm, minutes], resting 55, maximum 180
+  const go = (l, rest, top) => { const h = {}; l.forEach(([b, m]) => { h[b] = (h[b] || 0) + m * 60; }); return S.strainOf(h, rest || 55, top || 180).strain; };
+  const night = [[57, 450]], quiet = night.concat([[68, 300], [75, 350], [82, 200], [90, 80], [98, 30], [108, 10]]);
+  near(go(night), 2.2, 0.2); near(go(quiet), 8.9, 0.2); near(go(quiet.concat([[108, 45]])), 10.5, 0.2); near(go(quiet.concat([[155, 60]])), 16.6, 0.2);
+  near(go(quiet.concat([[160, 240]])), 19.1, 0.2); near(go([[180, 1440]]), 20.6, 0.1);
+  assert.ok(go(quiet.concat([[180, 2]])) - go(quiet) < 2.2, 'two noisy minutes');
+});
+t('two activities add up like WHOOP\'s examples', () => {
+  const load = (s) => { let a = 0, b = 1e6; for (let i = 0; i < 60; i++) { const m = (a + b) / 2; if (S.scaleOf(m) < s) a = m; else b = m; } return a; }, sum = (...l) => S.scaleOf(l.reduce((a, s) => a + load(s), 0));
+  const two = sum(6, 6); assert.ok(two >= 8 && two <= 9, 'two of 6: ' + two); near(sum(20.4, 20.4), 20.6, 0.1); near(sum(10.2, 8.4, 5.1), 14.1, 1.3);
+});
+t('strain follows your own resting and maximum heart rate', () => {
+  const s = (rest, top) => S.strainOf({ 110: 3600 }, rest, top).strain;
+  assert.ok(s(50, 190) > s(65, 190) + 1, 'resting rate'); assert.ok(s(50, 165) > s(50, 190) + 1, 'maximum'); near(S.strainOf({ 100: 3600 }, 50, 150).strain, S.strainOf({ 120: 3600 }, 60, 180).strain, 1e-9);
 });
 t('the 45 minute workout is found', () => { assert.strictEqual(one.workouts.length, 1); near((one.workouts[0].end - one.workouts[0].start) / 60000, 45, 3); });
 t('an evening on the sofa is not a night', () => {
