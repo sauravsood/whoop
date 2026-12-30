@@ -18,7 +18,7 @@ Nothing here is WHOOP's code. WHOOP publishes which inputs it uses, the scales a
 | Body age, pace | The idea and most of the inputs | Everything else, see below | 21 nights in 30 days |
 | Journal impact | Yes days against no days, 90 days, 5 of each | Coloured only when beyond two standard errors | 5 + 5 days |
 
-Other pieces: sleep window from the band's sleep state, else heart rate only (Perez-Pozuelo et al. 2022, Sci Rep 12:7956). Breathing rate from beat intervals (after Natarajan et al. 2021, npj Digit Med). Max heart rate 192 - 0.007 x age² (Gellish 2007), your own value, or a higher 30-second mean. Calories: resting burn (revised Harris-Benedict, or Schofield 1985 without a height) for the recorded minutes at rest, plus Keytel et al. 2005 above 30% of heart rate reserve. VO2 max: Jurca et al. 2005, once a week.
+Other pieces: sleep window from the band's sleep state, else heart rate only (Perez-Pozuelo et al. 2022, Sci Rep 12:7956). Breathing rate from beat intervals (after Natarajan et al. 2021, npj Digit Med). Max heart rate 192 - 0.007 x age² (Gellish 2007), your own value, or a higher 30-second mean once two different days have reached it. Calories: resting burn (revised Harris-Benedict, or Schofield 1985 without a height) for the recorded minutes at rest, plus Keytel et al. 2005 above 30% of heart rate reserve. VO2 max: Jurca et al. 2005, once a week.
 
 ## Every number against WHOOP's description
 
@@ -74,7 +74,7 @@ VO2 max and lean body mass, which WHOOP uses, are left out: ours is derived from
 The band marks each second as awake, still, asleep or up. Its asleep marks set when sleep starts and ends. Two things are read more carefully, after the first real night (30 December 2026):
 
 - "Up" lingers after a short walk. Minutes marked "up" inside the night with almost no movement and a sleeping heart rate are judged by the stage model instead of counted as awake.
-- Lying still with a sleeping heart rate just before sleep, up to an hour, counts as time to fall asleep.
+- Lying still just before sleep with a heart rate within 10 beats of the sleeping one, up to an hour, counts as time to fall asleep.
 
 ## Is the HRV real?
 

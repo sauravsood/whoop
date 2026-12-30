@@ -119,6 +119,10 @@ t('body age: better habits read younger, each part has a cap', () => {
   assert.ok(y({ z: 40, c: 88, h: 7.5, r: 52 }) < -2); assert.ok(y({ z: 0, c: 60, h: 5, r: 80 }) > 4); near(y({ z: 75 / 7, c: 81, h: 7.5, r: 65 }), 0, 0.05);
 });
 t('maximum heart rate: Gellish by age, own value first, a higher one seen after', () => { assert.deepStrictEqual([S.hrMaxOf({ age: 40 }), S.hrMaxOf({ age: 60 }), S.hrMaxOf({ age: 40, hrMax: 190 }), S.hrMaxOf({ age: 40 }, 188)], [181, 167, 190, 188]); });
+t('one odd day does not raise the maximum heart rate, two do', () => {
+  const go = (...pk) => S.finalize(pk.map((peak, i) => ({ day: S.addDays(K, i), peak, hrMin: 0, workouts: [] })), { age: 40 })[0].hrMax;
+  assert.deepStrictEqual([go(120, 205, 130), go(120, 190, 188)], [181, 188]);
+});
 t('VO2 max: Jurca 2005, only with height and weight', () => {
   const p = { age: 40, sex: 'm', weight: 75, height: 178 }, d = (z) => Array(28).fill({ hrMin: 900, zones: [0, z, 0, 0, 0] });
   near(S.vo2Of(p, 60, d(0)), 3.5 * (18.07 + 2.77 - 4 - 0.17 * 23.671 - 1.8), 0.05); near(S.vo2Of(p, 60, d(10)) - S.vo2Of(p, 60, d(0)), 3.5 * 1.76, 0.01);

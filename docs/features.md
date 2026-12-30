@@ -53,3 +53,13 @@ Gemini compared the screens with the App Store pictures and criticised the scori
 - **Second pass:** agreed that sleep stress should keep the waking scale. Best early check of the scores: recovery should drop clearly after alcohol, illness or hard training.
 - **Not used:** ignoring the later night in HRV, because WHOOP's own patent takes slow wave sleep nearest waking; lower targets at low recovery, because no published figure supports it.
 - **Real limits:** muscle load, movement-based sleep stages until the band's stored movement data is confirmed, and recording while the page is closed, which a native app would do better.
+
+## Outside review, 30 December 2026
+
+Gemini reviewed every scoring method again, including all changes since the day before. Each point was checked against WHOOP's own pages and the code.
+
+- **Used:** one odd reading can no longer raise the maximum heart rate (two different days must reach it), moderate activity counts for VO2 max, and time to fall asleep allows for a heart rate that is still settling.
+- **Agreed:** the awake rule, the first nights, and counting the time to fall asleep as time in bed.
+- **Already there:** heartbeat pairs across dropped beats are skipped, recovery compares each part with your own normal, and beat intervals are evenly resampled before the breathing rate is read.
+- **Not used, because WHOOP describes it differently:** resting heart rate as the lowest part of the night, pace against months that leave out the last 30 days, and strain from sleep to sleep instead of from midnight.
+- **Known limit:** calories for light movement below 30% of heart rate reserve read low. WHOOP doesn't publish how it handles them.
