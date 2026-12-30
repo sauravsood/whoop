@@ -202,14 +202,15 @@
   }
   // When will the band start to overwrite what it hasn't handed over? m: { up: when all was
   // last caught up (ms), reads: [[ms, page it writes to, pages in all]] from earlier connections }.
-  // The filling speed is the middle one seen between connections. Never later than 14 days,
+  // The filling speed is the middle one seen between connections at most a week apart: after
+  // a longer gap the page number may have gone all the way round. Never later than 14 days,
   // which is what WHOOP's staff mention, and which also serves until a speed is known.
   function memoryPlan(m) {
     if (!m || !m.up) return null;
     const speeds = [], reads = m.reads || [];
     for (let i = 1; i < reads.length; i++) {
       const [t0, a, cap] = reads[i - 1], [t1, b, cap1] = reads[i], pages = (b - a + cap) % cap;
-      if (cap && cap === cap1 && t1 - t0 >= 2 * 3600000 && pages && pages < cap / 2) speeds.push(cap / pages * (t1 - t0)); // ms to fill it all
+      if (cap && cap === cap1 && t1 - t0 >= 2 * 3600000 && t1 - t0 <= 7 * 86400000 && pages && pages < cap / 2) speeds.push(cap / pages * (t1 - t0)); // ms to fill it all
     }
     speeds.sort((x, y) => x - y);
     const full = Math.min(14 * 86400000, speeds.length ? speeds[(speeds.length - 1) >> 1] : Infinity);

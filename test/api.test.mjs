@@ -200,7 +200,7 @@ await t('push: only real push services, and a phone can read the message', async
   assert.deepStrictEqual(due([Object.assign({ day: '2026-12-30' }, dayData(1))], now).map((x) => x.kind), ['open']);
   assert.deepStrictEqual(due([Object.assign({ day: '2026-12-31' }, dayData(2, { bedtime: now + 18e5, need: 470, sleep: null, band: { battery: 12, t: now - 1e6 } }))], now + 3 * 36e5 - 36e5 * 3 + 9e5).map((x) => x.kind).sort(), ['battery', 'bed', 'open']);
   const mem = (warnAt, fullAt) => due([Object.assign({ day: '2026-12-31' }, dayData(2, { band: { warnAt, fullAt } }))], now).filter((x) => x.kind === 'memory');
-  assert.strictEqual(mem(now + 1, now + 2).length, 0); assert.match(mem(now - 1, now + 2 * 864e5)[0].body, /around Saturday.? 2 January/); assert.match(mem(now - 2, now - 1)[0].body, /now\.$/);
+  assert.strictEqual(mem(now + 1, now + 2).length, 0); assert.strictEqual(mem(now - 9 * 864e5, now - 8 * 864e5).length, 0); assert.match(mem(now - 1, now + 2 * 864e5)[0].body, /around Saturday.? 2 January/); assert.match(mem(now - 2, now - 1)[0].body, /now\.$/);
   await run(env, now + 864e5, async () => ({ ok: false, status: 410 })); // the phone switched it off
   assert.strictEqual(env.DB.raw.prepare('SELECT count(*) c FROM push_subs').get().c, 0);
 });
