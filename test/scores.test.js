@@ -24,8 +24,8 @@ t('noise has no breathing rate', () => {
 t('strain reference days', () => {
   // invented days: [bpm, minutes], resting 55, maximum 180
   const H1 = (l) => { const h = {}; l.forEach(([b, m]) => { h[b] = (h[b] || 0) + m * 60; }); return h; }, night = [[57, 450]], quiet = night.concat([[68, 300], [75, 350], [82, 200], [90, 80], [98, 30], [108, 10]]);
-  const go = (l) => S.strainOf(H1(l), 55, 180, l[0][0] === 57 ? H1(night) : null).strain;
-  assert.ok(go(night) < 1, 'asleep only: ' + go(night)); near(go(quiet), 8.2, 0.2); near(go(quiet.concat([[108, 45]])), 9.6, 0.2); near(go(quiet.concat([[155, 60]])), 16.8, 0.2);
+  const go = (l) => S.strainOf(H1(l), 55, 180, []).strain, wake = go(night), early = go(night.concat([[80, 15]]));
+  assert.ok(wake > 1 && wake < 3, 'asleep only: ' + wake); assert.ok(early - wake < 1, 'no jump on getting up: ' + wake + ' ' + early); assert.ok(S.strainOf(H1(night.concat([[95, 12]])), 55, 180, [S.strainOf(H1([[95, 12]]), 55, 180).begun]).strain >= S.strainOf(H1([[95, 12]]), 55, 180).strain, 'never under its activities'); near(go(quiet), 8.2, 0.2); near(go(quiet.concat([[108, 45]])), 9.6, 0.2); near(go(quiet.concat([[155, 60]])), 16.8, 0.2);
   near(go(quiet.concat([[160, 240]])), 19.8, 0.2); near(go([[180, 1440]]), 20.9, 0.1);
   assert.ok(go(quiet.concat([[180, 2]])) - go(quiet) < 2, 'two noisy minutes');
 });
@@ -39,8 +39,9 @@ t('activities add up like WHOOP\'s examples', () => {
   near(sum(20.4, 20.4), 20.6, 0.15); near(sum(10.2, 8.4, 5.1, 8), 14.1, 0.6); const two = sum(6, 6, 6); assert.ok(two >= 8 && two < 9.5, 'two of 6 and a light day: ' + two);
 });
 t('an hour of steady steps is a walk, even when the heart barely notices', () => {
-  const ds = S.dayStart(K), go = (pace, bpm, len) => { const hr = [], steps = []; let n = 0; for (let m = 480; m < 720; m += 1 / 12) { const on = m >= 600 && m < 600 + len; hr.push([ds + m * 6e4, on ? bpm : 72]); if (on) n += pace / 12; steps.push([ds + m * 6e4, Math.round(n)]); } return S.finalize([S.analyzeDay(K, { hr, rr: [], steps }, P)], P)[0].workouts; };
+  const ds = S.dayStart(K), go = (pace, bpm, len, acts) => { const hr = [], steps = []; let n = 0; for (let m = 480; m < 720; m += 1 / 12) { const on = m >= 600 && m < 600 + len; hr.push([ds + m * 6e4, on ? bpm : 72]); if (on) n += pace / 12; steps.push([ds + m * 6e4, Math.round(n)]); } return S.finalize([S.analyzeDay(K, { hr, rr: [], steps }, P, null, acts)], P)[0].workouts; };
   const w = go(100, 102, 60); assert.strictEqual(w.length, 1); assert.strictEqual(w[0].type, 'Walk'); near((w[0].end - w[0].start) / 6e4, 60, 2); assert.ok(w[0].strain >= 4);
+  assert.deepStrictEqual(go(100, 102, 60, [{ id: 1, type: 'Walk', start: ds + 605 * 6e4, end: ds + 645 * 6e4 }]).map((x) => x.id), [1], 'not twice beside a saved one');
   assert.strictEqual(go(100, 102, 10).length, 0, 'ten minutes'); assert.strictEqual(go(30, 102, 60).length, 0, 'pottering'); assert.strictEqual(go(100, 74, 60).length, 0, 'at rest');
 });
 t('strain follows your own resting and maximum heart rate', () => {

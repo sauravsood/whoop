@@ -46,7 +46,7 @@ Screens were compared with the App Store screenshots of 29 December 2026, WHOOP'
 | Health | VO2 max | Estimated | Jurca 2005 from sleeping heart rate, activity, sex, age, height and weight; weekly after 14 nights in 21 days, as in WHOOP |
 | Health | ECG, blood pressure | Not possible | Other hardware and medical clearance |
 | Health | Cycle and pregnancy insights, blood tests | Not possible from the band alone | Need cycle entries or a lab |
-| Stress | Page: gauge, day chart with sleep and activities, total day against the same hours of a usual weekday, trend by level | Close | Layout as in B 1:30 to 1:40 and 5:04. Last 24 hours, with a zoom to six; how far WHOOP's zoom goes was not seen. Six months shows high stress only |
+| Stress | Page: gauge, day chart with sleep and activities, total day against the same hours of a usual weekday, trend by level | Close | Layout as in B 1:30 to 1:40 and 5:04. Checked beside a member's own screenshots: from falling asleep to the last reading, bars, icons and shading for the night and each activity, three cards (total day, non activity, sleep) and How it works in our own words. A zoom to six hours; how far WHOOP's zoom goes was not seen. Six months shows high stress only |
 | Stress | The 0 to 3 value | Estimated | Private formula |
 | Stress | Relaxation and alertness breathing | Close | Own exercises |
 | Journal | Yes / no habits, week strip, choose what to track, own questions | Close | Layout as in A 14:50; 32 habits, not 160+ |
@@ -139,6 +139,6 @@ Its third review covered day strain, with invented days.
 
 Its fourth review covered the scale that starts at 4, for gentle activities.
 
-- **Used:** the start fades in smoothly with effort. It was first planned as a switch at 10% of reserve, where two nearly equal sessions could differ by almost 4 points. Sleep alone doesn't start it.
+- **Used:** the start fades in smoothly with effort. It was first planned as a switch at 10% of reserve, where two nearly equal sessions could differ by almost 4 points.
 - **Not used:** a curve that only rises steeply at zero. Tried on the same exports, it missed activities by more and put hard hours near 13.
 - **Its case against:** two activities of 6 make 7.6, not 8 or 9. WHOOP's sentence includes the rest of the day, and with that ours comes to 9 or 10.
