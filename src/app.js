@@ -364,7 +364,9 @@
     return (d.nights ? d.nights + 1 + ' nights recorded.' : 'First night recorded.') + ' Recovery compares you with 4 earlier nights' + (from > today ? ', so it can start on ' + dateOf(from) : '');
   }
   function whySleep(d) { const s = d.sleep; return !s ? 'No night recorded' : s.asleep == null ? 'The recording has gaps, so time asleep is unknown' : ''; }
-  function whyStrain(d) { return d.strain != null ? (d.partial ? 'Part of the day: ' + words(d.hrMin) + ' recorded' : '') : d.hrMin && !profileNow().age ? 'Needs your age' : 'No heart rate recorded'; }
+  // today's strain only knows what the band has handed over so far
+  const behind = (d) => (!sample && d.day === today && d.upTo && Date.now() - d.upTo > 20 * MIN ? clock(d.upTo) : '');
+  function whyStrain(d) { const b = behind(d); return d.strain != null ? (b ? 'Up to ' + b + ', ' + words(d.hrMin) + ' recorded' : d.partial ? 'Part of the day: ' + words(d.hrMin) + ' recorded' : '') : d.hrMin && !profileNow().age ? 'Needs your age' : 'No heart rate recorded'; }
 
   // ---------- numbers that can be followed over time ----------
   // WHOOP takes zone time from activities, not from the whole day.
@@ -375,7 +377,7 @@
   // better: 1 more is better, -1 less is, 0 neither. min: smallest spread that counts as a change.
   const MET = {
     recovery: { name: 'Recovery', icon: 'heart', get: (d) => d.recovery, fmt: (v) => n0(v) + '%', short: n0, type: 'bar', lo: 0, hi: 100, better: 1, min: 8, about: 'How ready your body is, from HRV, resting heart rate, sleep and breathing rate against your last 30 days.' },
-    strain: { name: 'Day strain', icon: 'bolt', get: (d) => (d.strain == null ? null : d.strain), fmt: n1, type: 'bar', lo: 0, hi: 21, grid: [0, 7, 14, 21], color: COL.strain, better: 0, min: 1.5, about: 'Heart and lung load for the day, from 0 to 21. Each point is harder to earn than the last.' },
+    strain: { name: 'Day strain', icon: 'bolt', get: (d) => (d.strain == null ? null : d.strain), fmt: n1, type: 'bar', lo: 0, hi: 21, grid: [0, 7, 14, 21], color: COL.strain, better: 0, min: 1.5, about: 'Heart and lung load for the day, from 0 to 21, measured between your own resting and maximum heart rate. Each point is harder to earn than the last.' },
     sleepPct: { name: 'Sleep performance', icon: 'moon', get: (d) => d.sleepPct, fmt: (v) => n0(v) + '%', short: n0, type: 'bar', lo: 0, hi: 100, color: COL.sleep, better: 1, min: 5, about: 'Hours against need, consistency, efficiency and stress while asleep, in one number.' },
     hrv: { name: 'Heart rate variability', icon: 'hrv', get: sl('hrv'), fmt: n0, unit: 'ms', type: 'line', color: COL.line, better: 1, min: 3, about: 'The variation between heartbeats while you sleep (RMSSD). Later and deeper sleep counts more.' },
     rhr: { name: 'Resting heart rate', icon: 'heart', get: sl('rhr'), fmt: n0, unit: 'bpm', type: 'line', color: COL.line, better: -1, min: 1, about: 'Your heart rate while asleep, with later and deeper sleep counting more, the way WHOOP describes its own.' },
@@ -448,7 +450,7 @@
       const dial = (to, o, label) => '<button class="dial" data-tab="' + to + '">' + ring(Object.assign({ w: 7 }, o, { inner: '<div class="n">' + o.text + '</div>' })) + '<div class="l">' + label + ic('next') + '</div></button>';
       const ln = learning(d), pct = (v) => (v == null ? '--' : v + '<small>%</small>');
       let h = '<div class="word">' + NAME + '</div><div class="rings">' + dial('sleep', { frac: d.sleepPct == null ? null : d.sleepPct / 100, color: COL.sleep, text: pct(d.sleepPct) }, 'SLEEP') + dial('recovery', { frac: d.recovery == null ? null : d.recovery / 100, color: COL[d.band], learn: ln, text: ln ? ofN(ln) + '<span class="u">nights</span>' : pct(d.recovery) }, 'RECOVERY') +
-        dial('strain', { frac: d.strain == null ? null : d.strain / 21, color: COL.strain, text: n1(d.strain), band: d.target && [d.target.lo / 21, d.target.hi / 21], tick: d.target && d.target.mid / 21 }, 'STRAIN') + '</div>' + mini(d);
+        dial('strain', { frac: d.strain == null ? null : d.strain / 21, color: COL.strain, text: n1(d.strain) + (d.strain != null && behind(d) ? '<span class="u">to ' + behind(d) + '</span>' : ''), band: d.target && [d.target.lo / 21, d.target.hi / 21], tick: d.target && d.target.mid / 21 }, 'STRAIN') + '</div>' + mini(d);
       // a known band finds its own way back, so only a new or a stuck one gets a button
       const band = document.body.dataset.band || 'new', todo = (id, icon, name, sub) => '<button class="card todo" ' + id + '><span class="co">' + ic(icon) + '</span><span><b>' + name + '</b>' + sub + '</span><span class="go">' + ic('next') + '</span></button>';
       if (now && !sample) h += running1() || (live || band === 'live' ? '<section class="card todo"><span class="co hb">' + ic('heart') + '</span><span><b>Live heart rate</b>From your band</span><span class="num"><span class="liveHr">' + esc($('hr').textContent) + '</span></span></section>'
@@ -698,7 +700,7 @@
   const INFO = {
     sleep: ['Sleep performance', 'Four parts: hours against need (50%), consistency over four days (20%), efficiency (15%) and high stress while asleep (15%). 85 and up is optimal, 70 to 84 sufficient.', 'The parts and their thresholds are the ones WHOOP publishes. The weights are our own estimate, because WHOOP\'s are private.'],
     recovery: ['Recovery', 'HRV (55%) and resting heart rate (25%) are compared with your own last 30 days, and sleep performance (20%) with a good night. Breathing rate and skin temperature only lower the score, when they are far off your normal.', 'Green is 67 and up, yellow 34 to 66, red below 34. These bands match WHOOP\'s. The weights are our own estimate.'],
-    strain: ['Day strain', 'Each minute counts by how much of your heart rate reserve it uses, then the total is bent onto a 0 to 21 scale, so the top is much harder to reach.', 'Light is under 10, moderate 10 to 13, strenuous 14 to 17, all out 18 and up. The light grey arc is today\'s target from your recovery, and the white mark is its middle.'],
+    strain: ['Day strain', 'It is personal: every beat is placed between your own resting heart rate, from your last 14 days, and your own maximum. The same 110 bpm costs more if your maximum is lower. Every minute counts a little, even asleep, and hard minutes count far more. It starts again at midnight.', 'The curve is our estimate, set against days that WHOOP members shared openly. Muscle load isn\'t measured. Light is under 10, moderate 10 to 13, strenuous 14 to 17, all out 18 and up. The light grey arc is today\'s target from your recovery, and the white mark is its middle.'],
     stress: ['Stress monitor', 'From 0 to 3. Your heart rate and HRV are compared with your own calm waking hours of the last 14 days. 1.5 is a usual waking moment for you.', 'Walking is left out. Activities count in the total day but not in non-activity stress. Coffee, heat or illness can raise it too.'],
     healthspan: ['Body age', 'Seven habits and measures from the last six months are turned into years, using published studies that link each one to how long people live.', 'This is our own version of the idea. WHOOP\'s formula is private, so the numbers won\'t be the same.'],
     insights: ['Journal insights', 'Average recovery after "yes" days minus average recovery after "no" days. It needs five of each.', 'Coloured bars are larger than the usual day-to-day noise (two standard errors).'],
