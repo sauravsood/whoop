@@ -2693,9 +2693,9 @@
     return by;
   }
   function summary(store) {
-    const all = Object.values(store), c = { cycle: 0, sleep: 0, workout: 0, journal: 0, snapshot: 0 };
+    const all = Object.values(store), c = { cycle: 0, sleep: 0, workout: 0, journal: 0, snapshot: 0, badges: 0 };
     let from = null, to = null;
-    for (const r of all) { c[r.kind]++; if (r.day && r.kind !== 'snapshot') { if (!from || r.day < from) from = r.day; if (!to || r.day > to) to = r.day; } }
+    for (const r of all) { c[r.kind]++; if (r.day && r.kind !== 'snapshot' && r.kind !== 'badges') { if (!from || r.day < from) from = r.day; if (!to || r.day > to) to = r.day; } }
     return { counts: c, from, to };
   }
 
@@ -2789,6 +2789,8 @@
     day: (d) => byDay[d] || null,
     // The newest snapshot of WHOOP's own totals and records, or null.
     snapshot: () => Object.values(store).filter((r) => r.kind === 'snapshot').sort((a, b) => (a.key < b.key ? 1 : -1))[0] || null,
+    // The newest row of WHOOP's badge counts, { kind: 'badges', key: 'YYYY-MM-DD', at, badges }, or null.
+    badges: () => Object.values(store).filter((r) => r.kind === 'badges').sort((a, b) => (a.key < b.key ? 1 : -1))[0] || null,
     days: () => Object.keys(byDay).sort().map((d) => byDay[d]),
     stats: () => summary(store),
     importFiles, upload, restore,
@@ -3815,7 +3817,9 @@
 // because WHOOP does not publish how its badges are earned.
 // Reads only the finished days that app.js hands over; writes nothing but
 // what it is given. Counts carried over from WHOOP live on the phone only,
-// in localStorage 'strap.badges.import.v1' = { at: 'YYYY-MM-DD', badges: { id: { count, top } } }.
+// in a 'badges' row of WHOOP's own numbers (StrapWhoop.badges(), from the cloud)
+// or in localStorage 'strap.badges.import.v1', both shaped
+// { at: 'YYYY-MM-DD', badges: { id: { count, top, years } } }. Nothing of it is in this repo.
 (function () {
   'use strict';
   const IMPORT = 'strap.badges.import.v1';
@@ -3867,7 +3871,11 @@
     return (ctx.sports || []).filter((s) => s !== 'Other').map((s) => ({ id: 'sport' + s.replace(/\W/g, ''), group: 'activities', name: s, sport: s, icon: SPORT_ICON[s] || 'run', tiers: SPORT_TIERS, rule: 'Each ' + s.toLowerCase() + ' activity logged or found.', of: (ds) => acts(ds).filter((w) => w.type === s).length }));
   }
 
-  function imported() { try { return JSON.parse(localStorage.getItem(IMPORT)) || null; } catch (e) { return null; } }
+  function imported() {
+    const w = window.StrapWhoop && window.StrapWhoop.badges && window.StrapWhoop.badges();
+    if (w && w.badges) return { at: w.at || w.key, badges: w.badges };
+    try { return JSON.parse(localStorage.getItem(IMPORT)) || null; } catch (e) { return null; }
+  }
   const tierOf = (v, tiers) => { let i = -1; tiers.forEach((t, j) => { if (v >= t) i = j; }); return i; };
   // Stars mark the higher steps: one from the fifth, two from the sixth, three from the eighth.
   const starsOf = (i) => (i >= 7 ? 3 : i >= 5 ? 2 : i >= 4 ? 1 : 0);
@@ -3880,7 +3888,9 @@
       const o = { id: b.id, group: b.group, name: b.name, icon: b.icon, rule: b.rule, ours: !!b.ours, kind: b.kind || 'count' };
       if (o.kind === 'years') {
         const r = !h || h.age == null ? null : b.row ? (h.rows || []).find((x) => x.id === b.row) : { years: h.years };
-        o.value = r ? r.years : null; o.earned = o.value != null && o.value < 0;
+        const x = imp && imp.badges && imp.badges[b.id];
+        o.value = r ? r.years : x && x.years != null ? x.years : null; o.earned = o.value != null && o.value < 0;
+        if (!r && x) o.from = { count: null, years: x.years, top: x.top || null, at: imp.at };
         o.need = h && h.age == null ? (ctx.age ? 'Needs 21 nights within 30 days (' + (h.nights || 0) + ' so far)' : 'Needs your age and 21 nights') : r ? '' : 'Not enough data yet';
         o.tier = o.earned ? Math.min(9, Math.floor(-o.value)) : -1; o.stars = o.earned ? (-o.value >= 3 ? 2 : -o.value >= 1 ? 1 : 0) : 0;
         return o;
@@ -3925,7 +3935,7 @@
   }
   function sub(b) {
     if (b.from && b.from.top) return '<span class="bt">WHOOP: top ' + esc(b.from.top) + '</span>';
-    if (b.kind === 'years') return b.earned ? '' : '<span class="bt">' + esc(b.need || 'Not yet') + '</span>';
+    if (b.kind === 'years') return b.earned ? (b.from ? '<span class="bt">From WHOOP</span>' : '') : '<span class="bt">' + esc(b.from ? 'Not yet in WHOOP' : b.need || 'Not yet') + '</span>';
     if (!b.earned && b.first > 1) return '<span class="bt"><b>' + big(b.value) + '</b> of ' + b.first + (b.kind === 'km' ? ' km' : '') + '</span>';
     return '';
   }
@@ -3958,7 +3968,8 @@
   function detail(days, ctx, id) {
     const b = list(days, ctx).find((x) => x.id === id); if (!b) return null;
     const nextLine = b.kind === 'years' ? (b.earned ? 'Now ' + Math.abs(b.value).toFixed(1) + ' years off your body age.' : b.need || '') : b.next ? 'Next step at ' + big(b.next) + (b.kind === 'km' ? ' km' : '') + ': ' + big(Math.max(0, b.next - b.value)) + ' to go.' : b.earned ? 'Highest step reached.' : '';
-    return [b.name, esc(b.rule) + (b.ours ? ' <i>(Our reading of the rule.)</i>' : ''), nextLine + (b.from ? ' Includes ' + big(b.from.count) + ' carried over from WHOOP on ' + esc(b.from.at) + '.' : '')];
+    const whoopLine = b.from && b.kind === 'years' ? ' WHOOP showed ' + (b.from.years > -1 && b.from.years < 0 ? 'under a year' : Math.abs(b.from.years) + ' years') + ' on ' + esc(b.from.at) + '; ours shows once it has enough nights.' : '';
+    return [b.name, esc(b.rule) + (b.ours ? ' <i>(Our reading of the rule.)</i>' : ''), nextLine + (b.from && b.from.count != null ? ' Includes ' + big(b.from.count) + ' carried over from WHOOP on ' + esc(b.from.at) + '.' : '') + whoopLine];
   }
   function setFilter(k) { filter = k; }
 

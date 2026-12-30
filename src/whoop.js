@@ -218,9 +218,9 @@
     return by;
   }
   function summary(store) {
-    const all = Object.values(store), c = { cycle: 0, sleep: 0, workout: 0, journal: 0, snapshot: 0 };
+    const all = Object.values(store), c = { cycle: 0, sleep: 0, workout: 0, journal: 0, snapshot: 0, badges: 0 };
     let from = null, to = null;
-    for (const r of all) { c[r.kind]++; if (r.day && r.kind !== 'snapshot') { if (!from || r.day < from) from = r.day; if (!to || r.day > to) to = r.day; } }
+    for (const r of all) { c[r.kind]++; if (r.day && r.kind !== 'snapshot' && r.kind !== 'badges') { if (!from || r.day < from) from = r.day; if (!to || r.day > to) to = r.day; } }
     return { counts: c, from, to };
   }
 
@@ -314,6 +314,8 @@
     day: (d) => byDay[d] || null,
     // The newest snapshot of WHOOP's own totals and records, or null.
     snapshot: () => Object.values(store).filter((r) => r.kind === 'snapshot').sort((a, b) => (a.key < b.key ? 1 : -1))[0] || null,
+    // The newest row of WHOOP's badge counts, { kind: 'badges', key: 'YYYY-MM-DD', at, badges }, or null.
+    badges: () => Object.values(store).filter((r) => r.kind === 'badges').sort((a, b) => (a.key < b.key ? 1 : -1))[0] || null,
     days: () => Object.keys(byDay).sort().map((d) => byDay[d]),
     stats: () => summary(store),
     importFiles, upload, restore,

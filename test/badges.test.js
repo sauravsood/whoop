@@ -23,3 +23,10 @@ assert.strictEqual(of(l, 'charged').stars, 2);
 assert.strictEqual(of(l, 'restful').value, 10, 'badges without a carried-over count use every day');
 assert.match(B.detail(days, ctx(null), 'charged')[2], /Next step at 10: 2 to go/);
 console.log('ok   badges: counts, runs, tiers and carried-over totals');
+// A badges row from the cloud wins over the phone-only key; healthspan falls back to WHOOP's value.
+window.StrapWhoop = { badges: () => ({ kind: 'badges', key: '2026-03-10', badges: { charged: { count: 7 }, hSteps: { years: -0.5 } } }) };
+l = B.list(days, { sports: [] });
+assert.strictEqual(of(l, 'charged').value, 7, 'only days after 10 March are added, none of them green');
+assert.strictEqual(of(l, 'hSteps').value, -0.5); assert.ok(of(l, 'hSteps').earned);
+assert.match(B.detail(days, { sports: [] }, 'hSteps')[2], /WHOOP showed under a year on 2026-03-10/);
+console.log('ok   badges: counts carried over from a cloud row');

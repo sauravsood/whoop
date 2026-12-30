@@ -3,11 +3,12 @@ import { json } from '../_lib/auth.js';
 // Rows from WHOOP's own data export (src/whoop.js), kept apart from what the
 // band recorded. One row per cycle, sleep, workout or journal answer, keyed by
 // its start time, so a repeated import or upload is a no-op. A 'snapshot' row
-// holds WHOOP's own totals and records as its app showed them on one date.
+// holds WHOOP's own totals and records as its app showed them on one date,
+// and a 'badges' row the badge counts it showed (src/badges.js).
 const TABLE = `CREATE TABLE IF NOT EXISTS whoop_rows (
   kind TEXT NOT NULL, key TEXT NOT NULL, day TEXT NOT NULL, data TEXT NOT NULL, updated_ms INTEGER NOT NULL,
   PRIMARY KEY (kind, key))`;
-const KINDS = ['cycle', 'sleep', 'workout', 'journal', 'snapshot'];
+const KINDS = ['cycle', 'sleep', 'workout', 'journal', 'snapshot', 'badges'];
 const PAGE = 500;
 
 // POST { rows: [{ kind, key, day, data }] }, at most 500 at a time.
