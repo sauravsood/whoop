@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 16; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 17; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -442,7 +442,7 @@
     const { hist, secs, max, min } = histOf(day);
     out.hrMin = Math.round(secs / 60);
     if (day.length) {
-      out.hist = hist; out.max = max; out.min = min;
+      out.hist = hist; out.max = max; out.min = min; out.upTo = day[day.length - 1][0];
       let lo = 0, sum = 0, peak = 0; // highest 30-second mean
       for (let i = 0; i < day.length; i++) {
         sum += day[i][1];
@@ -504,19 +504,22 @@
   // ---------- load ----------
   // Zones are shares of heart rate reserve, as WHOOP publishes them:
   // 40 to 60, 60 to 70, 70 to 80, 80 to 90 and 90 to 100%.
-  const K = 110;
-  function strainOf(hist, rest, top, sex) {
-    let trimp = 0, active = 0;
+  //
+  // Load: every recorded minute counts a little, asleep too, and more the higher
+  // x is. x runs from the person's own resting rate (0) to their own maximum (1).
+  // Curve and scale are fitted to WHOOP exports that members shared openly:
+  // see docs/scores.md.
+  const HARD = 1000, SCALE = 2250, BEND = 0.6;
+  const scaleOf = (load) => 21 * (1 - Math.pow(1 + load / SCALE, -BEND));
+  function strainOf(hist, rest, top) {
+    let load = 0;
     const zones = [0, 0, 0, 0, 0];
     for (const bpm in hist) {
       const x = clamp((bpm - rest) / (top - rest), 0, 1), min = hist[bpm] / 60;
       if (x >= 0.4) zones[x < 0.6 ? 0 : Math.min(4, Math.floor(x * 10 + 1e-9) - 5)] += min;
-      if (x < 0.3) continue; // sitting and pottering add nothing
-      const men = 0.64 * Math.exp(1.92 * x), women = 0.86 * Math.exp(1.67 * x);
-      trimp += min * x * (sex === 'f' ? women : sex === 'm' ? men : (men + women) / 2);
-      active += min;
+      load += min * (1 + HARD * x * x * x * x);
     }
-    return { trimp, strain: 21 * (1 - Math.exp(-trimp / K)), zones, active };
+    return { load, strain: scaleOf(load), zones };
   }
   // Keytel 2005, only for minutes above 30% of reserve, where it applies
   function caloriesOf(hist, rest, top, p) {
@@ -707,10 +710,10 @@
       o.rest = rhr14.length ? median(rhr14) : lows.length ? Math.min(70, Math.min.apply(null, lows)) : null;
       o.restKnown = rhr14.length > 0; o.hrMax = top;
       if (d.hist && top && o.rest != null) {
-        Object.assign(o, strainOf(d.hist, o.rest, top, p.sex));
+        Object.assign(o, strainOf(d.hist, o.rest, top));
         o.kcal = dayCalories(d.hist, o.rest, top, p);
         o.partial = d.hrMin < 600; // under 10 hours of heart rate
-        o.workouts = (d.workouts || []).map((a) => (a.secs ? Object.assign({}, a, strainOf(a.hist, o.rest, top, p.sex), { kcal: caloriesOf(a.hist, o.rest, top, p) }) : a));
+        o.workouts = (d.workouts || []).map((a) => (a.secs ? Object.assign({}, a, strainOf(a.hist, o.rest, top), { kcal: caloriesOf(a.hist, o.rest, top, p) }) : a));
       }
       // VO2 max: once a week, on Sunday, with 14 nights in 21 days, as WHOOP does
       if (new Date(d.day + 'T12:00:00').getDay() === 0) {
@@ -906,7 +909,7 @@
     return impact(days, j, 'q');
   }
 
-  const api = { VERSION, impactBy, dayKey, dayStart, addDays, dayWindow, analyzeDay, finalize, impact, hrMaxOf, vo2Of, dayCalories, strainOf, caloriesOf,
+  const api = { VERSION, impactBy, dayKey, dayStart, addDays, dayWindow, analyzeDay, finalize, impact, hrMaxOf, vo2Of, dayCalories, strainOf, scaleOf, caloriesOf,
     recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, usual, stageProbs, stagesOf, bodyAge, healthYears, strengthOf, baseline, stressOf, targetOf, week, streak, runs, vo2Level, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StrapScores = api;
