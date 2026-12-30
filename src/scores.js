@@ -744,7 +744,7 @@
       const avg = (f) => { const v = ds.map(f).filter((x) => x != null); return v.length ? { v: mean(v), n: v.length } : null; };
       const zones = [0, 0, 0, 0, 0];
       ds.forEach((d) => (d.zones || []).forEach((m, i) => { zones[i] += m; }));
-      return { recovery: avg((d) => d.recovery), strain: avg((d) => (d.partial ? null : d.strain)), asleep: avg((d) => d.sleep && d.sleep.asleep), hrv: avg((d) => d.sleep && d.sleep.hrv), rhr: avg((d) => d.sleep && d.sleep.rhr), steps: avg((d) => d.steps), stress: avg((d) => d.stress && d.stress.avg),
+      return { recovery: avg((d) => d.recovery), strain: avg((d) => (d.partial ? null : d.strain)), asleep: avg((d) => d.sleep && d.sleep.asleep), hrv: avg((d) => d.sleep && d.sleep.hrv), rhr: avg((d) => d.sleep && d.sleep.rhr), steps: avg((d) => (d.hrMin >= 600 ? d.steps : null)), stress: avg((d) => d.stress && d.stress.avg),
         zones, acts: ds.reduce((a, d) => a + (d.workouts || []).length, 0), hrDays: ds.filter((d) => d.hrMin >= 600).length };
     };
     return { now: one(key), before: one(addDays(key, -7)) };
