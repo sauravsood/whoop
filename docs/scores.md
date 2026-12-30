@@ -11,7 +11,7 @@ Nothing here is WHOOP's code. WHOOP publishes which inputs it uses, the scales a
 | Sleep need | Usual need + strain + debt - naps | 7.6 h to start (editable), up to 1 h debt, up to 40 min for strain | Always |
 | Sleep stages | Awake, light, deep (SWS), REM | Own model, see below | 80% of the night, 2 h or more |
 | Strain | 0 to 21, hard to climb at the top, whole day; words for light, moderate, strenuous, all out | Banister TRIMP above 30% of heart rate reserve, `21 * (1 - exp(-TRIMP / 110))`. Muscle load is not measured | Age set |
-| Heart rate zones | Shares of heart rate reserve: 40, 60, 70, 80, 90% | | Age set |
+| Heart rate zones | Shares of heart rate reserve: 40, 60, 70, 80, 90%. Zone time adds up logged and detected activities, not the whole day | | Age set |
 | Strain target | Rises with recovery | 10 at 34%, 14 at 67%, 17 at 100%, plus or minus 1 | Recovery exists |
 | Stress | 0 to 3 from heart rate and HRV against a 14-day baseline; low under 1, medium under 2, high above | Normal curve, 1.5 is a usual waking moment, 15-minute mean; walking and exercise are left blank | 3 h of calm waking data on earlier days |
 | Health monitor | Breathing rate, resting heart rate, HRV, skin temperature, usual range | Range is 1.5 SD either side of 30 days | 4 nights |
@@ -84,8 +84,9 @@ The band marks each second as awake, still, asleep or up. Its asleep marks set w
 
 Fixed rules, no AI. Hours, efficiency, stress asleep and consistency use the poor / sufficient / optimal thresholds above. The rest are our own choices:
 
-- Restorative sleep (deep and REM) helps when its share of the night reaches the low end of your usual range, and holds back when it is more than 7 points below it. With fewer than 4 earlier nights the low end is 35%, the sum of the low ends WHOOP gives for adults (deep 15%, REM 20%).
-- Falling asleep helps up to 20 minutes and holds back above 45.
+- Restorative sleep (deep and REM) helps when its share of the night reaches the low end of your usual range, and holds back when it is more than 7 points below it. With fewer than 4 earlier nights the low end is 35%, the sum of the low ends WHOOP gives for adults (deep 15%, REM 20%), and it never counts as holding back.
+- Falling asleep helps from 5 to 20 minutes and holds back above 45. Under 5 minutes it isn't listed.
+- Time awake after falling asleep helps up to 20 minutes and holds back above 50.
 - Sleep debt shows from 15 minutes and holds back from 45.
 
 Your usual range is the average of the last 30 days give or take one standard deviation, from 4 earlier nights on. The range for light (45 to 55%) and awake (2 to 8%) before that is our spread around the single figures WHOOP gives (about 50% and 5%).
