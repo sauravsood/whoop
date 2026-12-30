@@ -5,6 +5,12 @@
   const S = typeof module !== 'undefined' && module.exports ? require('./scores.js') : root.StrapScores;
   const MIN = 60000, HOUR = 3600000;
   function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  // Sets for an invented strength session, a little heavier as the weeks go by.
+  function lifts(i) {
+    const up = Math.round(i / 12) * 2.5, sets = [];
+    for (const [x, kg, r] of [['Back squat', 60, 8], ['Bench press', 45, 8], ['Dumbbell row', 20, 10]]) for (let k = 0; k < 4; k++) sets.push({ x, r: r - (k > 2 ? 1 : 0), kg: kg + up - (k ? 0 : 15) });
+    return { sets, vol: sets.reduce((q, s) => q + s.r * s.kg, 0) };
+  }
   // One night and day. o: { bed, wake (hours from midnight, bed is negative),
   //   sleepHr, rmssd, resp, workout: [startHour, minutes, bpm] | null }
   // Heart rate above or below the night's level through 90-minute cycles: deep
@@ -47,7 +53,8 @@
     const temp = [], steps = [];
     for (let q = ds - 6 * HOUR; q < end; q += 20000) temp.push([q, 34 + (o.temp || 0) + 0.2 * Math.sin(q / 5e6)]);
     for (let q = ds, n = 0; q < end; q += MIN) { const h = (q - ds) / HOUR; if (h > o.wake && h < 22.5) n += Math.round(r() * (o.pace || 18)); steps.push([q, n % 65536]); }
-    return { hr, rr, temp, steps };
+    const oxygen = []; for (let q = bed + 30 * MIN; q < wake; q += 20 * MIN) oxygen.push([q, 96 + Math.round((r() - 0.5) * 3)]);
+    return { hr, rr, temp, steps, oxygen };
   }
   function month(today, n) {
     const r = rng(7), days = {}, journal = {};
@@ -63,8 +70,8 @@
       journal[key] = { answers: { alcohol: wine, lateMeal: late, stress: r() < 0.3, water: r() < 0.6, read: r() < 0.5, caffeine: r() < 0.4 }, updated: 0 };
       if (wine) journal[key].answers._amt = { alcohol: 1 + (Number(key.slice(8)) % 3) };
       const at = (h) => S.dayStart(key) + h * HOUR;
-      if (full) journal[key].answers._acts = FULL.map((w, k) => ({ id: 100 * (i + 1) + k, type: w[3], start: at(w[0]), end: at(w[0] + w[1] / 60) }));
-      else if (hard || i % 3) journal[key].answers._acts = [hard ? { id: i + 1, type: i % 2 ? 'Run' : 'Strength', start: at(18), end: at(18.75) } : { id: i + 1, type: 'Walk', start: at(7.5), end: at(8) }];
+      if (full) journal[key].answers._acts = FULL.map((w, k) => Object.assign({ id: 100 * (i + 1) + k, type: w[3], start: at(w[0]), end: at(w[0] + w[1] / 60) }, w[3] === 'Strength' ? lifts(i) : {}));
+      else if (hard || i % 3) journal[key].answers._acts = [hard ? Object.assign({ id: i + 1, type: i % 2 ? 'Run' : 'Strength', start: at(18), end: at(18.75) }, i % 2 ? {} : lifts(i)) : { id: i + 1, type: 'Walk', start: at(7.5), end: at(8) }];
     }
     return { days, journal };
   }

@@ -30,18 +30,19 @@ Screens were compared with the App Store screenshots of 29 December 2026, WHOOP'
 | Sleep | Awake, light, deep, REM, restorative sleep, latency, wake events | Estimated | From heart rate, 68% right against sleep-lab nights; not tested on this band |
 | Sleep | Each stage against a typical range, tap a stage to see it on the heart rate, restorative sleep over the week, metrics with usual ranges ([source](https://www.whoop.com/us/en/thelocker/app-update-sleep-details-page/)) | Close | Your own range after 4 earlier nights. Until then the shares [WHOOP gives for adults](https://www.whoop.com/thelocker/average-sleep-stages-time) |
 | Sleep | What helped and held back the night | Our own | Fixed rules, listed in scores.md |
-| Sleep | Sleep planner with goals and bedtime | Close | Layout as in C; shows your usual times where WHOOP shows an optimal window; no alarm |
+| Sleep | Sleep planner with goals and bedtime | Close | Layout as in C; shows your usual times where WHOOP shows an optimal window. Home has the alarm row in WHOOP's place, and says the band can't buzz from here yet |
 | Sleep | Naps | Estimated | Need the band's stored history |
 | Strain | Page, zones, strength time, steps, target, weekly trends | Matched | A 8:05, 11:12. Zone time counts logged activities only, as WHOOP states on that screen |
-| Strain | Activity page: strain, heart rate, zones with typical range, date and how it was captured, edit type and times | Close | A 12:40; editing and source as in [WHOOP's 2026 updates](https://www.whoop.com/us/en/thelocker/2026-whats-new/); key statistics and steps against 30 days as in [E](https://www.youtube.com/watch?v=GqKZ-NXWn-g). No split into heart and muscle load, doesn't ask where the band was worn, start and end must be on the same day. Editing is tested on invented data only |
+| Strain | Activity page: strain, heart rate, zones with typical range, date and how it was captured, edit type and times | Close | A 12:40; editing and source as in [WHOOP's 2026 updates](https://www.whoop.com/us/en/thelocker/2026-whats-new/); key statistics and steps against 30 days as in [E](https://www.youtube.com/watch?v=GqKZ-NXWn-g). The heart and muscle split is our own estimate, from logged sets or an average, asks where the band was worn and can run past midnight. Editing is tested on invented data only |
 | Strain | The score | Estimated | Heart part only. Fitted to days WHOOP members shared openly, see scores.md. Says up to what time it counts while the band is behind |
-| Strain | Muscle load, Strength Trainer | Not possible to match | WHOOP works it out from movement with a private method and exercise library |
+| Strain | Muscle load, Strength Trainer | Estimated | From logged sets and weights against your own best, or an average per minute without them. WHOOP's method and exercise library are private |
 | Strain | Start, log, detect and name activities | Close | Fewer sports; detection from heart rate, and walks from steady steps with a raised heart rate |
 | Health | Health Monitor ranges: breathing, resting rate, HRV, skin temperature | Estimated | Tiles with your usual range, skin temperature from your baseline, as in [D](https://www.youtube.com/watch?v=nImOMdxnC_k) |
 | Health | Live heart rate on the Health page, with zone and a line of the last five minutes | Close | The look of WHOOP's line was not copied exactly |
 | Health | Health report for 30 and 180 days | Close | Shared as text, WHOOP makes a PDF |
 | Health | Fitness level for VO2 max | Our own | Cooper Institute ratings by age and sex; not confirmed in WHOOP |
-| Health | Blood oxygen | Not possible yet | The band sends a raw value whose meaning isn't public |
+| Health | Blood oxygen | Estimated | Middle of the band's own readings asleep (about one every 20 minutes, at least 3). Not checked night by night against WHOOP's |
+| Settings | Units, zone method, shortcuts | Close | Metric or US units; zones as shares of the range (WHOOP's way, the default) or of the maximum. WHOOP's own page was not seen |
 | Health | Healthspan: body age, pace of aging, contributors by group with 6-month and 30-day marks, body age against your age | Estimated | The ends of each scale are ours. Weekly update and layout as in WHOOP; own method from published studies, now with VO2 max and lean body mass; six months of habits, pace over 30 days, as in WHOOP; no VO2 max (ours comes from resting rate and activity, which are already counted) or lean body mass |
 | Profile | Name, level, day streak, body age, achievements, highlights for 1M, 3M and all time (three rings, streaks, notable stats), activity summary with Show all | Matched | Checked beside a member's own screenshots. A level for every 25 recoveries is our reading of WHOOP's rule. Referrals are left out |
 | Profile | Year in Review: overview, sleep, recovery, strain and Healthspan comparison | Matched | Same source. The year runs from 1 December to 30 November, found by matching a member's totals. WHOOP's average day strain can't be reproduced from its own daily scores |
@@ -90,7 +91,7 @@ This list had been too generous: the day's heart rate graph had no marks or summ
 
 The day's heart rate graph marks sleep and activities too. That is our choice, copied from the stress graph: no frame showed WHOOP's own.
 
-**Seen but not possible here:** the AI coach, Community, the alarm in the band, muscle load, and WHOOP's own videos and podcasts. **Not checked:** animations, and screens the videos skip.
+**Seen but not possible here:** the AI coach, Community, the alarm in the band, and WHOOP's own videos and podcasts. **Not checked:** animations, and screens the videos skip.
 
 ## Outside review, 29 December 2026
 
@@ -100,7 +101,7 @@ Gemini compared the screens with the App Store pictures and criticised the scori
 - **Already there:** the link between HRV and resting rate in the recovery spread, a sleep need with strain and debt, walking and exercise left out of stress, the background gradient, inset legend and square check mark.
 - **Second pass:** agreed that sleep stress should keep the waking scale. Best early check of the scores: recovery should drop clearly after alcohol, illness or hard training.
 - **Not used:** ignoring the later night in HRV, because WHOOP's own patent takes slow wave sleep nearest waking; lower targets at low recovery, because no published figure supports it.
-- **Real limits:** muscle load, movement-based sleep stages until the band's stored movement data is confirmed, and recording while the page is closed, which a native app would do better.
+- **Real limits:** recording while the page is closed, which a native app would do better.
 
 ## Outside review, 30 December 2026
 
