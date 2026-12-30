@@ -1,0 +1,75 @@
+// The network dies in the middle of a sync, as it does when an iPhone app comes back
+// from the background. Nothing may be released by the band, and it recovers by itself.
+const assert = require('assert'), fs = require('fs'), crypto = require('crypto');
+let pw; try { pw = require('playwright'); } catch (e) { pw = require('/opt/node-tools/node_modules/playwright'); }
+const RECORDS = 1500;
+async function scene(browser, name, outage, check, hang) {
+  const page = await (await browser.newContext()).newPage(), errors = []; page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(require('./fake-bluetooth.js'));
+  await page.addInitScript((n) => { window.strapHistoryMode = 'sync'; window.simOpts = { historyLocked: false, historyRecords: n, mtu: 512 }; }, RECORDS);
+  const saved = new Map(), trims = []; let tries = 0, down = 0;
+  await page.route('https://whoop.test/**', async (route) => {
+    const req = route.request(), path = new URL(req.url()).pathname, json = (x) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(x) });
+    if (path === '/') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(__dirname + '/../index.html') });
+    if (path === '/version.json') return route.fulfill({ contentType: 'application/json', body: fs.readFileSync(__dirname + '/../version.json') });
+    if (path === '/api/status') return json({ configured: true, authorized: true });
+    if (path === '/api/records') return json({ records: [] });
+    if (path !== '/api/sync') return json({});
+    const r = JSON.parse(req.postData()).records;
+    if (!r) return json({ ok: true });
+    if (++tries > 5 && tries <= 5 + outage) { down++; trims.push(await page.evaluate(() => window.simFlash.trim)); return hang ? undefined : route.abort('connectionfailed'); }
+    saved.set(r.id, r.n);
+    json({ ok: true, stored: { n: r.n, sha256: crypto.createHash('sha256').update(Buffer.from(r.data, 'base64')).digest('hex') } });
+  });
+  await page.goto('https://whoop.test/#key=k'); await page.click('#status'); await page.click('#connect'); await page.waitForTimeout(1500);
+  await page.evaluate(() => { window.warned = []; new MutationObserver(() => window.warned.push(document.getElementById('msg').textContent)).observe(document.getElementById('msg'), { childList: true }); });
+  await page.click('#pair'); await page.click('#pair');
+  await check(page, { trims, sum: () => [...saved.values()].reduce((a, b) => a + b, 0), down: () => down });
+  assert.deepStrictEqual(errors, []); console.log('ok  ' + name); await page.context().close();
+}
+(async () => {
+  const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
+  const done = (page) => page.waitForFunction(() => document.getElementById('status').textContent === 'Live, caught up', null, { timeout: 40000 });
+  const warned = (page) => page.evaluate(() => window.warned.filter((x) => /could not be stored/.test(x)).length);
+  const logged = (page, re) => page.evaluate((s) => (localStorage.getItem('strap.log.v1').match(new RegExp(s, 'g')) || []).length, re);
+  try {
+    await Promise.all([
+      scene(browser, 'two failed uploads: the same sync goes on', 2, async (page, x) => {
+        await done(page);
+        assert.strictEqual(x.down(), 2); assert.strictEqual(new Set(x.trims).size, 1); // nothing released meanwhile
+        assert.strictEqual(await logged(page, 'Upload failed'), 2); assert.strictEqual(await logged(page, '\\"result\\W+storage'), 0);
+        assert.ok(x.sum() >= RECORDS, String(x.sum())); assert.strictEqual(await warned(page), 0);
+      }),
+      scene(browser, 'a longer outage: the sync stops, nothing is released, and it starts again by itself', 4, async (page, x) => {
+        await done(page);
+        assert.strictEqual(new Set(x.trims).size, 1);
+        assert.strictEqual(await logged(page, '\\"result\\W+storage'), 1);
+        assert.ok(x.sum() >= RECORDS, String(x.sum())); assert.strictEqual(await warned(page), 0);
+      }),
+      scene(browser, 'an outage that lasts: it says so, and the band keeps everything', 1e6, async (page, x) => {
+        await page.waitForFunction(() => window.warned.some((t) => /could not be stored/.test(t)), null, { timeout: 60000 });
+        assert.strictEqual(new Set(x.trims).size, 1); assert.ok(await logged(page, '\\"result\\W+storage') === 4);
+      }),
+      // The upload never answers, as after a freeze: coming back on screen cuts it off and sends it again.
+      scene(browser, 'an upload frozen with the page is sent again on the way back', 1, async (page, x) => {
+        while (!x.down()) await page.waitForTimeout(100);
+        await page.waitForTimeout(8500); const t0 = Date.now();
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+        await page.waitForFunction(() => /Upload failed/.test(localStorage.getItem('strap.log.v1')), null, { timeout: 3000 });
+        await done(page); assert.ok(Date.now() - t0 < 25000); assert.ok(x.sum() >= RECORDS); assert.strictEqual(await warned(page), 0);
+      }, true),
+    ]);
+    const page = await browser.newPage();
+    await page.addInitScript(require('./fake-bluetooth.js'));
+    await page.addInitScript(() => { window.simOpts = { hrs: true }; });
+    await page.goto('file://' + require('path').join(__dirname, '../index.html') + '#band'); await page.click('#connect'); await page.waitForTimeout(4000);
+    const hide = (h) => page.evaluate((v) => { Object.defineProperty(document, 'hidden', { get: () => v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, h);
+    await page.evaluate(() => { window.real = StrapStore.saveSession; StrapStore.saveSession = async () => { throw new Error('storage failed'); }; });
+    await hide(true); await page.waitForTimeout(300); assert.strictEqual(await page.textContent('#msg'), '');
+    await page.evaluate(() => { StrapStore.saveSession = window.real; });
+    await hide(false); await page.waitForTimeout(500);
+    const kept = await page.evaluate(async () => (await StrapStore.sessions())[0].hr.length); assert.ok(kept >= 2, String(kept));
+    console.log('ok  storage closed in the background: no alarm, and saved on the way back');
+  } catch (e) { console.log('FAIL', e.message.slice(0, 600)); process.exitCode = 1; }
+  await browser.close();
+})();
