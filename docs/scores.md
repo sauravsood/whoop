@@ -6,7 +6,7 @@ Nothing here is WHOOP's code. WHOOP publishes which inputs it uses, the scales a
 |---|---|---|---|
 | Recovery | HRV and resting heart rate lead, with sleep, breathing rate and skin temperature; 30-day baseline; green 67+, yellow 34 to 66, red under 34 | Weights HRV 55%, resting rate 25%, sleep 20%; breathing and temperature only take away, 0.35 for each SD beyond 1.5; scaled so a typical member averages 58% with a spread of 22, as [WHOOP](https://whoop.com/thelocker/member-averages-recovery-strain-sleep-hrv) and [a study](https://pmc.ncbi.nlm.nih.gov/articles/PMC10333556) report; outliers are pulled in to 3 robust SDs before the baseline is taken; normal curve | 4 earlier nights; "learning" until 14 |
 | HRV | RMSSD asleep, more weight to deep sleep and later in the night | 5-minute windows every 30 seconds, waking left out, weighted average, [as WHOOP describes](https://community.whoop.com/t/hrv-extreme-spikes/6472/31); our weights: later windows up to 3 times the first, deep sleep up to double; beats over 20% or 200 ms off a 5-beat median dropped, windows with under 70% of their beats skipped. Resting heart rate uses the same weights, since WHOOP [weights it to the last deep sleep](https://www.whoop.com/thelocker/normal-resting-heart-rate-improve-fitness) | 6 clean windows across 2 h |
-| Sleep performance | Hours against need, consistency, efficiency, high sleep stress; all thresholds (85/70, 80/70, 90/80, 1%/5%) | Weights 50/20/15/15. WHOOP's own screenshot (74%, 45%, 98%, 0%) shows 75; ours gives 76 | 80% of the night recorded |
+| Sleep performance | Hours against need, consistency, efficiency (time to fall asleep counts as time in bed), high sleep stress; all thresholds (85/70, 80/70, 90/80, 1%/5%) | Weights 50/20/15/15. WHOOP's own screenshot (74%, 45%, 98%, 0%) shows 75; ours gives 76 | 80% of the night recorded |
 | Sleep consistency | Chance of being in the same state at the same time over four days; needs 3 nights in a row | Scaled like the Sleep Regularity Index (Phillips 2017) | 3 nights |
 | Sleep need | Usual need + strain + debt - naps | 7.6 h to start (editable), up to 1 h debt, up to 40 min for strain | Always |
 | Sleep stages | Awake, light, deep (SWS), REM | Own model, see below | 80% of the night, 2 h or more |
@@ -18,7 +18,33 @@ Nothing here is WHOOP's code. WHOOP publishes which inputs it uses, the scales a
 | Body age, pace | The idea and most of the inputs | Everything else, see below | 21 nights in 30 days |
 | Journal impact | Yes days against no days, 90 days, 5 of each | Coloured only when beyond two standard errors | 5 + 5 days |
 
-Other pieces: sleep window from the band's sleep state, else heart rate only (Perez-Pozuelo et al. 2022, Sci Rep 12:7956). Breathing rate from beat intervals (after Natarajan et al. 2021, npj Digit Med). Max heart rate 208 - 0.7 x age (Tanaka 2001), your own value, or a higher 30-second mean. Calories: Keytel et al. 2005. VO2 max: 15.3 x max / resting (Uth et al. 2004), often too high.
+Other pieces: sleep window from the band's sleep state, else heart rate only (Perez-Pozuelo et al. 2022, Sci Rep 12:7956). Breathing rate from beat intervals (after Natarajan et al. 2021, npj Digit Med). Max heart rate 192 - 0.007 x age² (Gellish 2007), your own value, or a higher 30-second mean. Calories: resting burn (revised Harris-Benedict, or Schofield 1985 without a height) for the recorded minutes at rest, plus Keytel et al. 2005 above 30% of heart rate reserve. VO2 max: Jurca et al. 2005, once a week.
+
+## Every number against WHOOP's description
+
+Checked on 30 December 2026. "Follows" means our way of measuring matches what WHOOP says in public. It doesn't mean the result is the same, because WHOOP keeps the exact formulas private.
+
+| Number | What WHOOP says | Ours |
+|---|---|---|
+| HRV | Weighted average of overlapping windows asleep, more for deep and later sleep ([staff post](https://community.whoop.com/t/hrv-extreme-spikes/6472/31)) | **Fixed**, follows. It was a weighted median of separate windows. The weights are our estimate |
+| Resting heart rate | Asleep, weighted to the last deep sleep ([source](https://www.whoop.com/thelocker/normal-resting-heart-rate-improve-fitness)) | **Fixed**, follows. It was the lowest five minutes |
+| Breathing rate | Median over the night, from the heart rhythm ([source](https://www.whoop.com/thelocker/what-is-respiratory-rate-normal)) | **Fixed**, follows. It was one reading of the whole night |
+| Skin temperature | Asleep, against your own baseline ([source](https://www.whoop.com/en-au/thelocker/how-whoop-tracks-skin-temperature)) | Follows. How the night is averaged isn't published; ours is the median |
+| Maximum heart rate | Gellish's non-linear formula, then your own data, or typed in ([source](https://www.whoop.com/thelocker/calculating-max-heart-rate/)) | **Fixed**, follows. It was Tanaka's formula. When your own data counts isn't published |
+| Heart rate zones | Heart rate reserve, 40/60/70/80/90% ([source](https://www.whoop.com/ae/en/thelocker/more-personalized-heart-rate-zones-with-whoop/)) | Follows. Our resting rate is the 14-day median and moves daily; WHOOP says it updates zones monthly |
+| Sleep efficiency | Time asleep out of total time in bed ([source](https://www.whoop.com/thelocker/app-feature-improve-sleep-efficiency/)) | **Fixed**, follows. It left out the time to fall asleep. WHOOP doesn't say outright that it counts |
+| Sleep consistency | Chance of the same state at the same clock time over four days ([source](https://whoop.com/thelocker/sleep-consistency-more-to-sleep-than-sleep-need)) | Follows. The scaling is our estimate |
+| Sleep performance | Four parts with published thresholds | Follows. The weights are our estimate |
+| Sleep need, debt | Usual need, strain, debt, naps | Follows for the parts. The amounts are our estimate |
+| Recovery | HRV, resting rate, sleep, breathing; first score after about 4 days, full baseline about 30 ([source](https://community.whoop.com/t/how-long-does-it-take-for-whoop-to-learn-your-baseline-metrics/359)) | Follows for the parts and the wait. The weights are our estimate |
+| Strain | 0 to 21, whole day, resets at midnight ([source](https://whoop.com/thelocker/how-does-whoop-strain-work-101)) | Follows. The curve is our estimate, and muscle load isn't measured |
+| Strain target | Higher on green days, lower on red (same page) | Follows. The exact points are our estimate |
+| Calories | Resting burn from height, weight, age and sex, plus active burn ([source](https://whoop.com/thelocker/calorie-tracking-science)) | **Fixed**, follows. It showed active calories only. The formulas are published ones, not WHOOP's |
+| VO2 max | Overnight heart rate, activity, sex, age, height and weight; weekly; 14 recoveries in 21 days ([source](https://www.whoop.com/us/en/thelocker/how-accurate-is-whoop-vo2-max/)) | **Fixed**, follows for most inputs. It was maximum over resting heart rate. WHOOP also uses sleep, and running with GPS |
+| Body age, pace | Six months of habits; pace sets 30 days against them | **Fixed**, follows for the periods. It read 30 days. The formula is our estimate |
+| New day | Starts once a sleep has been processed ([staff post](https://www.community.whoop.com/t/date-isn-t-changing-in-the-bar/16842)) | **Fixed**, follows. It turned at 4 am. Without a sleep ours turns at noon |
+| Stress | 0 to 3 against a 14-day baseline | Follows for the scale and baseline. The formula is our estimate |
+| Sleep stages, wake events, time to fall asleep, steps, journal impact, bedtime | Method not published in enough detail | Our estimate |
 
 ## Sleep stages
 
@@ -32,7 +58,7 @@ For scale: a 2020 study of the WHOOP strap found 64% agreement and kappa 0.47 fo
 
 ## Body age
 
-Each habit's published link with death rates is turned into years with `ln(ratio) / (ln 2 / 8)`, because adult risk doubles about every 8 years. The sum is cut by 30% because the habits overlap (our choice) and capped at 15 years. It is updated once a week, for the 30 days up to Sunday.
+Each habit's published link with death rates is turned into years with `ln(ratio) / (ln 2 / 8)`, because adult risk doubles about every 8 years. The sum is cut by 30% because the habits overlap (our choice) and capped at 15 years. It is updated once a week, for the six months up to Sunday, and needs 21 nights in the last 30 days.
 
 - Hours: 6% more risk per hour under 7, 13% per hour over (Yin 2017); we start the upper side at 8.
 - Consistency: 0.80, 0.75, 0.72, 0.70 against the least regular fifth (Windred 2024).
@@ -41,7 +67,7 @@ Each habit's published link with death rates is turned into years with `ln(ratio
 - Strength: about 15% lower risk at 30 to 60 minutes a week (Momma 2022).
 - Resting heart rate: 9% per 10 beats (Zhang 2016), against 65.
 
-VO2 max and lean body mass, which WHOOP uses, are left out: ours is derived from resting heart rate, and body composition isn't measured. Pace is 1 plus half the difference in years between the last 30 days and the months before.
+VO2 max and lean body mass, which WHOOP uses, are left out: ours is derived from resting heart rate and activity, which already count, and body composition isn't measured. Pace is 1 plus half the difference in years between the last 30 days and the six months.
 
 ## Sleep times from the band
 

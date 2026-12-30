@@ -118,6 +118,25 @@ t('body age: better habits read younger, each part has a cap', () => {
   const d = (o) => ({ hrMin: 900, zones: [o.z, 0, 0, 0, 0], consistency: o.c, sleep: { asleep: o.h * 60, rhr: o.r }, workouts: [] }), y = (o) => S.healthYears(Array(30).fill(d(o))).years;
   assert.ok(y({ z: 40, c: 88, h: 7.5, r: 52 }) < -2); assert.ok(y({ z: 0, c: 60, h: 5, r: 80 }) > 4); near(y({ z: 75 / 7, c: 81, h: 7.5, r: 65 }), 0, 0.05);
 });
+t('maximum heart rate: Gellish by age, own value first, a higher one seen after', () => { assert.deepStrictEqual([S.hrMaxOf({ age: 40 }), S.hrMaxOf({ age: 60 }), S.hrMaxOf({ age: 40, hrMax: 190 }), S.hrMaxOf({ age: 40 }, 188)], [181, 167, 190, 188]); });
+t('VO2 max: Jurca 2005, only with height and weight', () => {
+  const p = { age: 40, sex: 'm', weight: 75, height: 178 }, d = (z) => Array(28).fill({ hrMin: 900, zones: [0, z, 0, 0, 0] });
+  near(S.vo2Of(p, 60, d(0)), 3.5 * (18.07 + 2.77 - 4 - 0.17 * 23.671 - 1.8), 0.05); near(S.vo2Of(p, 60, d(10)) - S.vo2Of(p, 60, d(0)), 3.5 * 1.76, 0.01);
+  assert.strictEqual(S.vo2Of({ age: 40, sex: 'm', weight: 75 }, 60, d(0)), null);
+});
+t('calories: a full day at rest is the resting burn, and effort adds to it', () => {
+  const p = { age: 40, sex: 'm', weight: 75, height: 178 }, rest = S.dayCalories({ 60: 86400 }, 55, 181, p); near(rest, 1720.3, 1);
+  assert.ok(S.dayCalories({ 60: 82800, 140: 3600 }, 55, 181, p) > rest + 300); near(S.dayCalories({ 60: 86400 }, 55, 181, { age: 40, sex: 'm', weight: 75 }), 1733.5, 1);
+});
+t('body age reads six months, pace sets the last month against them', () => {
+  const day = (i, h) => ({ day: S.addDays(K, -i), hrMin: 900, zones: [10, 0, 0, 0, 0], consistency: 81, sleep: { asleep: h * 60, rhr: 60 }, workouts: [] });
+  const go = (now, old) => S.bodyAge(Array.from({ length: 180 }, (_, i) => day(179 - i, 179 - i < 30 ? now : old)), K, 40);
+  assert.ok(go(5, 7.5).pace > 1 && go(7.5, 5).pace < 1); near(go(7.5, 7.5).pace, 1, 1e-9); assert.ok(go(7.5, 5).age > go(7.5, 7.5).age);
+});
+t('time to fall asleep counts as time in bed', () => {
+  const ds = S.dayStart(K), d = (lay) => S.finalize([{ day: K, hrMin: 0, workouts: [], sleep: { bed: ds, wake: ds + 480 * 6e4, asleep: 432, lay, how: 'band', curve: [], ln5: [] } }], {})[0];
+  assert.deepStrictEqual([d(0).efficiency, d(20).efficiency, d(20).inBed], [90, 86, 500]);
+});
 t('a few ill nights do not widen the usual range', () => {
   const v = Array.from({ length: 27 }, (_, i) => 55 + (i % 5) - 2), a = S.baseline(v, 2.5), b = S.baseline(v.concat([75, 78, 76]), 2.5);
   assert.ok(b.sd < 1.7 * a.sd, b.sd + ' ' + a.sd); assert.ok(b.mean - a.mean < 1);
