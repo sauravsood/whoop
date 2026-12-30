@@ -3508,7 +3508,7 @@
     const W = 340, y = { w: 12, r: 40, l: 68, d: 96 }, st = nightOf(s), n = st.length, x = (i) => (W * i) / n, runs = [];
     for (let i = 0; i < n; i++) { const c = st[i], q = runs[runs.length - 1]; if (q && q[0] === c) q[2] = i + 1; else runs.push([c, i, i + 1]); }
     return '<div class="chart" role="img" aria-label="Sleep stages through the night"><svg viewBox="0 0 ' + W + ' 128">' + runs.map((r, k) => (k ? '<line x1="' + x(r[1]) + '" x2="' + x(r[1]) + '" y1="' + (y[runs[k - 1][0]] + 7) + '" y2="' + (y[r[0]] + 7) + '" stroke="#fff" stroke-opacity=".16"/>' : '') + '<rect x="' + x(r[1]) + '" y="' + y[r[0]] + '" width="' + Math.max(1.2, x(r[2]) - x(r[1])) + '" height="14" rx="2" fill="' + STAGE[r[0]][1] + '"' + (only && only !== r[0] ? ' opacity=".22"' : '') + '/>').join('') +
-      '<text x="0" y="126">' + clock(lying(s)) + '</text><text x="' + W + '" y="126" text-anchor="end">' + clock(s.wake) + '</text></svg></div>';
+      '<text x="0" y="126">In bed ' + clock(lying(s)) + '</text><text x="' + W + '" y="126" text-anchor="end">' + clock(s.wake) + '</text></svg></div>';
   }
   const barRow = (name, color, min, share, sub) => '<div class="st5"><div><u style="background:' + color + '"></u>' + name.toUpperCase() + '<em>' + sub + '</em><span class="num">' + hm(min) + '</span></div><div class="bar"><i style="width:' + Math.max(0, Math.min(100, share)) + '%;background:' + color + '"></i></div></div>';
 
@@ -3548,7 +3548,7 @@
     }
     if (d.sleepStress) add(S.levelOf('stress', d.sleepStress.pct), 'Stress asleep', d.sleepStress.pct ? 'High for ' + n0(d.sleepStress.pct) + '% of the night.' : 'Never high during the night.');
     if (s.latency >= 5) add(s.latency <= 20 ? 2 : s.latency <= 45 ? 1 : 0, 'Falling asleep', 'It took about ' + words(s.latency) + '.'); // under five minutes can also mean you were very tired
-    if (s.min && s.wakes != null) { const w = s.lay ? s.min.w : Math.max(0, s.min.w - (s.latency || 0)); add(w <= 20 ? 2 : w <= 50 ? 1 : 0, 'Staying asleep', s.wakes ? 'Awake for ' + words(Math.round(w)) + ' across ' + s.wakes + (s.wakes > 1 ? ' wake events.' : ' wake event.') : 'No wake events after you fell asleep.'); }
+    if (s.min && s.wakes != null) { const w = s.lay ? s.min.w : Math.max(0, s.min.w - (s.latency || 0)); add(w <= 20 ? 2 : w <= 50 ? 1 : 0, 'Staying asleep', (s.wakes ? 'Awake for ' + words(Math.round(w)) + ' across ' + s.wakes + (s.wakes > 1 ? ' wake events' : ' wake event') + ' after you fell asleep.' : 'No wake events after you fell asleep.') + (s.lay ? ' That leaves out the ' + words(s.lay) + ' it took to fall asleep.' : '')); }
     if (d.consistency != null) add(S.levelOf('consistency', d.consistency), 'Consistency', 'Your sleep and wake times were ' + n0(d.consistency) + '% alike over four days.');
     if (d.need.debt >= 15) add(d.need.debt >= 45 ? 0 : 1, 'Sleep debt', 'You started the night ' + hm(d.need.debt) + ' behind.');
     return out.sort((a, b) => b[0] - a[0]);
@@ -3571,18 +3571,18 @@
   }
   // Five nights from bed to wake, with your usual times as dashed lines.
   function bedChart() {
-    const ds = last(5, view), W = 340, H = 170, T = 20, B = 26, at0 = (d, x) => (x - S.dayStart(d.day)) / 36e5, got = ds.filter((d) => d.sleep), all = got.reduce((a, d) => a.concat([at0(d, d.sleep.bed), at0(d, d.sleep.wake)]), []);
+    const ds = last(5, view), W = 340, H = 170, T = 20, B = 26, at0 = (d, x) => (x - S.dayStart(d.day)) / 36e5, got = ds.filter((d) => d.sleep), all = got.reduce((a, d) => a.concat([at0(d, lying(d.sleep)), at0(d, d.sleep.wake)]), []);
     const lo = Math.floor(Math.min(...all) / 2) * 2 - 1, hi = Math.ceil(Math.max(...all) / 2) * 2 + 1, y = (h) => T + ((h - lo) / (hi - lo)) * (H - T - B), x = (i) => 62 + i * 60, hh = (h) => { const q = (((h % 24) + 24) % 24); return (q % 12 || 12) + (q < 12 ? 'am' : 'pm'); };
     let g = ''; const step = hi - lo > 12 ? 4 : 2;
     for (let h = Math.ceil(lo / step) * step; h <= hi; h += step) g += '<line x1="38" x2="' + W + '" y1="' + y(h) + '" y2="' + y(h) + '" stroke="#fff" stroke-opacity=".08"/><text x="32" y="' + (y(h) + 4) + '" text-anchor="end">' + hh(h) + '</text>';
     ds.forEach((d, i) => {
       const on = i === 4; g += '<text x="' + x(i) + '" y="' + (H - 4) + '" text-anchor="middle"' + (on ? ' style="fill:#fff;font-weight:700"' : '') + '>' + dateOf(d.day, { weekday: 'short' }) + '</text>';
-      if (!d.sleep) return; const a = y(at0(d, d.sleep.bed)), b = y(at0(d, d.sleep.wake));
-      g += '<rect x="' + (x(i) - 6) + '" width="12" y="' + a + '" height="' + (b - a) + '" rx="3" fill="' + (on ? COL.sleep : '#5d6469') + '"/>' + (on ? '<text class="vl" x="' + x(i) + '" y="' + (a - 6) + '" text-anchor="middle">' + clock(d.sleep.bed) + '</text><text class="vl" x="' + x(i) + '" y="' + (b + 14) + '" text-anchor="middle">' + clock(d.sleep.wake) + '</text>' : '');
+      if (!d.sleep) return; const a = y(at0(d, lying(d.sleep))), b = y(at0(d, d.sleep.wake));
+      g += '<rect x="' + (x(i) - 6) + '" width="12" y="' + a + '" height="' + (b - a) + '" rx="3" fill="' + (on ? COL.sleep : '#5d6469') + '"/>' + (on ? '<text class="vl" x="' + x(i) + '" y="' + (a - 6) + '" text-anchor="middle">' + clock(lying(d.sleep)) + '</text><text class="vl" x="' + x(i) + '" y="' + (b + 14) + '" text-anchor="middle">' + clock(d.sleep.wake) + '</text>' : '');
     });
     const past = days.filter((d) => d.sleep && d.day < view && d.day >= S.addDays(view, -14)), use = past.length >= 4;
-    if (use) [(d) => d.sleep.bed, (d) => d.sleep.wake].forEach((f) => { const v = y(S.mean(past.map((d) => at0(d, f(d))))); g += '<line x1="38" x2="' + W + '" y1="' + v + '" y2="' + v + '" stroke="#fff" stroke-opacity=".6" stroke-dasharray="3 3"/>'; });
-    return '<div class="chart" role="img" aria-label="Bed and wake times over five nights"><svg viewBox="0 0 ' + W + ' ' + H + '">' + g + '</svg></div>' + (use ? '<div class="legend"><i class="dl"></i>Your usual bed and wake times</div>' : '');
+    if (use) [(d) => lying(d.sleep), (d) => d.sleep.wake].forEach((f) => { const v = y(S.mean(past.map((d) => at0(d, f(d))))); g += '<line x1="38" x2="' + W + '" y1="' + v + '" y2="' + v + '" stroke="#fff" stroke-opacity=".6" stroke-dasharray="3 3"/>'; });
+    return '<div class="chart" role="img" aria-label="Bed and wake times over five nights"><svg viewBox="0 0 ' + W + ' ' + H + '">' + g + '</svg></div>' + (use ? '<div class="legend"><i class="dl"></i>Your usual times in and out of bed</div>' : '');
   }
   function sleepParts(d) {
     const s = d.sleep, nights = days.filter((x) => x.sleep && x.day <= view).length; let h = '';
@@ -3594,10 +3594,10 @@
       (s.min ? '<p class="note">Stages are estimated from heart rate alone, right 68% of the time against sleep-lab recordings.' + (own ? '' : ' Your own range shows after 4 earlier nights.') + '</p>' : ''));
     if (d.hoursPct != null) h += part(headOf('hoursPct', d) + needBars(d));
     h += part(headOf('consistency', d) + bedChart() + (d.consistency == null ? '<p class="note">' + (nights < 3 ? 'The score needs 3 nights within four days.' : 'The score needs 3 of the last 4 nights.') + '</p>' : ''));
-    if (s.min) h += part(headOf('efficiency', d) + '<div class="sl"><span class="lab">Asleep</span><b class="num">' + hm(s.asleep) + '</b></div>' + strip(s, false) + strip(s, true) + '<div class="sl"><span class="lab">Awake</span><b class="num">' + hm(minOf(s, 'w')) + '</b></div><div class="rs"><u style="background:#dfe3e6"></u><span class="lab">Wake events</span><span class="num">' + (s.wakes == null ? '--' : s.wakes) + '</span></div>' + (s.lay ? '<p class="note">The ' + words(s.lay) + ' lying still before you fell asleep count as awake time in bed.</p>' : ''));
+    if (s.min) h += part(headOf('efficiency', d) + '<div class="sl"><span class="lab">Asleep</span><b class="num">' + hm(s.asleep) + '</b></div>' + strip(s, false) + strip(s, true) + '<div class="sl"><span class="lab">Awake</span><b class="num">' + hm(minOf(s, 'w')) + '</b></div><div class="rs"><u style="background:#dfe3e6"></u><span class="lab">Wake events</span><span class="num">' + (s.wakes == null ? '--' : s.wakes) + '</span></div>' + (s.lay ? '<p class="note">Awake includes the ' + words(s.lay) + ' it took you to fall asleep.</p>' : ''));
     if (d.sleepStress) {
       const v = d.sleepStress.curve.filter((x) => x != null), lv = [v.filter((x) => x >= 2).length, v.filter((x) => x >= 1 && x < 2).length, v.filter((x) => x < 1).length];
-      h += part(headOf('sleepStress', d) + stressChart(d.sleepStress.curve, (i) => s.bed + i * 5 * MIN, [[0, clock(s.bed)], [s.curve.length - 1, clock(s.wake)]]) + [['High', COL.warn], ['Medium', COL.teal], ['Low', COL.sleep]].map((q, i) => barRow(q[0], q[1], lv[i] * 5, (100 * lv[i]) / v.length, Math.round((100 * lv[i]) / v.length) + '%')).join(''));
+      h += part(headOf('sleepStress', d) + stressChart(d.sleepStress.curve, (i) => s.bed + i * 5 * MIN, [[0, 'Asleep ' + clock(s.bed)], [s.curve.length - 1, clock(s.wake)]]) + [['High', COL.warn], ['Medium', COL.teal], ['Low', COL.sleep]].map((q, i) => barRow(q[0], q[1], lv[i] * 5, (100 * lv[i]) / v.length, Math.round((100 * lv[i]) / v.length) + '%')).join(''));
     }
     return h;
   }
@@ -3716,7 +3716,7 @@
         '<button class="card" data-tab="stress"><span class="lab">Stress monitor ' + ic('next') + '</span><span class="st"><span class="bdg sc ' + (!st ? 'n' : st.last >= 2 ? 'w' : st.last >= 1 ? '' : 'n') + '">' + (st ? n1(st.last) : '–') + '</span><span><b' + (st && st.last >= 1 ? ' style="color:' + stressCol(st.last) + '"' : '') + '>' + (st ? stressWord(st.last).toUpperCase() : d.stressWait != null ? 'LEARNING' : 'NO READING') + '</b>' + (st ? clock(stressAt(d)) : d.stressWait != null ? +(d.stressWait / 12).toFixed(1) + ' of 3 h' : 'Needs 3 h of data') + '</span></span></button></div>';
       h += '<h3>My Day</h3><div class="look"><button class="ol" data-tab="outlook">' + ic('sun') + (now ? 'Your Daily Outlook' : 'The day in short') + ic('next') + '</button></div>';
       const list = [];
-      if (d.sleep) list.push({ t: d.sleep.bed, to: 'data-tab="sleep"', c: COL.sleep, i: 'moonFull', v: hm(s.asleep), n: 'Sleep', a: d.sleep.bed, b: d.sleep.wake });
+      if (d.sleep) list.push({ t: lying(s), to: 'data-tab="sleep"', c: COL.sleep, i: 'moonFull', v: hm(s.asleep), n: 'Sleep', a: lying(s), b: d.sleep.wake });
       (d.naps || []).forEach((x) => list.push({ t: x.start, to: 'data-tab="sleep"', c: COL.sleep, i: 'moon', v: hm((x.end - x.start) / MIN), n: 'Nap', a: x.start, b: x.end }));
       (d.workouts || []).forEach((a) => list.push({ t: a.start, to: 'data-act="' + a.start + '"', c: COL.strain, i: a.type === 'Strength' ? 'weight' : 'run', v: n1(a.strain), n: a.type || 'Activity found', a: a.start, b: a.end }));
       // after midnight and before 4 am, activities already belong to the next date
@@ -3833,7 +3833,7 @@
     },
     planner() {
       const d = dayOf(today), t = d.tonight, bt = bedtime(d);
-      const aim = aimNow(), goal = wakeGoal(), wk = last(30).filter((q) => q.sleep), mid = (f) => S.median(wk.map((q) => (f(q.sleep) - S.dayStart(q.day)) / MIN)), u = wk.length >= 4 ? [mid((q) => q.bed), mid((q) => q.wake)].map((m) => clock(S.dayStart(today) + Math.round(m / 5) * 5 * MIN)) : null;
+      const aim = aimNow(), goal = wakeGoal(), wk = last(30).filter((q) => q.sleep), mid = (f) => S.median(wk.map((q) => (f(q.sleep) - S.dayStart(q.day)) / MIN)), u = wk.length >= 4 ? [mid(lying), mid((q) => q.wake)].map((m) => clock(S.dayStart(today) + Math.round(m / 5) * 5 * MIN)) : null;
       // a bedtime far from the usual one is hard to keep, so say so and name the next goal
       const beds = wk.map((q) => (q.sleep.bed - (q.sleep.lay || 0) * MIN - S.dayStart(q.day)) / MIN), before = bt && beds.length ? S.median(beds) - (bedAt(d, aim) - S.dayStart(S.addDays(today, 1))) / MIN : 0, next = aim > 85 ? 85 : aim > 70 ? 70 : null;
       const early = before >= 60 ? ' That is ' + Math.floor(before / 60) + ' h ' + Math.round(before % 60) + ' min earlier than ' + (beds.length > 1 ? 'usual' : 'last night') + '.' + (next ? ' For ' + next + '%, be in bed by ' + clock(bedAt(d, next)) + '.' : '') : '';
