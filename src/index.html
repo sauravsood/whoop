@@ -497,8 +497,9 @@
     return b.n;
   }
   // One caller at a time, checks included: heart rate packets ask every second. After a
-  // check that failed (no internet, no key), automatic calls wait ten seconds.
-  let caughtUpAt = 0, gate = false, gateWait = 0, stalls = 0;
+  // check that failed (no internet, no key), automatic calls wait
+  // ten seconds, then twice as long each time, up to about five minutes.
+  let caughtUpAt = 0, gate = false, gateWait = 0, gateFails = 0, stalls = 0;
   async function syncHistory(asked) {
     if (gate || (asked !== true && Date.now() < gateWait)) return null;
     gate = true;
@@ -509,7 +510,7 @@
     if (histBusy || demo || !b || b.gone || !paired || (probe && probed)) return null;
     // Caught up a moment ago: a reconnect or a look at the screen needs no new round.
     if (asked !== true && Date.now() - caughtUpAt < 10 * 60000) { syncStatus('caught up'); return null; }
-    gateWait = Date.now() + 10000; lastHist = 0; // if a check below fails, tick() tries again
+    gateWait = Date.now() + 10000 * 2 ** Math.min(gateFails++, 5); lastHist = 0; // if a check below fails, tick() tries again
     // Right after opening, the phone's network may not be up yet: ask again, not just once.
     if (!(await versionReady)) versionReady = checkVersion();
     if (!(await versionReady)) { $('hist').textContent = 'waiting for a version check'; log('History not started: could not confirm that this is the newest version.'); return null; }
@@ -521,7 +522,7 @@
       return null;
     }
     if (histBusy || b.gone || b !== band) return null; // another call got here first
-    gateWait = 0; lastHist = Date.now();
+    gateWait = gateFails = 0; lastHist = Date.now();
     histBusy = true; lastMove = Date.now(); syncStatus('Syncing…'); $('history').disabled = true;
     let h = null;
     try {
@@ -848,7 +849,7 @@
   window.addEventListener('pagehide', persistSession);
   document.addEventListener('visibilitychange', () => { if (document.hidden) { log('App hidden.'); lastTick = Date.now(); away = { t: Date.now(), hr: 0, ticks: 0, longest: 0 }; persistSession(); DB.flush(); syncNow(); return; }
     log('App back on screen.'); awayReport();
-    versionReady = checkVersion(); noBand = false; keepAwake(); hurry = true;
+    versionReady = checkVersion(); gateWait = gateFails = 0; noBand = false; keepAwake(); hurry = true;
     // iOS pauses the page in the background and the link may have died unnoticed.
     if (demo || !wantConnected || connecting || !band) return;
     const was = band;
