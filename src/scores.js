@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 25; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 26; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -573,12 +573,13 @@
   // sets and weights this is its usual amount per minute, found the same way as the rest.
   // Muscle load from a strength log. A set counts by its weight against your best on that exercise so far
   // (estimated one-rep maximum, kg * (1 + reps / 30)); a hold by its seconds. An everyday set, about 85% of your best,
-  // is worth the three average minutes it takes with its rest, so an ordinary session reads as before. Ours: WHOOP doesn't publish its own.
+  // is worth the three average minutes it takes with its rest, so an ordinary session reads as before.
+  // Under five repetitions counts for less: one heavy lift is less work than a full set. Ours: WHOOP doesn't publish its own.
   const SET = (3 * 90) / (0.85 * 0.85), BODY = 0.65; // BODY: share of body weight moved in a push-up or squat
   const liftedOf = (s, kg) => (s.s ? s.s : s.r ? ((s.kg || 0) + (s.bw && kg ? BODY * kg : 0)) * (1 + Math.min(s.r, 30) / 30) : 0);
   function setsLoad(a, best, kg) {
     const w = (a.sets || []).filter((s) => s.r || s.s); if (!w.length || a.recovery) return null;
-    const sum = w.reduce((t, s) => { const top = best[s.x], x = liftedOf(s, kg); return t + SET * (top && x ? Math.max(0.1, Math.pow(x / top, 2)) : 0.7); }, 0);
+    const sum = w.reduce((t, s) => { const top = best[s.x], x = liftedOf(s, kg); return t + SET * (s.r && !s.s && s.r < 5 ? s.r / 5 : 1) * (top && x ? Math.max(0.1, Math.pow(x / top, 2)) : 0.7); }, 0);
     const avg = (LIFT * (a.end - a.start)) / MIN; // a half-filled log or a slip in typing stays near the average
     return clamp(sum, 0.4 * avg, 2.5 * avg);
   }
@@ -777,9 +778,11 @@
     // a higher maximum counts once two different days have reached it, so one bad reading can't shift every score
     const peak = days.map((d) => d.peak || 0).sort((a, b) => b - a)[1] || 0;
     const top = hrMaxOf(p, peak);
-    const res = [], best = {};
+    const res = [], lifted = [];
     days.forEach((d, i) => {
-      (d.workouts || []).forEach((a) => (a.sets || []).forEach((s) => { const x = liftedOf(s, p.weight); if (x > (best[s.x] || 0)) best[s.x] = x; }));
+      // your best on each exercise over the last 90 days, so getting stronger or a long break moves it
+      (d.workouts || []).forEach((a) => (a.sets || []).forEach((s) => { const x = liftedOf(s, p.weight); if (x) lifted.push([d.day, s.x, x]); }));
+      const best = {}; if ((d.workouts || []).some((a) => a.sets)) lifted.forEach(([k, n, x]) => { if (k >= ago(d, 90) && x > (best[n] || 0)) best[n] = x; });
       const muscle = (a) => { const v = setsLoad(a, best, p.weight); return v == null ? liftOf(a) : v; };
       const o = Object.assign({}, d), prev = res.slice(Math.max(0, i - 40));
       const within = (n) => prev.filter((x) => x.day >= ago(d, n));
