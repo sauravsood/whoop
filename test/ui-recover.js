@@ -3,10 +3,11 @@
 const assert = require('assert'), fs = require('fs'), crypto = require('crypto');
 let pw; try { pw = require('playwright'); } catch (e) { pw = require('/opt/node-tools/node_modules/playwright'); }
 const RECORDS = 1500;
-async function scene(browser, name, outage, check, hang) {
+async function scene(browser, name, outage, check, hang, extra) {
   const page = await (await browser.newContext()).newPage(), errors = []; page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(require('./fake-bluetooth.js'));
   await page.addInitScript((n) => { window.strapHistoryMode = 'sync'; window.simOpts = { historyLocked: false, historyRecords: n, mtu: 512 }; }, RECORDS);
+  if (extra) await page.addInitScript(extra);
   const saved = new Map(), trims = []; let tries = 0, down = 0;
   await page.route('https://whoop.test/**', async (route) => {
     const req = route.request(), path = new URL(req.url()).pathname, json = (x) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(x) });
@@ -25,7 +26,8 @@ async function scene(browser, name, outage, check, hang) {
   await page.evaluate(() => { window.warned = []; new MutationObserver(() => window.warned.push(document.getElementById('msg').textContent)).observe(document.getElementById('msg'), { childList: true }); });
   await page.click('#pair'); await page.click('#pair');
   await check(page, { trims, sum: () => [...saved.values()].reduce((a, b) => a + b, 0), down: () => down });
-  assert.deepStrictEqual(errors, []); console.log('ok  ' + name); await page.context().close();
+  // While the database is gone, the screens' own reads fail too: expected, the page is about to be loaded again.
+  assert.deepStrictEqual(errors.filter((e) => !(extra && /Database server lost/.test(e))), []); console.log('ok  ' + name); await page.context().close();
 }
 (async () => {
   const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
@@ -59,6 +61,31 @@ async function scene(browser, name, outage, check, hang) {
         await done(page); assert.ok(Date.now() - t0 < 25000); assert.ok(x.sum() >= RECORDS); assert.strictEqual(await warned(page), 0);
       }, true),
     ]);
+    // iOS cuts the page off from its database: every use and every reopening fails until the page is loaded again.
+    const cut = () => { window.dead = false;
+      const err = () => new DOMException('Connection to Indexed Database server lost. Refresh the page to try again', 'UnknownError'), open = IDBFactory.prototype.open, tx = IDBDatabase.prototype.transaction;
+      IDBFactory.prototype.open = function (...a) { if (!window.dead) return open.apply(this, a); const q = { error: err() }; setTimeout(() => q.onerror && q.onerror({ target: q })); return q; };
+      IDBDatabase.prototype.transaction = function (...a) { if (window.dead) throw err(); return tx.apply(this, a); };
+      window.addEventListener('pagehide', () => { const l = JSON.parse(sessionStorage.getItem('ends') || '[]'); l.push({ dead: window.dead, atCut: window.trimAtCut, trim: window.simFlash.trim }); sessionStorage.setItem('ends', JSON.stringify(l)); });
+    };
+    await scene(browser, 'the database is lost in the middle of a sync: nothing released, page loaded again, all there', 0, async (page, x) => {
+      while (x.sum() < 300) await page.waitForTimeout(20);
+      const before = await page.evaluate(async () => { window.dead = true; await new Promise((r) => setTimeout(r, 60)); window.trimAtCut = window.simFlash.trim; const i = document.createElement('input'); i.id = 'typing'; document.body.appendChild(i); i.focus(); return document.getElementById('hr').textContent; });
+      const reached = x.sum();
+      await page.waitForTimeout(9000);
+      assert.ok(await page.isVisible('#typing'), 'must not leave while someone types');
+      const mid = await page.evaluate(() => [window.simFlash.trim, window.trimAtCut]); assert.strictEqual(mid[0], mid[1]); assert.ok(mid[0] <= reached);
+      await Promise.all([page.waitForNavigation(), page.evaluate(() => document.activeElement.blur())]);
+      const [end] = await page.evaluate(() => JSON.parse(sessionStorage.getItem('ends'))); assert.ok(end.dead && end.trim === end.atCut, JSON.stringify(end));
+      await page.waitForTimeout(1200);
+      const kept = await page.evaluate(async () => [(await StrapStore.sessions()).map((s) => s.hr.length), localStorage.getItem('strap.sessions.v1')]);
+      assert.ok(kept[0][0] >= 8, JSON.stringify(kept[0])); assert.strictEqual(kept[1], null); // the live heart rate from before
+      // It can't loop: two loads in ten minutes, then a message.
+      await page.evaluate(() => { localStorage.setItem('strap.storage.reloads', JSON.stringify([Date.now(), Date.now()])); window.dead = true; StrapStore.count().catch(() => {}); });
+      await page.waitForFunction(() => /Close Bluefy completely/.test(document.getElementById('msg').textContent), null, { timeout: 8000 });
+      await page.evaluate(async () => { window.dead = false; document.dispatchEvent(new Event('visibilitychange')); }); await page.waitForTimeout(800);
+      assert.ok(!/Close Bluefy/.test(await page.textContent('#msg'))); // gone once it answers
+    }, false, cut);
     const page = await browser.newPage();
     await page.addInitScript(require('./fake-bluetooth.js'));
     await page.addInitScript(() => { window.simOpts = { hrs: true }; });

@@ -130,8 +130,12 @@
         t.onabort = t.onerror = (ev) => no(t.error || (ev.target && ev.target.error) || new Error('storage failed'));
       }));
     } catch (e) {
-      if (tries > 1 || e.name === 'QuotaExceededError') throw e;
-      dbp = null;
+      if (e.name === 'QuotaExceededError') throw e;
+      const was = dbp; dbp = null;
+      if (was) was.then((db) => db.close()).catch(() => {}); // a dead connection must not hold up the next one
+      // Up to iOS 18 at least, WebKit can't open the database again on this page once it has lost
+      // it (WebKit bug 277615): only loading the page again helps. The page decides (index.html).
+      if (tries > 1) { root.dispatchEvent(new CustomEvent('strap:storage-failed', { detail: e })); throw e; }
       if (tries) await C.sleep(500);
       return tx(store, mode, fn, tries + 1);
     }
