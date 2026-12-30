@@ -1,0 +1,14 @@
+# Deploy from this folder:  npx wrangler deploy
+# Fill in database_id with the id of the "whoop" database (npx wrangler d1 list). It is not a secret.
+name = "whoop-notify"
+main = "notify.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+
+[triggers]
+crons = ["*/15 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "whoop"
+database_id = "FILL-IN"

@@ -72,3 +72,8 @@ CREATE TABLE IF NOT EXISTS whoop_rows (
   updated_ms  INTEGER NOT NULL,
   PRIMARY KEY (kind, key)
 );
+-- One short summary per day, as the app worked it out: for widgets, Apple Health and notifications.
+CREATE TABLE IF NOT EXISTS daily (day TEXT PRIMARY KEY, data TEXT NOT NULL, updated_ms INTEGER NOT NULL);
+-- Small values: what Apple Health already has, which notification was sent, the push key pair.
+CREATE TABLE IF NOT EXISTS outside (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_ms INTEGER NOT NULL);

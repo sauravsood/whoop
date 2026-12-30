@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Strap</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Strap">
+<meta name="theme-color" content="#101518"><meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png">
+<style>
+  * { box-sizing:border-box; margin:0; } body { background:linear-gradient(#283339,#101518 320px) #101518; color:#fff; font:16px/1.4 -apple-system,system-ui,sans-serif; min-height:100vh; padding:calc(env(safe-area-inset-top) + 20px) 18px 40px; }
+  h1 { font-size:20px; letter-spacing:.3em; text-align:center; font-weight:600; } .dim { color:#9aa3a9; font-size:13px; text-align:center; margin-top:4px; }
+  .rings { display:flex; justify-content:space-between; margin:26px 0; } .ring { width:31%; text-align:center; font-size:12px; font-weight:700; letter-spacing:.06em; } .ring svg { width:100%; display:block; margin-bottom:8px; }
+  .card { background:#1c2327; border:1px solid #2b3439; border-radius:14px; padding:16px; margin-top:12px; } .row { display:flex; justify-content:space-between; padding:7px 0; } .row span { color:#9aa3a9; }
+  button { width:100%; font:600 16px/1 inherit; font-family:inherit; min-height:48px; border:0; border-radius:12px; background:#00f19f; color:#06281c; margin-top:10px; } button.g { background:#2b3439; color:#fff; } input { width:100%; font:16px inherit; padding:13px; border-radius:12px; border:1px solid #2b3439; background:#101518; color:#fff; }
+  .hidden { display:none; } p { font-size:14px; color:#c5cbcf; }
+</style></head><body>
+<h1>STRAP</h1><div class="dim" id="when">Loading…</div>
+<div class="rings" id="rings"></div>
+<div class="card" id="facts"></div>
+<div class="card" id="bell"><p id="bellText"></p><button id="on" class="hidden">Turn on notifications</button><button id="off" class="g hidden">Turn off</button><button id="test" class="g hidden">Send a test</button></div>
+<div class="card hidden" id="ask"><p>Paste the Home Screen link from the Band page of the app.</p><input id="k" type="password" autocomplete="off" aria-label="Home Screen link"><button id="save">Open</button></div>
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id), K = 'strap.read.key', C = 'strap.read.days';
+  const keyIn = (s) => { const m = /r_[0-9a-f]{48}/.exec(s || ''); return m ? m[0] : ''; };
+  let key = keyIn(location.hash) || localStorage.getItem(K) || ''; if (key) localStorage.setItem(K, key);
+  const alone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  // In Safari the key stays in the address: "Add to Home Screen" takes the address with it.
+  // The installed copy has saved it, so there it goes.
+  const address = () => history.replaceState(null, '', alone || !key ? location.pathname : '#key=' + key);
+  address();
+  const api = async (path, body) => { const r = await fetch('/api/' + path, { method: body ? 'POST' : 'GET', headers: Object.assign({ authorization: 'Bearer ' + key }, body ? { 'content-type': 'application/json' } : {}), body: body && JSON.stringify(body) }); if (!r.ok) throw Object.assign(new Error('answer ' + r.status), { status: r.status }); return r.json(); };
+  const hm = (m) => (m == null ? null : Math.floor(m / 60) + ' h ' + (m % 60) + ' min');
+  const ring = (name, v, max, color, text) => '<div class="ring"><svg viewBox="0 0 100 100" role="img" aria-label="' + name + ' ' + (text || 'no value') + '"><circle cx="50" cy="50" r="43" fill="none" stroke="#343b40" stroke-width="7"/>' + (v == null ? '' : '<circle cx="50" cy="50" r="43" fill="none" stroke="' + color + '" stroke-width="7" stroke-dasharray="' + (270.2 * Math.min(1, v / max)).toFixed(1) + ' 271" transform="rotate(-90 50 50)"/>') + '<text x="50" y="58" text-anchor="middle" fill="#fff" font-size="25" font-weight="700">' + (text || '--') + '</text></svg>' + name + '</div>';
+  function draw(days) {
+    const d = days[0]; if (!d) { $('when').textContent = 'No days yet. Open Strap in Bluefy once.'; $('facts').classList.add('hidden'); return; }
+    const n = d.sleepPct != null || d.recovery != null ? d : days[1] || d, r = n.recovery;
+    $('when').textContent = 'Synced ' + new Date(d.updated).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    $('rings').innerHTML = ring('SLEEP', n.sleepPct, 100, '#7ba1bb', n.sleepPct == null ? '' : n.sleepPct + '%') + ring('RECOVERY', r, 100, r >= 67 ? '#16ec06' : r >= 34 ? '#ffde00' : '#ff0026', r == null ? '' : r + '%') + ring('STRAIN', d.strain, 21, '#0093e7', d.strain == null ? '' : d.strain.toFixed(1));
+    const f = [['Asleep', hm(n.sleep && n.sleep.asleep)], ['HRV', n.hrv == null ? null : Math.round(n.hrv) + ' ms'], ['Resting heart rate', n.rhr == null ? null : Math.round(n.rhr) + ' bpm'], ['Breathing', n.resp == null ? null : n.resp + ' /min'], ['Steps', d.steps == null ? null : d.steps.toLocaleString()], ['Calories', d.kcal == null ? null : d.kcal.toLocaleString()]].filter((x) => x[1] != null);
+    $('facts').classList.toggle('hidden', !f.length); $('facts').innerHTML = f.map((x) => '<div class="row"><span>' + x[0] + '</span><b>' + x[1] + '</b></div>').join('');
+  }
+  async function load() {
+    $('ask').classList.toggle('hidden', !!key); $('bell').classList.toggle('hidden', !key); $('facts').classList.toggle('hidden', !key);
+    if (!key) { $('when').textContent = ''; return; }
+    try { draw(JSON.parse(localStorage.getItem(C)) || []); } catch (e) {}
+    try { const { days } = await api('summary?days=2'); localStorage.setItem(C, JSON.stringify(days)); draw(days); }
+    catch (e) { if (e.status === 401) { key = ''; localStorage.removeItem(K); address(); $('when').textContent = ''; load(); } else $('when').textContent += ' (offline)'; }
+  }
+  const reg = async () => { await navigator.serviceWorker.register('sw.js'); return navigator.serviceWorker.ready; };
+  const show = (text, on, off) => { $('bellText').textContent = text; $('on').classList.toggle('hidden', !on); $('off').classList.toggle('hidden', !off); $('test').classList.toggle('hidden', !off); };
+  async function bell() {
+    if (!key) return;
+    if (!('PushManager' in window)) return show(alone ? 'This iPhone version has no notifications for web apps.' : 'For notifications: tap Share, then Add to Home Screen, and open Strap from there.');
+    if (Notification.permission === 'denied') return show('Notifications are off for Strap in your phone\'s settings.');
+    const s = await (await reg()).pushManager.getSubscription();
+    if (s) { api('push', { subscription: s.toJSON() }).catch(() => {}); show('Notifications are on: your night, bedtime, and a low band battery.', false, true); }
+    else show('Get your night, a bedtime reminder, and a low band battery warning.', true, false);
+  }
+  $('on').onclick = async () => {
+    try {
+      if (await Notification.requestPermission() !== 'granted') return bell();
+      const { key: pub } = await api('push'), raw = Uint8Array.from(atob(pub.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+      const s = await (await reg()).pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+      await api('push', { subscription: s.toJSON() }); bell();
+    } catch (e) { show('That did not work (' + e.message + ').', true, false); }
+  };
+  $('off').onclick = async () => { try { const s = await (await reg()).pushManager.getSubscription(); if (s) { await api('push', { remove: s.endpoint }); await s.unsubscribe(); } } catch (e) {} bell(); };
+  $('test').onclick = async () => { try { const r = await api('push', { test: true }); $('bellText').textContent = r.sent ? 'Sent. It should arrive in a moment.' : 'The push service did not take it.'; } catch (e) { $('bellText').textContent = 'Could not reach the cloud.'; } };
+  $('save').onclick = () => { const k = keyIn($('k').value); $('k').value = ''; if (!k) return; key = k; localStorage.setItem(K, k); address(); load(); bell().catch(() => {}); };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+  load(); bell().catch(() => show('Notifications are not available here.'));
+})();
+</script></body></html>

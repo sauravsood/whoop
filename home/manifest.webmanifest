@@ -1,0 +1,1 @@
+{ "name": "Strap", "short_name": "Strap", "display": "standalone", "background_color": "#101518", "theme_color": "#101518", "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }] }
