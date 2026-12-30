@@ -78,7 +78,7 @@ Checked on 30 December 2026. "Follows" means our way of measuring matches what W
 
 ## Sleep stages
 
-**In use: heart rate alone.** The version with movement did better in the test below, but on a real night with this band it found far too little REM sleep, so it is switched off (`MOVE` in `src/scores.js`) until that is explained.
+**In use: heart rate alone.** The version with movement did better in the test below, but on a real night with this band it found far too little REM sleep, so it is switched off (`MOVE` in `src/scores.js`) until several nights with this band can be compared. Two more reasons: the share of light, deep and REM per night was no closer to the lab than with heart rate alone (typically 11, 8 and 8 points off, against 10, 7 and 7), and leaving out one movement signal changed REM by half, so the model isn't stable. `tools/check-night.js` shows this for any night.
 
 A logistic model on heart rate and wrist movement, smoothed with a hidden Markov model. Trained by `tools/train-stages.py` on 30 nights that have a wrist heart rate, wrist movement and a sleep-lab recording (Walch et al. 2019, sleep-accel on PhysioNet, Open Data Commons Attribution License). Movement is, for each 30 seconds, the share of seconds that moved by more than 0.02 and 0.1 g, how far the arm turned, and how long since and until the next real movement. Tested by leaving each person out in turn:
 
