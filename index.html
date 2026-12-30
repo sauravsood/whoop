@@ -4372,8 +4372,8 @@
     try {
       const r = await api('readkey'), s = await fetch('/widget.js', { cache: 'no-store' });
       if (!r.ok || !s.ok) throw new Error();
-      const k = (await r.json()).key;
-      ready = { widget: (await s.text()).replace('PASTE-KEY', k), home: location.origin + '/home/#key=' + k, header: 'Bearer ' + k, url: location.origin + '/api/health' };
+      const { key: k, widget: w } = await r.json(); if (!k || !w) throw new Error();
+      ready = { widget: (await s.text()).replace('PASTE-KEY', w), home: location.origin + '/home/#key=' + k, header: 'Bearer ' + k, url: location.origin + '/api/health' };
       say(''); box.querySelectorAll('button').forEach((b) => { b.disabled = false; });
     } catch (e) { say('Could not reach your cloud. Close this and open it again.'); }
   });

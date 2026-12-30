@@ -2,7 +2,7 @@
 // and the widget script, in headless Chrome against a fake /api. No real data.
 const { chromium } = require('/opt/node-tools/node_modules/playwright');
 const fs = require('fs'), path = require('path'), assert = require('assert'), root = path.join(__dirname, '..');
-const O = require('../src/outside.js'), READ = 'r_' + 'ab'.repeat(24), H = 3600000;
+const O = require('../src/outside.js'), READ = 'r_' + 'ab'.repeat(24), WID = 'w_' + 'cd'.repeat(24), H = 3600000;
 (async () => {
   // summary(): bedtime from the usual wake time, no sleep without a night
   const mk = (i, more) => Object.assign({ day: '2026-12-' + (20 + i), hrMin: 900, strain: 8.04, curve: [], sleep: { bed: 1, wake: new Date(2026, 11, 20 + i, 7).getTime(), asleep: 400.4 } }, more);
@@ -20,7 +20,7 @@ const O = require('../src/outside.js'), READ = 'r_' + 'ab'.repeat(24), H = 36000
     const q = route.request(), u = new URL(q.url()), a = q.headers().authorization || '';
     const json = (o, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(o) });
     if (u.pathname === '/api/status') return json({ configured: true, authorized: true, bytes: 1 });
-    if (u.pathname === '/api/readkey') return a === 'Bearer secret-key' ? json({ key: READ }) : json({}, 401);
+    if (u.pathname === '/api/readkey') return a === 'Bearer secret-key' ? json({ key: READ, widget: WID }) : json({}, 401);
     if (u.pathname === '/api/summary') { if (q.method() === 'POST') { posts.push(q.postDataJSON()); return json({ ok: true }); } return a === 'Bearer ' + READ ? json({ days: feed }) : json({}, 401); }
     if (u.pathname.startsWith('/api/')) return json({}, 404);
     const f = path.join(root, u.pathname.endsWith('/') ? u.pathname + 'index.html' : u.pathname);
@@ -32,7 +32,7 @@ const O = require('../src/outside.js'), READ = 'r_' + 'ab'.repeat(24), H = 36000
   await page.click('#status'); await page.click('#outside summary'); await page.waitForSelector('[data-copy=home]:enabled');
   const copy = async (k) => { await page.click('[data-copy=' + k + ']'); await page.waitForTimeout(150); return page.evaluate(() => navigator.clipboard.readText()); };
   const link = await copy('home'), script = await copy('widget');
-  assert.strictEqual(link, 'https://whoop.test/home/#key=' + READ); assert.ok(script.includes(READ) && !script.includes('PASTE-KEY') && !script.includes('secret-key'));
+  assert.strictEqual(link, 'https://whoop.test/home/#key=' + READ); assert.ok(script.includes(WID) && !script.includes(READ) && !script.includes('PASTE-KEY') && !script.includes('secret-key'));
   assert.strictEqual(await copy('header'), 'Bearer ' + READ); assert.strictEqual(await copy('url'), 'https://whoop.test/api/health');
   await page.locator('#outside').screenshot({ path: '/tmp/outside.png' });
   const fire = (strain) => page.evaluate((st) => window.dispatchEvent(new CustomEvent('strap:days', { detail: [{ day: '2026-12-28', hrMin: 5, strain: 3, curve: [] }, { day: '2026-12-29', hrMin: 5, strain: st, curve: [] }, { day: '2026-12-27', hrMin: 0 }] })), strain);
@@ -52,6 +52,6 @@ const O = require('../src/outside.js'), READ = 'r_' + 'ab'.repeat(24), H = 36000
   const shown = []; let sent = null; const stack = () => ({ addText: (t) => { shown.push(t); return {}; }, addSpacer() {}, centerAlignContent() {}, addStack: stack, setPadding() {}, presentSmall: async () => {} });
   const g = { FileManager: { local: () => ({ joinPath: (a, b) => a + b, documentsDirectory: () => '', writeString() {}, fileExists: () => false }) }, Request: class { constructor(u) { this.url = u; } async loadJSON() { sent = this; return { days: feed }; } }, ListWidget: function () { return stack(); }, Color: class {}, Font: { boldSystemFont() {}, mediumSystemFont() {} }, config: {}, Script: { setWidget() {}, complete() {} } };
   await new (Object.getPrototypeOf(async () => {}).constructor)(...Object.keys(g), script)(...Object.values(g));
-  assert.ok(shown.includes('71%') && shown.includes('88%') && shown.includes('7.3')); assert.strictEqual(sent.headers.Authorization, 'Bearer ' + READ); assert.ok(!sent.url.includes(READ));
+  assert.ok(shown.includes('71%') && shown.includes('88%') && shown.includes('7.3')); assert.strictEqual(sent.headers.Authorization, 'Bearer ' + WID); assert.strictEqual(sent.url, 'https://whoop.sauravsood.com/api/widget');
   assert.deepStrictEqual(errors, []); await browser.close(); console.log('outside: all ok');
 })().catch((e) => { console.error(e); process.exit(1); });

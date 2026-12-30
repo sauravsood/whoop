@@ -1,11 +1,11 @@
 // Strap widget for the free app Scriptable. Paste it there as a new script, then add a
-// Scriptable widget to the Home Screen and pick the script. The key only reads your daily scores.
+// Scriptable widget to the Home Screen and pick the script. The key only reads your three scores.
 const KEY = 'PASTE-KEY', SITE = 'https://whoop.sauravsood.com';
 
 const fm = FileManager.local(), file = fm.joinPath(fm.documentsDirectory(), 'strap-days.json');
 let days = null, old = false;
 try {
-  const r = new Request(SITE + '/api/summary?days=2');
+  const r = new Request(SITE + '/api/widget');
   r.headers = { Authorization: 'Bearer ' + KEY }; r.timeoutInterval = 15;
   const j = await r.loadJSON();
   if (!Array.isArray(j.days)) throw new Error(j.error || 'no data');
