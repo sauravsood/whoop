@@ -73,7 +73,8 @@ const OUT = process.env.SHOTS || '/tmp';
   assert.ok(await p.evaluate(() => window.calls) - calls <= 2, 'recomputed too much'); console.log('ok   new data redoes only its own days');
   await go(p, 'sleepMore'); await p.fill('#bedAt', '23:30'); await p.fill('#wakeAt', '06:00'); await p.click('#saveSleep'); await p.waitForTimeout(800);
   assert.match(await p.textContent('#screen'), /6:2\d|6:30/); assert.match(await p.textContent('#screen'), /times you set/); console.log('ok   corrected sleep times are used');
-  await go(p, 'journal'); await p.click('[data-q="alcohol"][data-a="1"]'); await p.click('summary'); await p.fill('#addQ', '<img src=x onerror=alert(1)>'); await p.click('#addQGo'); await p.reload(); await p.waitForTimeout(800); await go(p, 'journal'); await p.click('[data-go="-1"]');
+  await go(p, 'journal'); assert.strictEqual(await p.locator('.jc').count(), 0, 'nothing picked: no habits on'); assert.ok(await p.evaluate(() => document.querySelector('.lgPick').open), 'the list opens to pick');
+  await p.click('[data-pick="alcohol"]'); await p.click('[data-q="alcohol"][data-a="1"]'); await p.evaluate(() => { document.querySelector('.lgPick').open = true; }); await p.fill('#addQ', '<img src=x onerror=alert(1)>'); await p.click('#addQGo'); await p.reload(); await p.waitForTimeout(800); await go(p, 'journal'); await p.click('[data-go="-1"]');
   assert.strictEqual(await p.getAttribute('[data-q="alcohol"][data-a="1"]', 'aria-pressed'), 'true'); assert.strictEqual(await p.locator('#screen img').count(), 0); console.log('ok   journal survives a reload, own questions are escaped');
 
   // logging.js: times carry their date, so an activity may cross midnight.

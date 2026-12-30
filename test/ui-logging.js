@@ -81,7 +81,7 @@ const OUT = process.env.SHOTS || '/tmp';
   console.log('ok   a route is recorded while the page is open and stored with the activity');
 
   // the habit picker: categories, search, amounts with steps
-  await go('journal'); await p.click('.lgPick summary'); await p.fill('#lgFind', 'magnes'); await p.waitForTimeout(100);
+  await go('journal'); await p.evaluate(() => { document.querySelector('.lgPick').open = true; }); await p.fill('#lgFind', 'magnes'); await p.waitForTimeout(100);
   assert.strictEqual(await p.locator('.lgPick .q:visible').count(), 1); await p.fill('#lgFind', ''); await p.dispatchEvent('#lgFind', 'input');
   await p.click('[data-lgcat="Supplements"]'); assert.ok(await p.isHidden('.lgG[data-cat="Sleep"]')); assert.ok(await p.isVisible('.lgG[data-cat="Supplements"]'));
   await p.click('[data-pick="creatine"]'); await p.waitForTimeout(200); await shot('habits'); await fits('journal');
