@@ -123,6 +123,16 @@ const assert = require('assert');
       assert.strictEqual(await asks(), 0); await page.click('#history'); await page.waitForTimeout(1500); assert.strictEqual(await asks(), 1);
       assert.ok(seen.some((x) => /^Syncing \d+%$/.test(x)), seen.join('|'));
     }),
+    scene('a changed band software is shown until it is closed', { historyLocked: false, historyRecords: 40, mtu: 185, firmware: [50, 42, 1, 0] }, async (page, txt) => {
+      await page.waitForTimeout(1500); await page.click('#pair'); await page.click('#pair');
+      await page.waitForFunction(() => /50\.42\.1\.0/.test(localStorage.getItem('strap.firmware')), null, { timeout: 15000 });
+      await page.waitForTimeout(1500); assert.doesNotMatch(await txt('msg'), /software/);
+      await page.addInitScript(() => { window.known = true; window.simOpts.firmware = [50, 43, 2, 0]; });
+      for (let k = 0; k < 2; k++) { // again at the next opening
+        await page.reload(); await page.waitForFunction(() => /from 50\.42\.1\.0 to 50\.43\.2\.0.*stop handing over/.test(document.getElementById('msg').textContent), null, { timeout: 30000 });
+      }
+      await page.click('#msg .x'); await page.reload(); await page.waitForTimeout(6000); assert.doesNotMatch(await txt('msg'), /software/);
+    }),
     scene('banner: none for a short catch-up', { historyLocked: false, historyRecords: 40, mtu: 185 }, async (page, txt) => {
       await page.waitForTimeout(1500); await page.click('#pair'); await page.click('#pair');
       await page.waitForFunction(() => /^Unlocked/.test(document.getElementById('msg').textContent), null, { timeout: 15000 });

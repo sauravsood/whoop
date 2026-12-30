@@ -251,7 +251,7 @@
       report() {
         const out = ['Stored packets: ' + n];
         Object.keys(kinds).sort((a, b) => kinds[b].n - kinds[a].n).forEach((k) => out.push(kinds[k].n + ' x ' + k + ', ' + day(kinds[k].a) + ' to ' + day(kinds[k].b)));
-        const all = Array.from(lines), telling = /rec|flash|store|sens|ppg|optic|wrist|worn|sleep|clock|rtc|cert|member|token|disab|enab|fail|err/i;
+        const all = Array.from(lines), telling = /rec|flash|store|sens|ppg|optic|wrist|worn|sleep|clock|rtc|cert|member|token|disab|enab|fail|err|lock/i;
         const top = (a, m) => a.sort((x, y) => y[1] - x[1]).slice(0, m).forEach(([k, c]) => out.push('  ' + c + ' x ' + k.slice(0, 110)));
         out.push('Log lines that may matter:'); top(all.filter((x) => telling.test(x[0])), 60);
         out.push('Most common other lines:'); top(all.filter((x) => !telling.test(x[0])), 25);
@@ -466,8 +466,19 @@
     }
     drop(w) { this.waiters = this.waiters.filter((x) => x !== w); }
 
+    // iOS lets two apps share one link, and both then get what the band sends. A reply to a
+    // command this app does not have, or history it did not ask for, means that another app
+    // is talking to the band. It may also release records that we have not saved yet.
+    foreign(what) {
+      this.others = this.others || new Set();
+      if (this.others.has(what)) return;
+      this.others.add(what);
+      this.log('Another app seems to be using the band: ' + what + '.'); this.emit('onOtherApp', what);
+    }
+
     onFrame(inner, channel) {
       const run = this.sync;
+      if (!run && inner[0] === PT.history && Date.now() - (this.syncEnd || 0) > 30000) this.foreign('stored history arrived that this app did not ask for');
       if (run && !NOT_STORED.has(inner[0])) {
         run.seen++; run.last = Date.now();
         if (inner[0] !== PT.meta) {
@@ -484,6 +495,7 @@
           const w = this.waiters.find((x) => x.op === r.op && x.seq === r.reqSeq) ||
             this.waiters.find((x) => x.op === r.op);
           if (w) { this.drop(w); clearTimeout(w.timer); w.resolve(r); }
+          else if (!Object.values(OP).includes(r.op)) this.foreign('a reply to command 0x' + r.op.toString(16));
           return;
         }
         case PT.realtime: {
@@ -633,7 +645,7 @@
         if (run.recs.size) { this.log('Packets kept arriving while saving. Not acknowledged.'); return finish('unsaved'); }
         run.offer = new Set(); run.main = new Set(); run.before = null; run.streak = 0; run.progress = Date.now();
         run.lastToken = key; run.lastAckAt = Date.now();
-        if (await answer([1].concat(m.token))) out.batches++;
+        if (await answer([1].concat(m.token))) { out.batches++; out.acked = word; }
         else if (!this.gone) finish('stalled');
         run.last = Date.now();
         // The token starts with the page the band has read up to.
@@ -670,7 +682,7 @@
         if (out.result === null) out.result = run.done;
         // Stopping is not deleting: whatever was not acknowledged stays on the band.
         if (run.done !== 'complete' && !this.gone) await this.command(OP.abortHistory, [0x00], 2000);
-      } finally { this.sync = null; }
+      } finally { this.sync = null; this.syncEnd = Date.now(); }
       if (!this.gone && !this.hrsAlive && !this.t.quiet) await this.liveOn(); // some firmware pauses live data meanwhile
       return out;
     }
