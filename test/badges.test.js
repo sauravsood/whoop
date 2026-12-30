@@ -55,3 +55,7 @@ window.StrapWhoop = { badges: () => ({ key: '2026-03-10', badges: { sportGolf: {
 l = B.list(days, { sports: [], whoopDays: [day(0, { day: '2026-01-01', workouts: [{ type: 'Golf' }] })] });
 assert.strictEqual(of(l, 'sportGolf').value, 3);
 console.log('ok   badges: an older export keeps the carried-over count');
+// WHOOP's export days carry no wear time, so they don't count towards "Always On".
+l = B.list([], { sports: [], imported: null, whoopDays: [day(0, { from: 'whoop', hrMin: 1440 })] });
+assert.strictEqual(of(l, 'worn').value, 0);
+console.log('ok   badges: export days don\'t count as worn');

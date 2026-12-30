@@ -58,7 +58,7 @@
     { id: 'hHeart', group: 'healthspan', name: 'Calm Heart', icon: 'heart', kind: 'years', row: 'rhr', rule: 'Your resting heart rate takes years off your body age.', whoop: 'Zen Seeker' },
     { id: 'challenge', group: 'challenges', name: 'Team Challenge', icon: 'target', rule: 'Points from a WHOOP community challenge. Counted in WHOOP only.', whoop: 'Stars & Strides' },
     { id: 'allRound', group: 'other', name: 'All-Rounder', icon: 'target', rule: 'Each kind of activity you have logged at least once.', ours: true, whoop: 'Jack of All Trades', of: (ds) => new Set(acts(ds)).size },
-    { id: 'worn', group: 'other', name: 'Always On', icon: 'band', rule: 'A day with 20 hours or more recorded.', ours: true, of: count((d) => d.hrMin >= 1200) },
+    { id: 'worn', group: 'other', name: 'Always On', icon: 'band', rule: 'A day with 20 hours or more recorded.', ours: true, of: count((d) => d.from !== 'whoop' && d.hrMin >= 1200) }, // WHOOP's export has no wear time
   ];
   const acts = (ds) => ds.reduce((a, d) => a.concat((d.workouts || []).filter((w) => w.type && !/^(Other|Detected|Activity)\b/.test(w.type)).map((w) => kindOf(w.type))), []);
   const stride = (ctx) => (ctx.height ? ctx.height * 0.00414 : 0.76); // metres a step, a common rule of thumb
