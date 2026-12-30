@@ -9,7 +9,7 @@ let pw; try { pw = require('playwright'); } catch (e) { pw = require('/opt/node-
 const d = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), all = {};
 for (const k of ['hr', 'rr', 'motion', 'accel', 'temp', 'steps', 'sleep', 'activity', 'quality']) all[k] = (d[k] || []).sort((a, b) => a[0] - b[0]);
 const last = all.hr[all.hr.length - 1][0], now = arg('now') ? Date.parse(arg('now')) : last + 60000, shots = arg('shots'), age = Number(arg('age', 0));
-const SCREENS = ['today', 'outlook', 'sleep', 'sleepMore', 'recovery', 'recoveryMore', 'strain', 'strainMore', 'health', 'monitor', 'stress', 'healthspan', 'planner', 'trends', 'journal'];
+const SCREENS = ['today', 'outlook', 'sleep', 'sleepMore', 'recovery', 'recoveryMore', 'strain', 'strainMore', 'health', 'monitor', 'stress', 'healthspan', 'planner', 'trends', 'journal', 'activity'];
 (async () => {
   const exe = ['/opt/pw-browsers/chromium', '/usr/bin/google-chrome'].find((x) => fs.existsSync(x) && fs.statSync(x).isFile());
   const b = await pw.chromium.launch(exe ? { executablePath: exe, args: ['--no-sandbox'] } : {});
@@ -24,7 +24,11 @@ const SCREENS = ['today', 'outlook', 'sleep', 'sleepMore', 'recovery', 'recovery
   }, [all, age]);
   await p.goto('file://' + path.resolve(__dirname, '../index.html')); await p.clock.runFor(3000); await p.waitForTimeout(4000);
   for (const s of SCREENS) {
-    await p.evaluate((x) => { const q = document.body.appendChild(Object.assign(document.createElement('button'), { hidden: true })); q.dataset.tab = x; q.click(); q.remove(); }, s);
+    if (s === 'activity') { // opened by tapping one on Home, so there must be one
+      await p.evaluate(() => { const q = document.body.appendChild(Object.assign(document.createElement('button'), { hidden: true })); q.dataset.tab = 'today'; q.click(); q.remove(); }); await p.clock.runFor(1500);
+      const one = await p.$('#screen [data-act]'); if (!one) { console.log('\n## activity\nno activity recorded'); continue; }
+      await one.evaluate((q) => q.click());
+    } else await p.evaluate((x) => { const q = document.body.appendChild(Object.assign(document.createElement('button'), { hidden: true })); q.dataset.tab = x; q.click(); q.remove(); }, s);
     await p.clock.runFor(1500); await p.waitForTimeout(150);
     console.log('\n## ' + s + '\n' + (await p.innerText('#screen')).replace(/\s*\n\s*/g, ' | '));
     if (shots) { fs.mkdirSync(shots, { recursive: true }); await p.screenshot({ path: path.join(shots, s + '.png'), fullPage: true }); }

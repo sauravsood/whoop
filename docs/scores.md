@@ -8,7 +8,7 @@ Nothing here is WHOOP's code. WHOOP publishes which inputs it uses, the scales a
 | HRV | RMSSD asleep, more weight to deep sleep and later in the night | 5-minute windows every 30 seconds, waking left out, weighted average, [as WHOOP describes](https://community.whoop.com/t/hrv-extreme-spikes/6472/31); our weights: later windows up to 3 times the first, deep sleep up to double; beats over 20% or 200 ms off a 5-beat median dropped, windows with under 70% of their beats skipped. Resting heart rate uses the same weights, since WHOOP [weights it to the last deep sleep](https://www.whoop.com/thelocker/normal-resting-heart-rate-improve-fitness) | 6 clean windows across 2 h |
 | Sleep performance | Hours against need, consistency, efficiency (time to fall asleep counts as time in bed), high sleep stress; all thresholds (85/70, 80/70, 90/80, 1%/5%) | Weights 50/20/15/15. WHOOP's own screenshot (74%, 45%, 98%, 0%) shows 75; ours gives 76 | 80% of the night recorded |
 | Sleep consistency | Chance of being in the same state at the same time over four days; needs 3 nights in a row | Scaled like the Sleep Regularity Index (Phillips 2017) | 3 nights |
-| Sleep need | Usual need + strain + debt - naps | 7.6 h to start (editable), up to 1 h debt, up to 40 min for strain | Always |
+| Sleep need | Usual need + strain + debt - naps | 7.6 h to start (editable), up to 1 h debt (average shortfall of the last 7 nights, over at least 3), up to 40 min for strain | Always |
 | Sleep stages | Awake, light, deep (SWS), REM | Own model, see below | 80% of the night, 2 h or more |
 | Strain | 0 to 21, hard to climb at the top, whole day; words for light, moderate, strenuous, all out | Banister TRIMP above 30% of heart rate reserve, `21 * (1 - exp(-TRIMP / 110))`. Muscle load is not measured | Age set |
 | Heart rate zones | Shares of heart rate reserve: 40, 60, 70, 80, 90%. Zone time adds up logged and detected activities, not the whole day | | Age set |
@@ -90,3 +90,15 @@ Fixed rules, no AI. Hours, efficiency, stress asleep and consistency use the poo
 - Sleep debt shows from 15 minutes and holds back from 45.
 
 Your usual range is the average of the last 30 days give or take one standard deviation, from 4 earlier nights on. The range for light (45 to 55%) and awake (2 to 8%) before that is our spread around the single figures WHOOP gives (about 50% and 5%).
+
+## Bedtime
+
+Wake time, minus sleep need times the goal (100, 85 or 70%), minus the minutes in bed you usually aren't asleep. That last part is your own 30-day average, between 15 and 90 minutes. Until there are three nights, each missing one counts as 15 minutes plus the 5% awake WHOOP gives for adults, and the screen calls the bedtime an early estimate, because [WHOOP's planner asks for three days of sleep](https://www.whoop.com/au/en/thelocker/feature-update-whoop-app-sleep-planner/) first. If the bedtime is an hour or more earlier than usual, the screen says so and gives the bedtime for the next lower goal. WHOOP publishes no formula.
+
+## Shares of the night
+
+Each stage is a share of the time in bed. Lying still before falling asleep counts as awake, as it does in efficiency.
+
+## Steps
+
+The band keeps a running count. A day adds up its rises from midnight to midnight, leaving out rises faster than 5 a second plus 15, which would be a misread. How well the band itself counts is not checked.

@@ -166,4 +166,12 @@ t('usual range: nothing before four earlier days, then mean and spread without t
   const u = S.usual(ds, '2026-03-05', pick); near((u.lo + u.hi) / 2, 13, 0.01); assert.ok(u.hi < 17 && u.lo > 9);
   assert.strictEqual(S.usual(ds, '2026-03-05', pick, 5).hi, 18);
 });
+t('steps: a counter that drops out and comes back is not counted twice, a real walk in a gap is', () => {
+  const ds = S.dayStart(K) + 10 * 36e5, go = (l) => S.analyzeDay(K, { hr: [], rr: [], steps: l.map((q) => [ds + q[0] * 1000, q[1]]) }, {}).steps;
+  assert.strictEqual(go([[0, 270], [1, 272], [2, 0], [3, 274], [4, 275]]), 3); assert.strictEqual(go([[0, 100], [3600, 3100]]), 3000);
+});
+t('sleep debt: one short night weighs a third until there are three', () => {
+  const d = (n) => S.finalize(Array.from({ length: n }, (_, i) => ({ day: S.addDays(K, i), hrMin: 0, workouts: [], sleep: { bed: S.dayStart(S.addDays(K, i)), wake: S.dayStart(S.addDays(K, i)) + 4e7, asleep: 7.6 * 60 - 60, how: 'you', curve: [], ln5: [] } })), {}).pop().tonight.debt;
+  near(d(1), 20, 0.1); near(d(2), 40, 0.1); near(d(3), 60, 0.1); near(d(5), 60, 0.1);
+});
 console.log(n + ' passed');
