@@ -8,7 +8,7 @@ const { zip, EXPORT, CYC, SNAPSHOT } = require('./whoop-fixture.js');
 
 (async () => {
   await t('time zones as WHOOP writes them', () => {
-    assert.strictEqual(W.zone('UTC+05:30'), 330); assert.strictEqual(W.zone('UTC-05:00'), -300); assert.strictEqual(W.zone('UTC'), 0); assert.strictEqual(W.zone('UTCZ') ?? W.zone('Z'), 0);
+    assert.strictEqual(W.zone('UTC+05:30'), 330); assert.strictEqual(W.zone('UTC-05:00'), -300); assert.strictEqual(W.zone('UTC'), 0); assert.strictEqual(W.zone('UTCZ'), 0); assert.strictEqual(W.zone('Z'), 0); assert.strictEqual(W.zone('Mars'), null);
     assert.strictEqual(W.when('2026-11-02 23:10:00', 330).t, Date.UTC(2026, 10, 2, 17, 40));
   });
   await t('CSV with quotes, commas, CRLF and a byte-order mark', () => {
@@ -49,7 +49,7 @@ const { zip, EXPORT, CYC, SNAPSHOT } = require('./whoop-fixture.js');
     const c = W.merge(store, newer.records); assert.deepStrictEqual([c.added, c.changed], [0, 1]); assert.deepStrictEqual(c.days, ['2026-11-03']);
     const idx = W.index(store)['2026-11-03'];
     assert.strictEqual(idx.cycle.rec, 73); assert.strictEqual(idx.sleeps.length, 2); assert.strictEqual(idx.workouts.length, 1); assert.strictEqual(idx.journal.length, 2);
-    assert.deepStrictEqual(W.summary(store), { counts: { cycle: 3, sleep: 2, workout: 1, journal: 2, snapshot: 0 }, from: '2026-11-03', to: '2026-11-10' });
+    assert.deepStrictEqual(W.summary(store), { counts: { cycle: 3, sleep: 2, workout: 1, journal: 2, snapshot: 0, badges: 0 }, from: '2026-11-03', to: '2026-11-10' });
   });
   await t('bad rows are counted without quoting their values; other files are skipped', async () => {
     const r = await W.readExport([{ name: 'physiological_cycles.csv', bytes: Buffer.from(CYC + 'not a date,,UTC+05:30,1\n2026-11-12 23:00:00,,Mars time,2\n') }, { name: 'notes.csv', bytes: Buffer.from('a,b\n1,2\n') }]);
