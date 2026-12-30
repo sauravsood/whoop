@@ -11,7 +11,7 @@ assert.strictEqual(of(l, 'greenRun').value, 1, 'eight greens in a row count once
 assert.strictEqual(of(l, 'restful').value, 10);
 assert.strictEqual(of(l, 'allIn').value, 1);
 assert.strictEqual(of(l, 'sportRun').value, 6); assert.ok(of(l, 'sportRun').earned);
-assert.ok(!of(l, 'sportWalk').earned); assert.strictEqual(of(l, 'sportWalk').first, 5);
+assert.ok(!l.some((b) => b.id === 'sportWalk'), 'an activity never done stays hidden');
 assert.ok(!l.some((b) => b.id === 'sportOther'));
 assert.strictEqual(of(l, 'allRound').value, 1, 'detected activities have no kind');
 assert.ok(Math.abs(of(l, 'distance').value - 20 * 12000 * 180 * 0.00414 / 1000) < 1e-9);

@@ -4089,7 +4089,7 @@
   // Kinds of activity beyond the ones this app can log, as WHOOP's export names them.
   const MORE_SPORTS = ['Weightlifting', 'Stretching', 'Cold Shower', 'Sauna', 'Steam Room', 'Functional Fitness', 'Rock Climbing', 'Dog Walking', 'Golf', 'Paddle Tennis', 'Meditation'];
   const ALIAS = { Walking: 'Walk', Running: 'Run', 'Strength Trainer': 'Strength', 'Infrared Sauna': 'Sauna', Stretching: 'Stretching', Pickleball: 'Paddle Tennis', Padel: 'Paddle Tennis' };
-  const kindOf = (t) => ALIAS[t] || t;
+  const kindOf = (t) => { const c = window.StrapLog && window.StrapLog.canon ? window.StrapLog.canon(t) : t; return ALIAS[c] || ALIAS[t] || c; };
   const SPORT_ICON = { Walk: 'shoe', Run: 'run', Hiking: 'shoe', Strength: 'weight', Yoga: 'wave', Swimming: 'drop', Rowing: 'drop', Cycling: 'bolt', HIIT: 'flame', Dance: 'wave', Weightlifting: 'weight', 'Functional Fitness': 'weight', Stretching: 'wave', 'Cold Shower': 'drop', Sauna: 'temp', 'Steam Room': 'temp', Meditation: 'wave', 'Dog Walking': 'shoe', 'Rock Climbing': 'zhigh', Golf: 'target', 'Paddle Tennis': 'target', Tennis: 'target', Badminton: 'target' };
   const isGreen = (d) => d.recovery != null && d.recovery >= 67;
   const count = (f) => (ds) => ds.filter(f).length;
@@ -4148,7 +4148,7 @@
     // Days from WHOOP's own export, if any, come first; the band's days follow on from the last of them.
     const wd = ctx.whoopDays !== undefined ? ctx.whoopDays : (window.StrapWhoop && window.StrapWhoop.badgeDays && window.StrapWhoop.badgeDays()) || [];
     const lastW = wd.length ? wd[wd.length - 1].day : null, ds = lastW ? wd.concat(own.filter((d) => d.day > lastW)) : own;
-    return BADGES.concat(sports(ctx)).map((b) => {
+    const all = BADGES.concat(sports(ctx)).map((b) => {
       const o = { id: b.id, group: b.group, name: b.name, icon: b.icon, rule: b.rule, ours: !!b.ours, kind: b.kind || 'count' };
       if (o.kind === 'years') {
         const r = !h || h.age == null ? null : b.row ? (h.rows || []).find((x) => x.id === b.row) : { years: h.years };
@@ -4172,6 +4172,8 @@
       o.next = tiers[o.tier + 1] || null; o.first = tiers[0];
       return o;
     });
+    // As in WHOOP, an activity shows once it has been done at least once.
+    return all.filter((o) => o.group !== 'activities' || o.value > 0 || o.from || ctx.allSports);
   }
 
   // ---------- drawing ----------
