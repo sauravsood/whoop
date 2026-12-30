@@ -158,6 +158,9 @@ t('muscle load follows the sets when there are any', () => {
   const one = (sets, o) => { const d = S.analyzeDay(K, full, P, null, [Object.assign({ id: 1, type: 'Strength', start: S.dayStart(K) + 15 * H, end: S.dayStart(K) + 16 * H, sets }, o)]), e = S.finalize([d], P); return e[e.length - 1].workouts.find((a) => a.id === 1); };
   const x = 'Back squat', n = (k, s) => Array(k).fill(s), plain = one(undefined), hard = one(n(24, { x, r: 5, kg: 100 })), easy = one([{ x, r: 5, kg: 100 }].concat(n(23, { x, r: 5, kg: 40 })));
   near(plain.muscle, 5400, 1); near(hard.muscle, 24 * 270 / 0.7225, 1); assert.ok(easy.muscle < plain.muscle && hard.strain > plain.strain && easy.strain < plain.strain);
+  assert.ok(one(n(24, { x, r: 1, kg: 100 })).muscle < hard.muscle / 3, 'single lifts are less work than full sets');
+  const at = (k, kg) => S.analyzeDay(k, { hr: full.hr.map((q) => [q[0] + S.dayStart(k) - S.dayStart(K), q[1]]), rr: [] }, P, null, [{ id: 1, type: 'Strength', start: S.dayStart(k) + 15 * H, end: S.dayStart(k) + 16 * H, sets: n(20, { x, r: 5, kg }) }]), late = (gap) => S.finalize([at(S.addDays(K, -gap), 100), at(K, 80)], P)[1].workouts.find((a) => a.id === 1).muscle;
+  assert.ok(late(120) > 1.4 * late(30), 'a best from over 90 days ago no longer counts');
   near(one([{ x, r: 5, kg: 100 }]).muscle, 0.4 * 5400, 1); assert.ok(one(n(20, { x: 'Pull-up', r: 8, kg: 0, bw: true })).muscle > 0.9 * 20 * 270); assert.ok(isFinite(one([{ x, kg: 50 }, { x: 'Plank', s: 60 }]).strain));
 });
 t('monthly report: numbers per day and a readable PDF', () => {
