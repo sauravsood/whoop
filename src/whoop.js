@@ -236,7 +236,7 @@
       sleepPct: s.perf != null ? s.perf : y.perf != null ? y.perf : null, consistency: s.cons != null ? s.cons : null, efficiency: s.eff != null ? s.eff : null,
       inBed: s.inBed != null ? s.inBed : null, hoursPct: s.asleep != null && s.need ? Math.min(100, Math.round((100 * s.asleep) / s.need)) : null,
       kcal: y.kcal != null ? y.kcal : null, max: y.maxHr != null ? y.maxHr : null, steps: null, need: { total: s.need || 456, base: s.need || 456, debt: s.debt || 0, extra: 0, nap: 0 } };
-    if (s.onset != null || y.hrv != null) d.sleep = { bed: s.onset, wake: s.wake, hrv: y.hrv, rhr: y.rhr, resp: s.resp != null ? s.resp : y.resp, temp: y.temp, asleep: s.asleep != null ? s.asleep : y.asleep,
+    if (s.onset != null || y.hrv != null) d.sleep = { bed: s.onset, wake: s.wake, hrv: y.hrv, rhr: y.rhr, resp: s.resp != null ? s.resp : y.resp, temp: y.temp, spo2: y.spo2, asleep: s.asleep != null ? s.asleep : y.asleep,
       min: s.asleep != null ? { w: s.awake || 0, l: s.light || 0, d: s.deep || 0, r: s.rem || 0 } : null, how: 'whoop' };
     d.naps = w.sleeps.filter((x) => x.nap).map((x) => ({ start: x.onset, end: x.wake }));
     d.workouts = w.workouts.map((x) => ({ type: x.name || 'Activity', start: x.wStart, end: x.wEnd, strain: x.strain, kcal: x.kcal, from: 'whoop',

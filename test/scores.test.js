@@ -149,6 +149,16 @@ t('sleep consistency: same times 100, opposite times 0, three nights needed', ()
   near(S.consistencyOf([[-60, 400], [0, 460], [-60, 400], [0, 460]]), 83, 1);
 });
 t('strain target passes 10 at 34%, 14 at 67% and 17 at 100%', () => { assert.deepStrictEqual([34, 67, 100].map((r) => S.targetOf(r).mid), [10, 14, 17]); });
+t('blood oxygen is the middle of at least three readings in the sleep', () => {
+  const ds = S.dayStart(K), at = (h, v) => [ds + h * H, v], go = (oxygen) => S.analyzeDay(K, Object.assign({}, full, { oxygen }), P).sleep;
+  const s = go([at(-6, 80), at(2, 95), at(3, 97), at(4, 96)]); assert.strictEqual(s.spo2, 96); assert.strictEqual(s.oxN, 3);
+  assert.strictEqual(go([at(2, 95), at(3, 97)]).spo2, undefined);
+});
+t('zones by maximum heart rate change the zones and nothing else', () => {
+  const h = { 100: 600, 130: 600, 170: 600 }, a = S.strainOf(h, 50, 200, null, 0), b = S.strainOf(h, 50, 200, null, 0, true);
+  assert.deepStrictEqual(a.zones.map(Math.round), [10, 0, 0, 10, 0]); assert.deepStrictEqual(b.zones.map(Math.round), [10, 10, 0, 10, 0]);
+  assert.strictEqual(a.strain, b.strain); assert.deepStrictEqual(b.reserve, a.zones);
+});
 t('far-off breathing or skin temperature lowers recovery and never raises it', () => {
   const b = { hrv: { mean: 4, sd: 0.15 }, rhr: { mean: 55, sd: 2 }, resp: { mean: 14, sd: 0.5 } }, go = (x) => S.recoveryOf({ lnrmssd: 4, rhr: 55, resp: x }, b, null).score;
   near(go(14), 60, 3); assert.strictEqual(go(14.5), go(14)); assert.ok(go(16) < 40); assert.ok(go(12) < 40);

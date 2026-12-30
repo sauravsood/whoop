@@ -47,7 +47,8 @@
     const temp = [], steps = [];
     for (let q = ds - 6 * HOUR; q < end; q += 20000) temp.push([q, 34 + (o.temp || 0) + 0.2 * Math.sin(q / 5e6)]);
     for (let q = ds, n = 0; q < end; q += MIN) { const h = (q - ds) / HOUR; if (h > o.wake && h < 22.5) n += Math.round(r() * (o.pace || 18)); steps.push([q, n % 65536]); }
-    return { hr, rr, temp, steps };
+    const oxygen = []; for (let q = bed + 30 * MIN; q < wake; q += 20 * MIN) oxygen.push([q, 96 + Math.round((r() - 0.5) * 3)]);
+    return { hr, rr, temp, steps, oxygen };
   }
   function month(today, n) {
     const r = rng(7), days = {}, journal = {};
