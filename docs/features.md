@@ -70,6 +70,12 @@ Screens were compared with the App Store screenshots of 29 December 2026, WHOOP'
 | Stress trend was a daily average | B 5:04 | High, medium and low shares with high stress time |
 | Planner was a number in a box | C 0:26 | Timeline with bedtime, wake time and time in bed |
 
+| The night's heart rate had no hour before and after, and no dashed lines at bed and wake | A 2:00 | Added, minute by minute |
+| Sleep stress had no moon and shaded band, no hour before and after, and was hidden until stress had a baseline | A 3:52 | Added; the section always shows, with progress while it learns |
+| Time in bed and hours against need were not in the weekly trends | A 4:03 to 4:16 | Added; time in bed shows hours, WHOOP draws the times |
+
+The day's heart rate graph marks sleep and activities too. That is our choice, copied from the stress graph: no frame showed WHOOP's own.
+
 **Seen but not possible here:** the AI coach, Community, the alarm in the band, muscle load, and WHOOP's own videos and podcasts. **Not checked:** animations, and screens the videos skip.
 
 ## Outside review, 29 December 2026

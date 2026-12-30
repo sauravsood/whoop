@@ -13,7 +13,7 @@ Nothing here is WHOOP's code. WHOOP publishes which inputs it uses, the scales a
 | Strain | 0 to 21, hard to climb at the top, whole day; words for light, moderate, strenuous, all out | Banister TRIMP above 30% of heart rate reserve, `21 * (1 - exp(-TRIMP / 110))`. Muscle load is not measured | Age set |
 | Heart rate zones | Shares of heart rate reserve: 40, 60, 70, 80, 90%. Zone time adds up logged and detected activities, not the whole day | | Age set |
 | Strain target | Rises with recovery | 10 at 34%, 14 at 67%, 17 at 100%, plus or minus 1 | Recovery exists |
-| Stress | 0 to 3 from heart rate and HRV against a 14-day baseline; low under 1, medium under 2, high above | Normal curve, 1.5 is a usual waking moment, 15-minute mean; walking and exercise are left blank | 3 h of calm waking data on earlier days |
+| Stress | 0 to 3 from heart rate and HRV against a 14-day baseline; low under 1, medium under 2, high above | Normal curve, 1.5 is a usual waking moment, 15-minute mean; walking is left blank, activities count in the total day only | 3 h of calm waking data. On the first day that may be the day's own, marked as an early reading and left out of the sleep score |
 | Health monitor | Breathing rate, resting heart rate, HRV, skin temperature, usual range | Range is 1.5 SD either side of 30 days | 4 nights |
 | Body age, pace | The idea and most of the inputs | Everything else, see below | 21 nights in 30 days |
 | Journal impact | Yes days against no days, 90 days, 5 of each | Coloured only when beyond two standard errors | 5 + 5 days |
