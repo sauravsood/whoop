@@ -106,4 +106,4 @@ Every screen was gone over at iPhone size with one invented night (`#first`) and
 Gemini reviewed the rules in writing, without any health data.
 
 - **Used:** restorative sleep is held against you only once your own range is known; falling asleep in under five minutes is not praised, since it can also mean tiredness; wake time during the night is now a line of its own.
-- **Not used:** an 85% efficiency threshold (WHOOP publishes 90 and 80), and waiting longer than four nights for a range (WHOOP starts comparing after four).
+- **Not used:** an 85% efficiency threshold (WHOOP publishes 90 and 80), and waiting longer than four nights for a range (four is also where our recovery score starts).
