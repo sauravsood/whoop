@@ -15,9 +15,9 @@
   const whole = (d, today) => d && d.strain != null && d.day < today && d.hrMin >= 600; // a day with enough heart rate to compare
 
   // everything the month's charts need, as plain numbers
-  function monthData(all, mo, today) {
+  function monthData(all, mo, today, list) {
     const by = {}; all.forEach((d) => { by[d.day] = d; });
-    const keys = monthDays(mo), ds = keys.map((k) => by[k] || null), types = {}, weeks = [];
+    const keys = list || monthDays(mo), ds = keys.map((k) => by[k] || null), types = {}, weeks = [];
     keys.forEach((k, i) => {
       if (!i || !wday(k)) weeks.push({ from: +k.slice(8), low: 0, high: 0 });
       const w = weeks[weeks.length - 1]; w.to = +k.slice(8);
@@ -106,13 +106,18 @@
   }
   const INK = { good: '#12a150', mid: '#d99a00', low: '#d42a2a', strain: '#0b7fc4', sleep: '#7189a8' };
   const dayTicks = (keys) => keys.map((k, i) => [i, String(+k.slice(8))]).filter((q, i) => i % 7 === 0);
-  function monthDoc(c, rows) {
-    const m = monthData(c.all, c.mo, c.today), items = [{ h: 'Averages' }, { table: [['', 'This month', 'Month before']].concat(rows), w: [0.5, 0.25, 0.25] }], has = (v) => some(v).length, lab = dayTicks(m.keys);
+  function weekDoc(c, rows) {
+    const keys = [6, 5, 4, 3, 2, 1, 0].map((q) => c.S.addDays(c.today, -q));
+    return Object.assign(monthDoc(c, rows, keys), { title: 'Weekly report', sub: c.shortDay(keys[0]) + ' to ' + c.shortDay(c.today) + c.tag });
+  }
+  // week: the seven days of a weekly report, else the whole month
+  function monthDoc(c, rows, week) {
+    const m = monthData(c.all, c.mo, c.today, week), items = [{ h: 'Averages' }, { table: [week ? ['', 'Last 7 days', '7 days before'] : ['', 'This month', 'Month before']].concat(rows), w: [0.5, 0.25, 0.25] }], has = (v) => some(v).length, lab = week ? week.map((k, i) => [i, WD[wday(k)] + ' ' + +k.slice(8)]) : dayTicks(m.keys);
     if (has(m.recovery)) items.push({ h: 'Recovery each day, %' }, { bars: m.recovery, hi: 100, color: INK.good, colors: m.recovery.map((x) => (x == null ? null : x >= 67 ? INK.good : x >= 34 ? INK.mid : INK.low)), labels: lab });
     if (has(m.asleep)) items.push({ h: 'Hours asleep each night, with the sleep needed as a line' }, { bars: m.asleep, hi: Math.ceil(Math.max(8, ...some(m.asleep), ...some(m.need))), color: INK.sleep, line: m.need, labels: lab });
     if (has(m.strain)) items.push({ h: 'Strain each day, 0 to 21' }, { bars: m.strain, hi: 21, color: INK.strain, colors: m.short.map((s) => (s ? '#9cc3da' : INK.strain)), labels: lab }); if (m.short.some(Boolean)) items.push({ p: 'Lighter bars: under 10 hours recorded, or today.' });
     if (m.types.length) items.push({ h: 'Activities' }, { table: [['', 'Times', 'Total time', 'Average strain']].concat(m.types.slice(0, 20).map((t) => [t.name, String(t.count), c.hm(t.min), t.strain.length ? c.n1(mean(t.strain)) : '--'])), w: [0.4, 0.2, 0.2, 0.2] });
-    [['hrv', 'Heart rate variability by month, ms'], ['rhr', 'Resting heart rate by month, bpm']].forEach(([k, h]) => { const v = m.half.map((q) => q[k]), s = some(v); if (s.length >= 2) items.push({ h }, { type: 'line', bars: v, lo: Math.floor((Math.min(...s) - 3) / 5) * 5, hi: Math.ceil((Math.max(...s) + 3) / 5) * 5, color: INK.strain, labels: m.half.map((q, i) => [i, monthName(q.mo, { month: 'short' })]) }); });
+    if (!week) [['hrv', 'Heart rate variability by month, ms'], ['rhr', 'Resting heart rate by month, bpm']].forEach(([k, h]) => { const v = m.half.map((q) => q[k]), s = some(v); if (s.length >= 2) items.push({ h }, { type: 'line', bars: v, lo: Math.floor((Math.min(...s) - 3) / 5) * 5, hi: Math.ceil((Math.max(...s) + 3) / 5) * 5, color: INK.strain, labels: m.half.map((q, i) => [i, monthName(q.mo, { month: 'short' })]) }); });
     return { title: 'Monthly report', sub: monthName(c.mo) + c.tag, foot: c.foot, items };
   }
   // days: the last 180, rows: the table app.js already shows
@@ -123,6 +128,6 @@
     items.push({ h: 'About these numbers' }, { p: 'Worked out from a wrist band by an app its owner made, not by a medical device. Heart rate variability is RMSSD, and resting heart rate is the calm part of sleep. Strain and steps leave out today and days with under 10 hours recorded.' + (c.foreign ? ' Some days come from an import of WHOOP\'s own data export.' : '') });
     return { title: 'Health report', sub: c.date + c.tag, foot: c.foot, items };
   }
-  const api = { charts, pick, pdf, monthDoc, healthDoc, monthData, widthOf };
+  const api = { charts, pick, pdf, monthDoc, weekDoc, healthDoc, monthData, widthOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.StrapReport = api;
 })(typeof window !== 'undefined' ? window : this);
