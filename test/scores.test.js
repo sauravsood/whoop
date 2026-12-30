@@ -149,6 +149,10 @@ t('sleep consistency: same times 100, opposite times 0, three nights needed', ()
   near(S.consistencyOf([[-60, 400], [0, 460], [-60, 400], [0, 460]]), 83, 1);
 });
 t('strain target passes 10 at 34%, 14 at 67% and 17 at 100%', () => { assert.deepStrictEqual([34, 67, 100].map((r) => S.targetOf(r).mid), [10, 14, 17]); });
+t('averages count partly worn days, not the day in progress', () => {
+  const d = (n, hrMin, strain) => ({ day: S.addDays(K, -n), hrMin, strain, steps: strain * 100 }), w = S.week([d(3, 1400, 12), d(2, 300, 6), d(1, 20, 1), d(0, 700, 3)], K, K).now;
+  assert.deepStrictEqual([w.strain, w.steps], [{ v: 9, n: 2 }, { v: 900, n: 2 }]);
+});
 t('blood oxygen is the middle of at least three readings in the sleep', () => {
   const ds = S.dayStart(K), at = (h, v) => [ds + h * H, v], go = (oxygen) => S.analyzeDay(K, Object.assign({}, full, { oxygen }), P).sleep;
   const s = go([at(-6, 80), at(2, 95), at(3, 97), at(4, 96)]); assert.strictEqual(s.spo2, 96); assert.strictEqual(s.oxN, 3);
@@ -165,9 +169,9 @@ t('muscle load follows the sets when there are any', () => {
 });
 t('monthly report: numbers per day and a readable PDF', () => {
   const R = require('../src/report.js'), day = (n, o) => Object.assign({ day: '2026-06-' + String(n).padStart(2, '0'), hrMin: 1400, strain: 10, recovery: 70, need: { total: 480 }, sleep: { asleep: 420, hrv: 50, rhr: 55 }, workouts: [{ type: 'Run', start: 0, end: 36e5, strain: 9, zones: [10, 20, 20, 10, 0] }, { type: 'Sauna', recovery: true, start: 0, end: 9e5 }] }, o);
-  const m = R.monthData([day(1), day(8, { strain: 14 }), day(9, { hrMin: 300 }), { day: '2026-05-20', sleep: { hrv: 60, rhr: 50 } }], '2026-06', '2026-06-20');
-  assert.strictEqual(m.keys.length, 30); near(m.weekday[0].v, 12, 1e-9); assert.strictEqual(m.weekday[1].v, null, 'a short day stays out'); assert.ok(m.short[8] && !m.short[0]);
-  assert.deepStrictEqual(m.types.map((x) => [x.name, x.count, x.min]), [['Run', 3, 180]]); assert.deepStrictEqual(m.half.slice(-2).map((x) => x.hrv), [60, 50]); near(m.weeks[1].low, 100, 1e-9);
+  const m = R.monthData([day(1), day(8, { strain: 14 }), day(9, { hrMin: 300 }), day(16, { hrMin: 30, strain: 2 }), { day: '2026-05-20', sleep: { hrv: 60, rhr: 50 } }], '2026-06', '2026-06-20');
+  assert.strictEqual(m.keys.length, 30); near(m.weekday[0].v, 12, 1e-9); near(m.weekday[1].v, 10, 1e-9); assert.ok(m.short[15] && !m.short[8] && !m.short[0], 'a partly worn day counts, one with under an hour does not');
+  assert.deepStrictEqual(m.types.map((x) => [x.name, x.count, x.min]), [['Run', 4, 240]]); assert.deepStrictEqual(m.half.slice(-2).map((x) => x.hrv), [60, 50]); near(m.weeks[1].low, 100, 1e-9);
   const s = Buffer.from(R.pdf({ title: 'Zoë’s (30°)', sub: 'x', foot: 'f', items: [].concat(...Array(9).fill([{ h: 'A' }, { bars: [1, null, 3], hi: 4, color: '#112233', line: [2, 2, 2], labels: [[0, 'a']] }]), [{ table: [['a', 'b'], ['c', 'd']], w: [0.5, 0.5] }, { p: 'word '.repeat(80) }]) })).toString('latin1');
   assert.match(s, /^%PDF-1.4/); assert.match(s, /5a6feb9273/, 'accents and curly quotes are kept'); const n = Number(/\/Count (\d+)/.exec(s)[1]); assert.ok(n >= 2); assert.ok(!/NaN|undefined/.test(s));
   const at = Number(/startxref\n(\d+)/.exec(s)[1]); assert.strictEqual(s.slice(at, at + 4), 'xref'); s.slice(at).match(/\d{10} 00000 n/g).forEach((q, i) => assert.ok(s.slice(parseInt(q, 10)).startsWith(i + 1 + ' 0 obj')));
