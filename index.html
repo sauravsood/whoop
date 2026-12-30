@@ -2105,7 +2105,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 7; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 8; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -2244,7 +2244,7 @@
 
   // ---------- HRV ----------
   // rr rows: [t, ms, adjacentToPrevious]. A beat is rejected when it is outside
-  // 300 to 2000 ms or more than 20% off the median of the five beats around it.
+  // 300 to 2000 ms or more than 20%, or 200 ms, off the median of the five beats around it.
   const cleaned = new WeakMap(); // the same window is read for HRV and for breathing
   function cleanBeats(rows) {
     if (cleaned.has(rows)) return cleaned.get(rows);
@@ -2257,7 +2257,7 @@
         w[j] = v;
       }
       const h = w.length >> 1, m = w.length % 2 ? w[h] : (w[h - 1] + w[h]) / 2;
-      return Math.abs(r[1] - m) <= 0.2 * m;
+      return Math.abs(r[1] - m) <= Math.min(200, 0.2 * m);
     });
     cleaned.set(rows, res);
     return res;
@@ -2417,25 +2417,35 @@
     s.wakes = (st.slice(Math.max(0, on)).match(/w+/g) || []).length; // times awake after that
   }
 
-  // One HRV for the night. WHOOP says it weights slow wave sleep and the later
-  // part of the night; here later windows count up to three times as much as the
-  // first, and windows in deep sleep (or, without stages, the calmest third by
-  // heart rate) count up to double, by how much of the window was deep. Weighted median, so a few bad windows don't matter.
-  function nightHrv(ln, at, s) {
-    const hrs = s.curve.filter((x) => x != null), calm = quantile(hrs, 0.33), n = s.curve.length;
-    const rows = ln.map((v, k) => {
-      const i = at[k], st = s.stages && s.stages.slice(i * 10, i * 10 + 10);
-      const deep = st ? (st.split('d').length - 1) / 10 : s.curve[i] != null && s.curve[i] <= calm ? 1 : 0;
-      return [v, (0.5 + i / n) * (1 + deep)];
-    }).sort((a, b) => a[0] - b[0]);
-    const half = rows.reduce((a, x) => a + x[1], 0) / 2;
-    let sum = 0;
-    for (let k = 0; k < rows.length; k++) {
-      sum += rows[k][1];
-      if (sum > half) return rows[k][0];
-      if (sum === half) return (rows[k][0] + rows[k + 1][0]) / 2;
+  // HRV and resting heart rate for the night, the way WHOOP describes them:
+  // 5-minute windows moved on by 30 seconds through all of sleep, waking left
+  // out, and an average that counts deep sleep and later windows more. How much
+  // more is our choice: later windows up to three times the first, and up to
+  // double by how much of the window was deep (without stages, the calmest third).
+  function nightRest(s, rr, moved) {
+    const W5 = 5 * MIN, calm = quantile(s.curve.filter((x) => x != null), 0.33), all = rr.filter((r) => r[0] >= s.bed && r[0] < s.wake);
+    const ok = cleanBeats(all), N = all.length, P = [new Float64Array(N + 1), new Float64Array(N + 1), new Float64Array(N + 1), new Float64Array(N + 1)]; // clean beats, pairs, squares, time covered
+    for (let i = 0; i < N; i++) {
+      const pair = i && all[i][2] && ok[i] && ok[i - 1], d = pair ? all[i][1] - all[i - 1][1] : 0;
+      [ok[i] ? 1 : 0, pair ? 1 : 0, d * d, all[i][1]].forEach((v, k) => { P[k][i + 1] = P[k][i] + v; });
     }
-    return median(ln);
+    const h = [], v = []; let a = 0, e = 0;
+    for (let t = s.bed; t + W5 <= s.wake; t += MIN / 2) {
+      while (a < N && all[a][0] < t) a++;
+      while (e < N && all[e][0] < t + W5) e++;
+      const mid = Math.floor((t + W5 / 2 - s.bed) / W5), k = Math.round((t - s.bed) / (MIN / 2)), st = s.stages ? s.stages.slice(k, k + 10) : '', share = (c) => (st.split(c).length - 1) / 10;
+      if (share('w') > 0.5) continue;
+      const w = (0.5 + (t - s.bed) / (s.wake - s.bed)) * (1 + (st ? share('d') : s.curve[mid] != null && s.curve[mid] <= calm ? 1 : 0));
+      if (s.curve[mid] != null) h.push([s.curve[mid], w]);
+      if (moved[mid] && moved[mid][0] > 0.2 * moved[mid][1]) continue;
+      const g = (q) => P[q][e] - P[q][a], n = e - a; // skip windows with bad beats or beats missing
+      if (n >= 60 && g(0) >= 0.9 * n && g(1) >= 50 && g(3) >= 0.7 * W5) v.push([Math.sqrt(g(2) / g(1)), w, mid]);
+    }
+    const avg = (l) => { // odd windows are pulled in to 3 robust SDs of the median
+      const x = l.map((q) => q[0]), m = median(x), r = 3 * 1.4826 * median(x.map((q) => Math.abs(q - m))), sum = l.reduce((q, y) => q + y[1], 0);
+      return l.reduce((q, y) => q + y[1] * (r > 0 ? clamp(y[0], m - r, m + r) : y[0]), 0) / sum;
+    };
+    return { rhr: h.length ? avg(h) : null, hrv: v.length ? avg(v) : null, n: new Set(v.map((x) => x[2])).size };
   }
 
   // ---------- one day ----------
@@ -2485,7 +2495,6 @@
       if ((blk.how === 'band' ? labelled >= 0.8 : cov >= 0.8 && gap <= 30) && lab.length) {
         s.asleep = (len * lab.filter(Boolean).length) / lab.length;
       } else if (blk.how === 'you') s.asleep = len; // only the times you gave
-      if (cov >= 0.6 && len * cov >= 180) s.rhr = lowest5(b, blk.a, blk.b);
       if (cov >= 0.8 && gap <= 30) { addStages(s, hr, blk.how === 'band' ? blk.labels.slice(blk.a, blk.b) : null); if (s.early) s.latency = null; else if (s.lay && s.latency != null) s.latency += s.lay; }
       s.curve = [];
       for (let i = blk.a; i < blk.b; i += 5) { const v = b.m.slice(i, i + 5).filter((x) => x != null); s.curve.push(v.length ? Math.round(mean(v)) : null); }
@@ -2508,7 +2517,9 @@
       });
       s.windows = ln.length;
       // six clean windows spread over at least two hours, or it isn't the night
-      if (ln.length >= 6 && at[at.length - 1] - at[0] >= 24) { s.lnrmssd = nightHrv(ln, at, s); s.hrv = Math.exp(s.lnrmssd); s.resp = respFrom(psds); }
+      const night = nightRest(s, rr, moved);
+      if (cov >= 0.6 && len * cov >= 180 && night.rhr != null) s.rhr = night.rhr;
+      if (ln.length >= 6 && at[at.length - 1] - at[0] >= 24) { if (night.hrv) { s.hrv = night.hrv; s.lnrmssd = Math.log(night.hrv); } s.resp = respFrom(psds); }
       const temp = (data.temp || []).filter((x) => x[0] >= s.bed && x[0] < s.wake && x[1] > 25 && x[1] < 42).map((x) => x[1]);
       if (temp.length >= 600) s.temp = median(temp);
       out.sleep = s;
@@ -3292,7 +3303,7 @@
         (sample ? '' : '<div class="row"><button class="ghost" id="logAct">+ Add activity</button>' + (now ? '<button class="ghost" data-tab="plus">Start activity</button>' : '') + '</div>') + '</section>';
       if (now) {
         const bt = bedtime(d);
-        h += '<button class="card" data-tab="planner" style="display:block;color:#fff;text-align:left;font-weight:500"><div class="ch"><h2>Tonight\'s sleep</h2><span class="dimt" style="width:14px">' + ic('next') + '</span></div><div class="two"><div><div class="lab">Recommended bedtime</div><div class="num">' + (bt || '--') + '</div></div><div style="text-align:right"><div class="lab">Sleep needed</div><div class="num">' + (d.tonight ? hm(d.tonight.total) : '--') + '</div></div></div></button>';
+        h += '<button class="card" data-tab="planner" style="display:block;color:#fff;text-align:left;font-weight:500"><div class="ch"><h2>Tonight\'s sleep</h2><span class="dimt" style="width:14px">' + ic('next') + '</span></div><div class="two"><div><div class="lab">Recommended bedtime</div><div class="num">' + (bt || '--') + '</div></div><div style="text-align:right"><div class="lab">Needed tonight</div><div class="num">' + (d.tonight ? hm(d.tonight.total) : '--') + '</div></div></div></button>';
         const w = last(7), cnt = (f) => w.filter(f).length, goal = (n, v2, g, u) => '<div class="pg"><div><span>' + n + '</span><span><span class="num">' + v2 + '</span> <span class="dimt">/ ' + g + (u || '') + '</span></span></div><div class="bar"><i style="width:' + Math.min(100, (100 * v2) / g) + '%"></i></div></div>', J = sample ? sample.journal : journal;
         h += '<h3>My Plan</h3>' + card('Last 7 days', goal('Nights at 85% sleep performance', cnt((x) => x.sleepPct >= 85), 4) + goal('Minutes in heart rate zones 1-3', Math.round(w.reduce((a, x) => a + (zsum(x, 0, 3) || 0), 0)), 150) + goal('Strength activities', w.reduce((a, x) => a + (x.workouts || []).filter((q) => q.type === 'Strength').length, 0), 2) + goal('Journal days', cnt((x) => J[x.day] && Object.keys(J[x.day].answers).some((k) => k[0] !== '_')), 5));
       }
@@ -3326,10 +3337,10 @@
     },
     sleepMore() {
       const d = dayOf(view), s = d.sleep, t = (x) => { const e = new Date(x); return pad(e.getHours()) + ':' + pad(e.getMinutes()); };
-      let h = '<section class="card two"><div><div class="lab">Hours of sleep</div><div class="num">' + hm(s && s.asleep) + '</div></div><div style="text-align:right"><div class="lab">Sleep needed</div><div class="num">' + hm(d.need.total) + '</div></div></section>';
+      let h = '<section class="card two"><div><div class="lab">Hours of sleep</div><div class="num">' + hm(s && s.asleep) + '</div></div><div style="text-align:right"><div class="lab">Needed last night</div><div class="num">' + hm(d.need.total) + '</div></div></section>';
       if (s) {
         h += card('Sleep stages', hypnogram(s) + (s.min ? ['w', 'l', 'd', 'r'].map((c) => barRow(STAGE[c][0], STAGE[c][1], s.min[c], (100 * s.min[c]) / (s.stages.length / 2), Math.round((100 * s.min[c]) / (s.stages.length / 2)) + '%')).join('') + '<p class="note">Estimated from heart rate alone. Against sleep-lab recordings the method gets 68% of moments right.</p>' : ''));
-        h += '<section class="card rows" style="margin-top:0"><h2 style="padding-top:12px">The night</h2>' + row({ icon: 'moon', name: 'Time in bed', sub: clock(s.bed) + ' to ' + clock(s.wake), value: hm((s.wake - s.bed) / MIN) }) + mrow('restore', d) + row({ icon: 'clock', name: 'Time to fall asleep', value: s.latency == null ? '--' : words(s.latency) }) + row({ icon: 'sun', name: 'Wake events', value: s.wakes == null ? '--' : s.wakes }) + mrow('resp', d) + mrow('debt', d) + '</section>';
+        h += '<section class="card rows" style="margin-top:0"><h2 style="padding-top:12px">The night</h2>' + row({ icon: 'moon', name: 'Time in bed', sub: clock(s.bed) + ' to ' + clock(s.wake), value: hm((s.wake - s.bed) / MIN) }) + mrow('restore', d) + row({ icon: 'clock', name: 'Time to fall asleep', value: s.latency == null ? '--' : words(s.latency) }) + row({ icon: 'sun', name: 'Wake events', value: s.wakes == null ? '--' : s.wakes }) + mrow('resp', d) + mrow('debt', d, { name: 'Debt left for tonight' }) + '</section>';
         h += card('Heart rate asleep', chart({ name: 'Heart rate while asleep', type: 'line', color: COL.sleep, pts: s.curve.map((v, i) => ({ v, label: clock(s.bed + i * 5 * MIN), tip: v + ' bpm' })), ticks: [[0, clock(s.bed)], [s.curve.length - 1, clock(s.wake)]] }));
         if (d.sleepStress) h += card('Stress asleep', stressChart(d.sleepStress.curve, (i) => s.bed + i * 5 * MIN, [[0, clock(s.bed)], [s.curve.length - 1, clock(s.wake)]]));
       }
@@ -3464,7 +3475,7 @@
     const s = h.rows.slice().sort((a, b) => a.years - b.years), nm = { hours: 'hours of sleep', consistency: 'sleep consistency', steps: 'steps', easy: 'easy and moderate activity', hard: 'hard activity', strength: 'strength work', rhr: 'resting heart rate' }, b = s[0], w = s[s.length - 1];
     return '<b style="font-weight:600;font-size:15px">' + (h.pace == null ? 'Your starting point' : h.pace < 0.95 ? 'Slowing down' : h.pace > 1.05 ? 'Speeding up' : 'Steady') + '</b><p class="sub" style="color:#dfe3e6;margin-top:4px">' + (b.years < -0.05 ? 'Your ' + nm[b.id] + ' helps the most. ' : '') + (w.years > 0.05 ? 'Your ' + nm[w.id] + ' costs the most, so start there.' : 'Nothing is holding you back.') + '</p>';
   }
-  const needCard = (t, n) => '<section class="card rows" style="margin-top:0;padding-bottom:4px"><h2 style="padding-top:12px">' + t + '</h2>' + row({ icon: 'moon', name: 'Your usual need', value: hm(n.base) }) + row({ icon: 'clock', name: 'Sleep debt', value: '+' + hm(n.debt) }) + row({ icon: 'bolt', name: 'Strain', value: '+' + hm(n.extra) }) + row({ icon: 'sun', name: 'Naps', value: n.nap ? '−' + hm(n.nap) : hm(0) }) + row({ name: 'Total', value: hm(n.total) }) + '</section>';
+  const needCard = (t, n) => '<section class="card rows" style="margin-top:0;padding-bottom:4px"><h2 style="padding-top:12px">' + t + '</h2>' + row({ icon: 'moon', name: 'Your usual need', value: hm(n.base) }) + row({ icon: 'clock', name: 'Debt from earlier nights', value: '+' + hm(n.debt) }) + row({ icon: 'bolt', name: 'Strain', value: '+' + hm(n.extra) }) + row({ icon: 'sun', name: 'Naps', value: n.nap ? '−' + hm(n.nap) : hm(0) }) + row({ name: 'Total', value: hm(n.total) }) + '</section>';
   // The four overnight numbers with a usual range, and whether today is inside it.
   const vitalsOf = (d) => ['resp', 'rhr', 'hrv', 'temp'].map((k) => Object.assign({ k }, (d.vitals && d.vitals[k]) || {}));
   function zoneCard(z) {
