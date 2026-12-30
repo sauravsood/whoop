@@ -35,7 +35,12 @@
   .row { display:flex; gap:8px; margin-top:8px; }
   .row > * { flex:1; }
   .msg { border-radius:12px; padding:12px; font-size:14px; margin-bottom:12px; display:none; white-space:pre-line; }
-  .msg.show { display:block; }
+  .msg.show { display:block; position:relative; padding-right:44px; cursor:pointer; transition:opacity .4s; }
+  .msg.fade { opacity:0; }
+  .msg .x { position:absolute; top:0; right:0; width:44px; height:44px; padding:0; background:none; border-radius:12px; }
+  .msg .x::before, .msg .x::after { content:''; position:absolute; left:15px; top:21px; width:14px; height:2px; border-radius:2px; background:currentColor; transform:rotate(45deg); }
+  .msg .x::after { transform:rotate(-45deg); }
+  .msg .x { color:inherit; opacity:.75; }
   .msg.warn { background:#2a2312; color:#f5d79b; border:1px solid #5c4a1c; }
   .msg.bad { background:#2a1414; color:#ffc2c2; border:1px solid #5c2323; }
   .msg.good { background:#10261e; color:#a9f0d4; border:1px solid #1f5f48; }
@@ -150,7 +155,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '13';
+  const LOGKEY = 'strap.log.v1', VERSION = '14';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -159,11 +164,34 @@
     $('log').textContent = logLines.join('\n');
     try { localStorage.setItem(LOGKEY, JSON.stringify(logLines)); } catch (e) {}
   }
-  function msg(kind, text) {
-    const el = $('msg');
-    el.className = 'msg' + (text ? ' show ' + kind : '');
-    el.textContent = text || '';
+  // The banner. Good news fades by itself. A warning stays until what it is about is over
+  // (unmsg with its tag) or until it is closed, and once closed it does not come back for
+  // the same trouble. Good news never covers a warning about something else, and a warning
+  // that was covered by a newer one comes back when the newer one is over.
+  let shownTag = '', fadeTimer = 0; const closedTags = new Set(), warnings = new Map();
+  function hideMsg() {
+    clearTimeout(fadeTimer); shownTag = ''; $('msg').className = 'msg'; $('msg').textContent = '';
+    const next = [...warnings].filter(([tag]) => !closedTags.has(tag)).pop();
+    if (next) msg(next[1][0], next[1][1], next[0]);
   }
+  function msg(kind, text, tag, stay) {
+    const el = $('msg');
+    if (tag) { warnings.delete(tag); if (kind !== 'good') warnings.set(tag, [kind, text]); }
+    if (tag && closedTags.has(tag)) return;
+    if (kind === 'good' && /warn|bad/.test(el.className) && tag !== shownTag) return;
+    clearTimeout(fadeTimer); shownTag = tag || '';
+    el.className = 'msg show ' + kind; el.textContent = text;
+    const x = document.createElement('button');
+    x.className = 'x'; x.setAttribute('aria-label', 'Close this message');
+    el.appendChild(x);
+    if (kind === 'good' && !stay) fadeTimer = setTimeout(() => { el.classList.add('fade'); fadeTimer = setTimeout(hideMsg, 400); }, 6000);
+  }
+  function unmsg(tag) { closedTags.delete(tag); warnings.delete(tag); if (shownTag === tag) hideMsg(); }
+  $('msg').addEventListener('click', (e) => {
+    if (e.target.closest('a')) return;
+    if (shownTag) closedTags.add(shownTag);
+    hideMsg();
+  });
   // The button at the top right of every screen: the link, and how the sync is going.
   let linkText = 'Not connected', linkCls = '', syncText = '';
   function status(text, cls) { linkText = text; linkCls = cls || ''; pill(); }
@@ -233,8 +261,8 @@
   const loadSessions = () => sessionList;
   async function saveSession(s) {
     if (!sessionList.some((x) => x.id === s.id)) { sessionList.unshift(s); sessionList.sort((a, b) => b.id - a.id); }
-    try { await DB.saveSession(s); }
-    catch (e) { log('Could not save the session: ' + C.errText(e)); msg('warn', 'This phone would not save the session. Free up some storage, then reopen this page.'); }
+    try { await DB.saveSession(s); unmsg('save'); }
+    catch (e) { log('Could not save the session: ' + C.errText(e)); msg('warn', 'This phone would not save the session. Free up some storage, then reopen this page.', 'save'); }
   }
   // Older versions kept sessions in localStorage: move them over, then let go.
   const sessionsReady = (async () => {
@@ -299,7 +327,7 @@
   }
   function exportCsv() {
     const list = loadSessions();
-    if (!list.length) { msg('warn', 'Nothing to export yet.'); return; }
+    if (!list.length) { msg('good', 'Nothing to export yet.'); return; }
     let csv = 'session_start,time,kind,value\n';
     list.forEach((s) => {
       const id = new Date(s.start).toISOString();
@@ -378,7 +406,7 @@
   }
   // With a wrong clock the band records nothing by itself, so say it plainly.
   let clockBad = false;
-  const clockWarn = () => msg('warn', 'The band\'s clock is wrong and would not take the right time, so the band is not saving health data by itself. Put it on its charger for a minute, then open this page again.');
+  const clockWarn = () => msg('warn', 'The band\'s clock is wrong and would not take the right time, so the band is not saving health data by itself. Put it on its charger for a minute, then open this page again.', 'clock');
   function onBattery(b) {
     const cur = $('bat').textContent;
     const pct = b.battery != null ? b.battery + '%' : cur.replace(/ \(charging\)/, '');
@@ -481,7 +509,7 @@
     if (overtaken()) return;
     transport = link;
     const mine = band = new C.Band(transport, { log, onLive, onHello, onBattery,
-      onClock: (c) => { clockBad = c.known && !c.ok; if (clockBad) clockWarn(); },
+      onClock: (c) => { clockBad = c.known && !c.ok; if (clockBad) clockWarn(); else if (c.ok) unmsg('clock'); },
       onWrist: (on) => ($('wear').textContent = on ? '' : 'Band is off your wrist') });
     $('model').textContent = demo ? 'Simulated band' : transport.hrsOnly ? (dev.name || 'Heart rate band') : transport.profile.name;
     setMode(false); syncStatus('');
@@ -516,6 +544,7 @@
     try { p = await b.pair(holdMs); } finally { pairingNow = false; }
     log('Pairing result: ' + (p.ok ? 'ok' : p.reason));
     if (p.ok) {
+      unmsg('pair');
       if (!demo) setPaired(true);
       setMode(true); await showHistory(); pairFails = 0;
       if (p.hello && /^50\.43\./.test(p.hello.firmware)) {
@@ -549,7 +578,7 @@
   // One caller at a time, checks included: heart rate packets ask every second. After a
   // check that failed (no internet, no key), automatic calls wait
   // ten seconds, then twice as long each time, up to about five minutes.
-  let caughtUpAt = 0, gate = false, gateWait = 0, gateFails = 0, stalls = 0;
+  let caughtUpAt = 0, gate = false, gateWait = 0, gateFails = 0, stalls = 0, longSync = false, synced = 0;
   async function syncHistory(asked) {
     if (gate || (asked !== true && Date.now() < gateWait)) return null;
     gate = true;
@@ -568,9 +597,10 @@
     if (!cloud) { $('hist').textContent = 'waiting for the internet'; syncStatus('no internet'); return null; }
     if (!cloud.authorized) {
       $('hist').textContent = 'needs the cloud key'; syncStatus('Sync needs your key');
-      msg('warn', 'Stored history stays on the band until your cloud backup works. Open your private link once in Bluefy.');
+      msg('warn', 'Stored history stays on the band until your cloud backup works. Open your private link once in Bluefy.', 'cloud');
       return null;
     }
+    unmsg('cloud');
     if (histBusy || b.gone || b !== band) return null; // another call got here first
     gateWait = gateFails = 0; lastHist = Date.now();
     histBusy = true; lastMove = Date.now(); syncStatus('Syncing…'); $('history').disabled = true;
@@ -578,9 +608,8 @@
     try {
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
       $('hist').textContent = 'asking the band…';
-      if (!probe) msg('good', 'Syncing the band\'s stored history. The first time can take 10 to 20 minutes. Keep this page on screen until it says it is caught up. If it stops, open it again and it carries on.');
       log('History ' + (probe ? 'read-only check' : 'sync') + ' started.');
-      const t0 = Date.now(); let shown = 0; spent = { n: 0, phone: 0, cloud: 0 };
+      const t0 = Date.now(); let shown = 0, long = false; spent = { n: 0, phone: 0, cloud: 0 };
       h = await b.syncHistory({
         probe, save: keep,
         onRange: (r) => { log('Band backlog: ' + JSON.stringify(r)); uploadLog(); },
@@ -589,11 +618,22 @@
           lastMove = Date.now(); syncStatus(o.part ? 'Syncing ' + Math.floor(o.part * 100) + '%' : 'Syncing…');
           if (Date.now() - shown < 500) return;
           shown = Date.now();
+          // Only a long one gets a banner. For the rest, the line at the top says enough.
+          const ran = (Date.now() - t0) / 1000, left = o.part ? ran * (1 - o.part) / o.part : null;
+          if (!probe && (long || (ran > 8 && (left != null ? left > 60 : ran > 60)))) {
+            long = longSync = true;
+            const min = left == null ? 0 : Math.ceil(left / 60);
+            msg('good', 'Catching up on what your band stored' + (min ? ', about ' + (min > 1 ? min + ' minutes' : 'a minute') + ' left' : '') + '. Keep this page open. If it stops, open it again and it carries on.', 'sync', true);
+          }
           $('hist').textContent = (o.part ? Math.floor(o.part * 100) + '%, ' : '') + (o.records ? o.records.toLocaleString() + ' health records' + (o.newest ? ', up to ' + when(o.newest) : '') : 'saving the band\'s own logs');
         },
       });
       if (h.result === 'probed') probed = true;
+      const hushed = closedTags.has('sync');
+      unmsg('sync'); // over, whatever the result
       const more = h.result === 'complete' && h.packets > 300; // another round follows at once
+      if (/^(complete|empty|probed)$/.test(h.result)) unmsg('syncwarn');
+      synced += h.records || 0;
       syncStatus(more ? 'Syncing…' : h.result === 'complete' || h.result === 'empty' ? 'caught up' : h.result === 'probed' ? '' : 'Sync stopped');
       if (h.result === 'complete' && h.packets <= 300) caughtUpAt = Date.now();
       lastHist = Date.now(); withheld = h.result === 'withheld' || h.result === 'refused' || h.result === 'unsaved';
@@ -608,19 +648,21 @@
         msg('good', 'Check done. The band kept everything, and the result is in your database. You can close this page.');
       } else if (h.result === 'withheld' || h.result === 'refused') {
         $('hist').textContent = 'held back by the band';
-        msg('warn', 'The band said yes but sent none of its stored history. Live heart rate and HRV still record while this page is open.');
+        msg('warn', 'The band said yes but sent none of its stored history. Live heart rate and HRV still record while this page is open.', 'syncwarn');
       } else if (h.result === 'storage' || h.result === 'unsaved') {
         $('hist').textContent = 'stopped, band kept its data';
-        msg('warn', 'The sync stopped because a batch could not be stored safely. The band was not told to erase it, so it will be offered again.');
-      } else if (h.result === 'complete' && h.packets && !h.records) {
+        msg('warn', 'The sync stopped because a batch could not be stored safely. The band was not told to erase it, so it will be offered again.', 'syncwarn');
+      } else if (h.result === 'complete' && h.packets && !h.records && !synced) {
         $('hist').textContent = 'caught up, no health records yet';
         msg('good', 'Caught up. Everything the band held is saved: ' + h.packets.toLocaleString() + ' log entries, and no heart rate or sleep records so far.');
-      } else if (h.records > 60) {
-        msg('good', 'Caught up ' + h.records.toLocaleString() + ' stored records from the band' + (h.result === 'complete' ? '.' : '. The rest follows on the next sync.'));
+      } else if (h.result === 'complete' && !more) {
+        if (longSync && synced) msg('good', 'All caught up: ' + synced.toLocaleString() + ' records saved.');
       }
+      if (more && hushed) closedTags.add('sync'); // closed once is closed for the next round too
+      if (!more) { longSync = false; synced = 0; }
       if (clockBad) clockWarn();
       uploadLog(); syncNow(); uploadSurvey();
-    } catch (e) { log('History error: ' + C.errText(e)); syncStatus('Sync stopped'); showHistory(); }
+    } catch (e) { unmsg('sync'); log('History error: ' + C.errText(e)); syncStatus('Sync stopped'); showHistory(); }
     histBusy = false;
     if (reloadDue) { reloadDue = false; checkVersion(); } $('history').disabled = false;
     // The band can call it done, or pause, with more still waiting: go again until little comes.
@@ -677,7 +719,7 @@
         // The link can drop while pairing; that ends with working heart rate only after a reconnect.
         if (band.gone) { lastErr = new Error('Link dropped'); if (!more(n)) break; log('Reconnecting on heart rate only.'); status('Reconnecting…'); await C.sleep(1500); continue; }
         connecting = false; fails = 0; noBand = false; keepAwake();
-        if ($('msg').textContent.startsWith('Looking for your band')) msg('', '');
+        unmsg('find');
         if (!session) newSession();
         uploadLog();
         return;
@@ -686,7 +728,7 @@
         if (id !== linkId) return;
         if (n < 11 || n % 10 === 0) log('Attempt ' + n + ' failed: ' + C.errText(e));
         if (transport) transport.disconnect();
-        if (quiet && !told && Date.now() - since > 60000) { told = true; msg('warn', 'Looking for your band. Keep it charged and close to the phone. This page keeps trying by itself, and catches up as soon as it finds it.'); uploadLog(); }
+        if (quiet && !told && Date.now() - since > 60000) { told = true; msg('warn', 'Looking for your band. Keep it charged and close to the phone. This page keeps trying by itself, and catches up as soon as it finds it.', 'find'); uploadLog(); }
         if (!more(n)) break;
         if (wantConnected) { status(quiet ? 'Connecting…' : 'Trying again…'); await pause(quiet && n < 5 ? 700 : n > 40 ? 30000 : Math.min(10000, 1500 * n)); }
         // Minutes without a band: let the phone's screen go off, and look less often.
@@ -717,7 +759,7 @@
     // Already looking for this same band: a tap just means "now".
     if (connecting && dev === device && !demo && wantConnected) { hurry = true; return; }
     if (connecting) { linkId++; connecting = false; }
-    msg('', '');
+    ['find', 'pair', 'sync'].forEach(unmsg);
     status('Connecting…');
     demo = dev === 'demo'; wantConnected = true; stopped = false;
     log('--- New connection, app v' + VERSION + ', ' + navigator.userAgent);
@@ -730,11 +772,11 @@
   }
   function explain(e) {
     if (e.name === 'NotFoundError') {
-      msg('warn', 'No band picked. Keep the band charged and next to the phone, then tap Connect band again.');
+      msg('warn', 'No band picked. Keep the band charged and next to the phone, then tap Connect band again.', 'find');
     } else if (e.name === 'SecurityError' || e.name === 'NotAllowedError') {
-      msg('bad', 'Bluetooth permission was blocked. Allow Bluetooth for Bluefy in iPhone Settings > Bluefy, then try again.');
+      msg('bad', 'Bluetooth permission was blocked. Allow Bluetooth for Bluefy in iPhone Settings > Bluefy, then try again.', 'find');
     } else {
-      msg('bad', 'The app tried every route and could not get heart rate from the band.\nOpen the log at the bottom, tap Share log, and send it to Claude. It shows exactly where it stopped.');
+      msg('bad', 'The app tried every route and could not get heart rate from the band.\nOpen the log at the bottom, tap Share log, and send it to Claude. It shows exactly where it stopped.', 'find');
     }
   }
   function onDisconnected() {
@@ -897,6 +939,7 @@
     other = false;
     // Tries in the background can make Bluefy's picker fail, so they stop first.
     if (picking && Date.now() - picking < 5000) return; // a double tap
+    unmsg('find');
     log('Opening the band picker' + (connecting ? ', which stops the search that was running.' : '.'));
     const me = picking = Date.now();
     if (connecting) {
@@ -906,7 +949,7 @@
     try { const d = await pickDevice(); if (picking === me) picking = 0; d._ready = true; await start(d); }
     catch (e) {
       log('Picker: ' + C.errText(e));
-      if (e === 2 || (e && e.name === 'NotFoundError')) { msg('', ''); status('Not connected'); } else explain(e || new Error('unknown')); // closed without a pick
+      if (e === 2 || (e && e.name === 'NotFoundError')) { unmsg('find'); status('Not connected'); } else explain(e || new Error('unknown')); // closed without a pick
     } finally { if (picking === me) picking = 0; linkState(); }
   };
   $('reconnect').onclick = async () => { if (device) start(device); };
@@ -914,21 +957,23 @@
   $('other').onclick = () => { other = true; $('connect').onclick(); };
   $('demo').onclick = () => start('demo');
   $('disconnect').onclick = stop;
-  $('newSession').onclick = () => { newSession(); msg('good', 'New session started.'); setTimeout(() => msg('', ''), 2500); };
+  $('newSession').onclick = () => { newSession(); msg('good', 'New session started.'); };
   $('export').onclick = exportCsv;
   $('pair').onclick = async () => {
     if (!band || band.gone || pairingNow || !transport || transport.hrsOnly) return;
+    unmsg('pair'); // you asked, so say it again even if it was closed before
     if (!$('pair').dataset.armed) {
       $('pair').dataset.armed = '1'; $('pair').textContent = 'Lights are blue, pair now';
-      msg('warn', 'Do this once. It lets the band hand over what it recorded while Bluefy was closed.\n1. Take the band off and tap the top firmly, 5 to 8 times, until its lights flash blue.\n2. Tap "Lights are blue, pair now".\n3. Tap Pair if the iPhone asks.\nThe link may drop. If it does, heart rate comes back by itself.');
+      msg('warn', 'Do this once. It lets the band hand over what it recorded while Bluefy was closed.\n1. Take the band off and tap the top firmly, 5 to 8 times, until its lights flash blue.\n2. Tap "Lights are blue, pair now".\n3. Tap Pair if the iPhone asks.\nThe link may drop. If it does, heart rate comes back by itself.', 'pair');
       return;
     }
     delete $('pair').dataset.armed; $('pair').textContent = 'Unlock stored history';
-    msg('warn', 'Pairing… this can take 30 seconds. Tap Pair if the iPhone asks.');
+    msg('warn', 'Pairing… this can take 30 seconds. Tap Pair if the iPhone asks.', 'pair', true);
     log('Pairing asked for by you.');
     const p = await runPairing(band, 30000);
-    if (p.ok && !$('msg').textContent.startsWith('Check done')) msg('good', 'Unlocked. This is needed only once.');
-    else if (!p.ok) msg('warn', 'The band did not accept pairing (' + p.reason + '). Heart rate keeps working without it.');
+    closedTags.delete('pair'); // closing "Pairing" must not hide how it ended
+    if (p.ok && !$('msg').textContent.startsWith('Check done')) msg('good', 'Unlocked. This is needed only once.', 'pair');
+    else if (!p.ok) msg('warn', 'The band did not accept pairing (' + p.reason + '). Heart rate keeps working without it.', 'pair');
     uploadLog();
   };
   $('shareLog').onclick = () => {
