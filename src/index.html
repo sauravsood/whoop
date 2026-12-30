@@ -181,6 +181,8 @@
     $('log').textContent = logLines.join('\n');
     try { localStorage.setItem(LOGKEY, JSON.stringify(logLines)); } catch (e) {}
   }
+  // Other parts of the app (WHOOP history) log through this event: counts only, never values.
+  window.addEventListener('strap:log', (e) => log(String(e.detail || '').slice(0, 300)));
   // The banner. Good news fades by itself. A warning stays until what it is about is over
   // (unmsg with its tag) or until it is closed, and once closed it does not come back for
   // the same trouble. Good news never covers a warning about something else, and a warning

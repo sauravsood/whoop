@@ -22,7 +22,7 @@
       if (!d.hrMin && !d.sleep) return;
       const s = d.sleep; if (by[d.day] && !s && d.hrMin < 60) return;
       by[d.day] = { day: d.day, whoop: false, open: d.day === c.today, sleepPct: d.sleepPct == null ? null : d.sleepPct, recovery: d.recovery == null ? null : d.recovery, strain: d.strain == null ? null : d.strain, rhr: s ? s.rhr : null, hrv: s && s.lnrmssd != null ? Math.exp(s.lnrmssd) : null,
-        maxHr: d.peak || d.max || null, asleep: s ? s.asleep : null, inBed: s ? (s.wake - s.bed) / 6e4 : null, acts: (d.workouts || []).map((a) => ({ name: NAMES[a.type] || a.type || 'Activity', icon: a.type, recovery: a.recovery, strain: a.recovery ? null : a.strain, min: (a.end - a.start) / 6e4, zones: a.zones || [0, 0, 0, 0, 0], volume: a.volume })) };
+        maxHr: d.peak || d.max || null, asleep: s ? s.asleep : null, inBed: s ? (s.wake - s.bed) / 6e4 : null, acts: (d.workouts || []).map((a) => ({ name: NAMES[a.type] || a.type || 'Activity', icon: a.type, recovery: a.recovery, strain: a.recovery ? null : a.strain, min: (a.end - a.start) / 6e4, zones: a.zones || [0, 0, 0, 0, 0], volume: a.vol })) };
     });
     return Object.keys(by).sort().map((k) => by[k]);
   }
