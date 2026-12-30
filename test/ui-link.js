@@ -73,8 +73,7 @@ const assert = require('assert');
     scene('reopening the page reconnects and catches up without a tap', { historyLocked: false, historyRecords: 100, mtu: 185 }, async (page, txt) => {
       await page.waitForTimeout(1500); await page.click('#pair'); await page.click('#pair'); await page.waitForTimeout(3000);
       await page.addInitScript(() => { window.known = true; });
-      await page.reload(); await page.waitForTimeout(5000); await live(txt);
-      assert.strictEqual(await page.evaluate(() => window.simFlash.trim), 100);
+      await page.reload(); await page.waitForFunction(() => window.simFlash.trim === 100, null, { timeout: 30000 }); await live(txt);
     }),
     scene('opening the page while Bluetooth refuses at first: keeps trying, then syncs, no tap', { historyLocked: false, historyRecords: 100, mtu: 185 }, async (page, txt) => {
       await page.waitForTimeout(1500); await page.click('#pair'); await page.click('#pair'); await page.waitForTimeout(3000);
