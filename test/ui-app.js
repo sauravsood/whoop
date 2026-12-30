@@ -93,6 +93,7 @@ const OUT = process.env.SHOTS || '/tmp';
   // One night still reads as an analysis; more nights bring your own range.
   const ready = (q) => q.waitForFunction(() => /\d/.test(document.querySelector('.dial .n').textContent), null, { timeout: 30000 });
   p = await open('#first'); await ready(p);
+  await go(p, 'profile'); await fits(p, 'profile, first night'); await go(p, 'review'); await fits(p, 'review, first night');
   await go(p, 'stress'); const xs = await p.textContent('#screen'); assert.match(xs, /Learning/); assert.match(xs, /3\.0/, 'the chart frame shows while learning'); assert.ok(!/vs\. typical/.test(xs), 'no typical day is made up');
   await go(p, 'sleepMore'); assert.match(await p.textContent('.nr'), /Helped|Room to improve|Held you back/); assert.match(await p.textContent('.nr'), /After 4 earlier nights/);
   await go(p, 'sleep'); let x1 = await p.textContent('#screen'); assert.match(x1, /Typical for adults/); assert.match(x1, /start with your second day/);
@@ -100,6 +101,8 @@ const OUT = process.env.SHOTS || '/tmp';
   await p.click('[data-stage="d"]'); assert.ok(!(await p.$('.sr.on')), 'a second tap closes it');
   p = await open('#sample'); await ready(p);
   await go(p, 'stress'); x1 = await p.textContent('#screen'); assert.match(x1, /Total day.*Non activity.*Sleep/s); assert.match(x1, /vs\. typical/); await p.click('[data-how]'); assert.ok(!(await p.$('.how')), 'How it works can be hidden'); await p.click('[aria-label="Stress settings"]'); await p.click('[data-sset="how"]'); await p.click('[data-sset="all1"]'); await fits(p, 'stress settings'); await p.click('[data-back]'); assert.ok(await p.$('.how'), 'and shown again'); assert.match(await p.textContent('#screen'), /vs\. your last \d+ days/);
+  await go(p, 'profile'); x1 = await p.textContent('#screen'); assert.match(x1, /Highlights.*Streaks.*Notable stats.*Activity Summary/s); const t0 = await p.textContent('.pfT'); await p.click('[data-prof="act:1"]'); assert.ok(parseInt(await p.textContent('.pfT'), 10) < parseInt(t0, 10), 'a month has fewer activities'); await p.click('[data-prof="act:all"]'); await fits(p, 'profile');
+  await go(p, 'review'); assert.strictEqual((await p.$$('.pfP')).length, 5); assert.match(await p.textContent('.pfV'), /Sleep\s*Highlights.*Recovery\s*Highlights.*Strain\s*Highlights.*Healthspan/s); await fits(p, 'year in review');
   await go(p, 'sleep'); x1 = await p.textContent('#screen'); assert.match(x1, /Typical range/); assert.strictEqual((await p.$$('.veil')).length, 2, 'bed and wake lines on the heart rate'); assert.match(x1, /High sleep stress/); assert.match(x1, /on average/); assert.ok((await p.$$('.wk')).length >= 4, 'weekly trends');
   // the trend view: another period, another metric, days by level
   await p.click('.wk[data-metric="sleepPct"]'); await p.click('[data-span="M"]'); const r0 = await p.textContent('.rg span'); await p.click('[data-shift="1"]'); assert.notStrictEqual(await p.textContent('.rg span'), r0);

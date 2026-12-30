@@ -302,13 +302,31 @@
   .wsays { display:block; width:100%; text-align:left; color:var(--txt); } .wsays h3 { margin:0 0 6px; font-size:13px; letter-spacing:1px; text-transform:uppercase; color:var(--dim); } .wsays .q { display:flex; justify-content:space-between; padding:5px 0; }
   .wsnap .q, .wact .q { display:flex; justify-content:space-between; gap:12px; padding:6px 0; } .wsnap h3 { margin:14px 0 2px; font-size:12px; letter-spacing:1px; text-transform:uppercase; color:var(--dim); } .wact .bar { margin:0 0 6px; }
 
+  /* Profile and Year in Review (src/profile.js) */
+  .pfTop { text-align:center; margin:4px 0 20px; } .pfI { width:76px; height:76px; margin:0 auto 10px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:linear-gradient(135deg,#9df3cf,#58c9a4); color:#0d1a16; font-size:26px; font-weight:700; } .pfI svg { width:34px; height:34px; } .pfTop h2 { font-size:20px; letter-spacing:0; text-transform:none; margin:0 0 16px; }
+  .pfK { display:grid; grid-template-columns:1fr 1fr; gap:8px; text-align:left; } .pfK > div { display:flex; align-items:center; gap:10px; font-size:13px; color:#c5cbcf; justify-content:center; } .pfK b { display:block; color:#fff; font-size:12px; margin-bottom:2px; }
+  .pfM { position:relative; flex:none; width:40px; height:40px; display:inline-flex; align-items:center; justify-content:center; } .pfM > svg:first-child { position:absolute; inset:0; width:100%; height:100%; fill:none; stroke:currentColor; stroke-width:1.4; opacity:.75; } .pfM .i { width:19px; height:19px; }
+  .pfAge { display:flex; align-items:center; gap:16px; width:100%; text-align:left; color:#fff; } .pfAge canvas { width:84px; height:84px; margin:-6px; } .pfAge > span { flex:1; } .pfAge b { display:block; font-size:32px; line-height:36px; } .pfAge em, .pfY em { display:block; font-style:normal; font-weight:500; font-size:13px; color:#c5cbcf; } .pfAge > .i, .pfY > .i { width:16px; height:16px; color:var(--dim); }
+  .pfY { position:relative; display:block; width:100%; text-align:left; color:#fff; background:linear-gradient(120deg,#16333f,#2b2a55 70%,#43306b); } .pfY b { display:block; font-size:19px; margin:4px 0 2px; } .pfY > .i { position:absolute; right:16px; top:50%; margin-top:-8px; }
+  .pfC .seg { margin-bottom:18px; } .pfB { width:100%; margin-top:16px; }
+  .pf3 { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; text-align:center; } .pf3 .ring { width:84px; height:84px; margin:0 auto 10px; } .pf3 .v { font-size:22px; } .pf3 .v small { font-size:13px; } .pf3 b { display:block; font-size:13px; font-weight:600; } .pf3 em { display:block; font-style:normal; font-size:12px; color:#aab2b7; margin-top:3px; min-height:15px; } .pfR .pfM { margin-bottom:6px; } .pfR b { font-size:15px; }
+  .pfL { display:flex; align-items:center; gap:10px; margin:22px 0 14px; font-size:11px; letter-spacing:1.2px; text-transform:uppercase; color:#aab2b7; } .pfL::after { content:''; flex:1; height:1px; background:rgba(255,255,255,.12); }
+  .pfS { display:flex; align-items:center; gap:12px; padding:14px 0; border-bottom:1px solid rgba(255,255,255,.08); } .pfC .pfS:last-child { border-bottom:0; padding-bottom:2px; } .pfN { flex:1; font-size:15px; font-weight:500; min-width:0; } .pfN em { display:block; font-style:normal; font-size:12px; color:#aab2b7; margin-top:2px; } .pfN i { font-style:normal; } .pfN i.up { color:#00f19f; } .pfS > .num { font-size:24px; white-space:nowrap; } .pfS small { font:500 13px "Strap Text"; color:#aab2b7; margin-left:5px; } .pfW { font:700 18px "Strap Text"; }
+  .pfT { font-size:30px; line-height:34px; } .pfH { display:flex; justify-content:space-between; margin:20px 0 4px; font-size:11px; color:#c5cbcf; } .pfA { padding:14px 0; border-bottom:1px solid rgba(255,255,255,.08); } .pfA > div { display:flex; align-items:center; gap:9px; margin-bottom:10px; } .pfA .i { width:22px; height:22px; } .pfA b { font-size:12px; } .pfA .num { font-size:16px; color:#aab2b7; } .pfA strong { margin-left:auto; } .pfA strong.num { color:#2ea3ef; font-size:19px; }
+  .pfA > i { display:block; height:8px; border-radius:4px; overflow:hidden; background:repeating-linear-gradient(-55deg,rgba(255,255,255,.13) 0 2px,transparent 2px 6px); } .pfA u { display:block; height:100%; border-radius:4px; background:#0093e7; }
+  .pfV { display:flex; gap:12px; overflow-x:auto; scroll-snap-type:x mandatory; margin:0 -16px 10px; padding:0 16px; scrollbar-width:none; } .pfV::-webkit-scrollbar { display:none; } .pfP { position:relative; flex:0 0 calc(100% - 14px); scroll-snap-align:center; border-radius:14px; padding:22px 18px 18px; box-sizing:border-box; overflow:hidden; background:linear-gradient(180deg,#0d1113,#101c22 55%,#1d3a49); } .pfP.a { background:linear-gradient(180deg,#0d1113 30%,#1c1b38 70%,#332a63); } .pfP.r { background:linear-gradient(180deg,#0d1113,#10210f 55%,#1a4a15); } .pfP.t { background:linear-gradient(180deg,#0d1113,#0c1f2c 55%,#0a3f63); } .pfP.h { background:linear-gradient(180deg,#0d1113 40%,#0f2f38); }
+  .pfQ { display:flex; justify-content:space-between; align-items:flex-start; min-height:52px; } .pfQ h2 { font-size:19px; line-height:25px; letter-spacing:0; text-transform:none; } .pfQ .num { font-size:22px; font-style:italic; color:#7f9dff; } .pfP.a .pfQ .num { position:absolute; left:18px; top:18px; } .pfP.a .pfQ { padding-top:88px; margin-bottom:18px; } .pfO { position:absolute; right:-28px; top:-26px; width:200px; height:200px; } .pfO canvas { width:200px; height:200px; } .pfO > span { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; } .pfO b { display:block; font-size:28px; line-height:31px; } .pfO .lab { font-size:9px; line-height:14px; } .pfO em { font-style:normal; font-size:11px; color:#00f19f; }
+  .pfBox { margin:18px 0 8px; padding:16px 6px 12px; border-radius:10px; background:rgba(255,255,255,.05); } .pfP .pfS { margin-top:9px; padding:9px 12px; border:1px solid rgba(255,255,255,.08); border-radius:9px; background:rgba(255,255,255,.04); }
+  .pfH2 { display:flex; align-items:center; justify-content:space-between; margin:14px -18px 18px 0; } .pfH2 p { margin:0 0 11px; font-size:12px; font-weight:600; } .pfH2 p b { display:block; font-size:19px; line-height:22px; } .pfH2 p.on b { font-size:30px; line-height:33px; } .pfD { width:112px; height:220px; }
+  .pfX { margin:16px 0 4px; font-size:13px; } .pfX > div { position:relative; display:flex; align-items:center; justify-content:space-between; height:40px; padding:0 12px; margin-bottom:4px; background:rgba(255,255,255,.05); } .pfX u { position:absolute; top:0; bottom:0; opacity:.38; } .pfX span { position:relative; text-align:center; font-weight:500; } .pfX > div > b { position:relative; width:52px; } .pfX > div > b:last-child { text-align:right; } .pfX .h b { width:auto; }
+
   .hidden { display:none !important; }
 </style>
 </head>
 <body>
 <main>
   <header id="home">
-    <div class="left"><button id="me" data-tab="you" aria-label="Your details"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/></svg></button><span id="streak"></span></div>
+    <div class="left"><button id="me" data-tab="profile" aria-label="Your profile"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/></svg></button><span id="streak"></span></div>
     <div class="day" id="day"></div>
     <div class="right"><span id="batTop"></span><button id="status" class="pill" title="Band and backup">Not connected</button></div>
   </header>
@@ -4125,6 +4143,126 @@
   });
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
+<script>// profile.js: the Profile page and the Year in Review.
+// Both read one list of days: the ones this app worked out, and WHOOP's own from an
+// imported export where the app has none. WHOOP's scores are shown, never recomputed.
+(function () {
+  'use strict';
+  const LIFT = /strength|weight ?lift|weight|functional fitness|power ?lift/i;
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const mean = (l) => l.reduce((a, b) => a + b, 0) / l.length, sum = (l) => l.reduce((a, b) => a + b, 0);
+  const COL = { sleep: '#7ba1bb', good: '#16ec06', mid: '#ffde00', low: '#ff0026', strain: '#0093e7', teal: '#00f19f', warn: '#ffa82b' };
+  const NAMES = { Walk: 'Walking', Run: 'Running', Strength: 'Weightlifting' }; // ours, as WHOOP calls them
+  let period = 'all', actPeriod = 'all', showAll = false, year = null;
+
+  // c: { S, days, today, whoop (StrapWhoop or null), ... formatting from app.js }
+  function records(c) {
+    const by = {};
+    if (c.whoop && c.whoop.days) c.whoop.days().forEach((w) => {
+      const q = w.cycle || {}, s = w.sleeps.filter((x) => !x.nap).sort((a, b) => (b.asleep || 0) - (a.asleep || 0))[0] || {}, v = (k) => (q[k] != null ? q[k] : s[k] != null ? s[k] : null);
+      by[w.day] = { day: w.day, whoop: true, sleepPct: v('perf'), recovery: v('rec'), strain: v('strain'), rhr: v('rhr'), hrv: v('hrv'), maxHr: v('maxHr'), asleep: v('asleep'), inBed: v('inBed'),
+        acts: w.workouts.map((a) => { const m = a.dur || 0; return { name: a.name || 'Activity', strain: a.strain, min: m, zones: [a.z1, a.z2, a.z3, a.z4, a.z5].map((z) => ((z || 0) * m) / 100) }; }) };
+    });
+    c.days.forEach((d) => {
+      if (!d.hrMin && !d.sleep) return;
+      const s = d.sleep; if (by[d.day] && !s && d.hrMin < 60) return;
+      by[d.day] = { day: d.day, whoop: false, open: d.day === c.today, sleepPct: d.sleepPct == null ? null : d.sleepPct, recovery: d.recovery == null ? null : d.recovery, strain: d.strain == null ? null : d.strain, rhr: s ? s.rhr : null, hrv: s && s.lnrmssd != null ? Math.exp(s.lnrmssd) : null,
+        maxHr: d.peak || d.max || null, asleep: s ? s.asleep : null, inBed: s ? (s.wake - s.bed) / 6e4 : null, acts: (d.workouts || []).map((a) => ({ name: NAMES[a.type] || a.type || 'Activity', icon: a.type, recovery: a.recovery, strain: a.recovery ? null : a.strain, min: (a.end - a.start) / 6e4, zones: a.zones || [0, 0, 0, 0, 0], volume: a.volume })) };
+    });
+    return Object.keys(by).sort().map((k) => by[k]);
+  }
+  const since = (c, l, p) => (p === 'all' ? l : l.filter((d) => d.day > c.S.addDays(c.today, p === '1' ? -30 : -91)));
+  const best = (l, k, low) => l.filter((d) => d[k] != null).sort((a, b) => (low ? a[k] - b[k] : b[k] - a[k]))[0] || null;
+  // The longest run of days in a row that hit the mark. A day that isn't over can't end one.
+  function longest(c, l, hit) { let n = 0, top = 0, was = null; l.forEach((d) => { if (hit(d)) { n = was && c.S.addDays(was, 1) === d.day ? n + 1 : 1; was = d.day; top = Math.max(top, n); } else if (!d.open) was = null; }); return top; }
+  function streakNow(c, l) { const on = new Set(l.map((d) => d.day)); let k = on.has(c.today) ? c.today : c.S.addDays(c.today, -1), n = 0; while (on.has(k)) { n++; k = c.S.addDays(k, -1); } return n; }
+  const dayN = (n) => n + (n === 1 ? ' day' : ' days');
+  const levelOf = (n) => 1 + Math.floor(n / 25); // our reading: a level for every 25 recoveries
+
+  const seg = (id, on, l) => '<div class="seg">' + l.map(([k, n]) => '<button data-prof="' + id + ':' + k + '" aria-pressed="' + (k === on) + '">' + n + '</button>').join('') + '</div>', PER = [['1', '1M'], ['3', '3M'], ['all', 'ALL TIME']];
+  // A small drawing inside a scalloped ring.
+  const medal = (c, icon, color) => { let p = ''; for (let i = 0; i <= 72; i++) { const a = (i / 72) * 2 * Math.PI, r = 21.5 + 1.1 * Math.cos(12 * a); p += (i ? 'L' : 'M') + (24 + r * Math.sin(a)).toFixed(1) + ' ' + (24 - r * Math.cos(a)).toFixed(1); } return '<span class="pfM" style="color:' + color + '"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="' + p + 'z"/></svg>' + c.ic(icon) + '</span>'; };
+  const GOLD = '#d9b36a';
+  const stat = (c, icon, name, sub, v, unit) => '<div class="pfS">' + medal(c, icon, GOLD) + '<span class="pfN">' + name + (sub ? '<em>' + sub + '</em>' : '') + '</span><span class="num">' + v + (unit && v !== '--' ? '<small>' + unit + '</small>' : '') + '</span></div>';
+  const rings = (c, l, dates) => '<div class="pf3">' + [['sleepPct', 'Best Sleep', COL.sleep, 100, '%'], ['recovery', 'Peak Recovery', COL.good, 100, '%'], ['strain', 'Max Strain', COL.strain, 21, '']].map(([k, n, col, top, u]) => { const d = best(l, k); return '<div>' + c.ring({ frac: d ? Math.min(1, d[k] / top) : null, color: col, w: 5, inner: '<div class="v num">' + (d ? (u ? c.n0(d[k]) + '<small>%</small>' : c.n1(d[k])) : '--') + '</div>' }) + '<b>' + n + '</b>' + (dates ? '<em>' + (d ? c.shortDay(d.day) : '') + '</em>' : '') + '</div>'; }).join('') + '</div>';
+  const line = (t) => '<h4 class="pfL"><span>' + t + '</span></h4>';
+  const snap = (c) => (c.whoop && c.whoop.snapshot && c.whoop.snapshot()) || null;
+
+  function activities(c, all) {
+    const l = since(c, all, actPeriod), by = {}, sn = snap(c), old = actPeriod === 'all' && sn && sn.allTime && sn.allTime.activities;
+    const add = (n, k, s, icon) => { const q = by[n] || (by[n] = { n, k: 0, s: 0, m: 0, icon: icon || n }); q.k += k; if (s != null) { q.s += s * k; q.m += k; } };
+    // WHOOP's own totals hold recovery sessions the export leaves out, so for all time they stand in for its days
+    if (old && old.list) old.list.forEach((x) => add(x[0], x[1], x[2]));
+    l.forEach((d) => { if (old && d.whoop) return; d.acts.forEach((a) => add(a.name, 1, a.strain, a.icon)); });
+    const list = Object.values(by).sort((a, b) => b.k - a.k), top = list.length ? list[0].k : 1, total = sum(list.map((x) => x.k));
+    return '<h3>Activity Summary</h3><section class="card pfC">' + seg('act', actPeriod, PER) + '<div class="pfT num">' + c.big3(total) + 'x</div><div class="lab dimt">Total activities</div>' + (list.length ? '<div class="pfH lab"><span>Activity | Avg. strain</span><span>Total</span></div>' + list.slice(0, showAll ? 99 : 3).map((x) => '<div class="pfA"><div>' + c.ic(c.sportIcon(x.icon)) + '<b class="lab">' + esc(x.n) + '</b>' + (x.m ? '<span class="num">' + c.n1(x.s / x.m) + '</span>' : '') + '<strong class="num">' + c.big3(x.k) + 'x</strong></div><i><u style="width:' + Math.max(1, (100 * x.k) / top) + '%"></u></i></div>').join('') + (list.length > 3 ? '<button class="ghost pfB" data-prof="more">' + (showAll ? 'Show less' : 'Show all') + '</button>' : '') : '<p class="note">No activities in this time yet.</p>') + (old ? '<p class="note">Up to ' + c.dateOf(sn.key, { day: 'numeric', month: 'short', year: 'numeric' }) + ' these are WHOOP\'s own totals. It didn\'t give dates for recovery sessions.</p>' : '') + '</section>';
+  }
+
+  function profile(c) {
+    const all = records(c), l = since(c, all, period), rec = all.filter((d) => d.recovery != null).length, sn = snap(c), a = (period === 'all' && sn && sn.allTime) || {}, streak = streakNow(c, all), yrs = years(all), h = c.age();
+    // extremes: ours and the export's days, and WHOOP's own record where it goes further
+    const ext = (k, was, low) => { const d = best(l, k, low), v = d ? d[k] : null; return was == null ? v : v == null || Math.abs(v - was) < 1.5 ? was : low ? Math.min(v, was) : Math.max(v, was); };
+    const own = l.filter((d) => !d.whoop), max = a.maxHr != null ? Math.max(a.maxHr, (best(own, 'maxHr') || {}).maxHr || 0) : ext('maxHr');
+    const run = (hit, was) => Math.max(longest(c, l, hit), was || 0), st = a.streaks || {}, dayW = (n) => n + (n === 1 ? ' Day' : ' Days');
+    const init = (c.name || '').trim().split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join('');
+    return '<section class="pfTop"><span class="pfI">' + (init ? esc(init) : c.ic('person')) + '</span><h2>' + (c.name ? esc(c.name) : 'Your profile') + '</h2><div class="pfK"><div>' + medal(c, 'target', GOLD) + '<span><b class="lab">Level ' + levelOf(rec) + '</b>' + c.big3(rec) + (rec === 1 ? ' recovery' : ' recoveries') + '</span></div><div>' + medal(c, 'flame', '#e0569b') + '<span><b class="lab">Day streak</b>' + dayW(streak) + '</span></div></div></section>' +
+      '<button class="card pfAge" data-tab="healthspan"><canvas class="orbC" width="180" height="180"></canvas><span><span class="lab">' + (h.whoop ? 'WHOOP age' : 'Body age') + '</span><b class="num">' + (h.age == null ? '--' : c.n1(h.age)) + '</b>' + (h.years == null ? '<em>' + esc(h.wait) + '</em>' : '<em style="color:' + (h.years <= 0 ? COL.teal : COL.warn) + '">' + c.n1(Math.abs(h.years)) + ' years ' + (h.years <= 0 ? 'younger' : 'older') + '</em>') + (h.whoop ? '<em>From WHOOP, ' + h.whoop + '</em>' : '') + '</span>' + c.ic('next') + '</button>' +
+      (c.badges ? '<h3>Achievements</h3><section class="card pfC">' + c.badges + '<button class="ghost pfB" data-tab="badges">See all</button></section>' : '') +
+      (yrs.length ? '<button class="card pfY" data-tab="review"><span class="lab">' + newest(all) + '</span><b>Year in Review</b><em>Your sleep, recovery and strain, year by year</em>' + c.ic('next') + '</button>' : '') +
+      '<h3>Highlights</h3><section class="card pfC">' + seg('hi', period, PER) + rings(c, l) + line('Streaks') + '<div class="pf3 pfR">' + [['moon', COL.sleep, run((d) => d.sleepPct >= 70, st.sleep70), '70%+ Sleep'], ['person', COL.good, run((d) => d.recovery >= 67, st.green), 'Green Recovery'], ['bolt', COL.strain, run((d) => d.strain > 10, st.strain10), '10+ Strain']].map(([i, col, n, t]) => '<div>' + medal(c, i, col) + '<b>' + dayW(n) + '</b><em>' + t + '</em></div>').join('') + '</div>' + line('Notable stats') +
+      stat(c, 'heart', 'Lowest RHR', '', c.n0(ext('rhr', a.lowestRhr, 1)), 'bpm') + stat(c, 'heart', 'Highest RHR', '', c.n0(ext('rhr', a.highestRhr)), 'bpm') + stat(c, 'hrv', 'Lowest HRV', '', c.n0(ext('hrv', a.lowestHrv, 1)), 'ms') + stat(c, 'hrv', 'Highest HRV', '', c.n0(ext('hrv', a.highestHrv)), 'ms') + stat(c, 'heart', 'Max Heart Rate', '', c.n0(max), 'bpm') + stat(c, 'moon', 'Longest Sleep', '', c.hm(ext('asleep')), 'hr') + stat(c, 'person', 'Lowest Recovery', '', c.n0(ext('recovery', a.lowestRecovery, 1)), '%') + '</section>' + activities(c, all) +
+      '<p class="note">' + (all.some((d) => d.whoop) ? 'Days before this app come from your WHOOP history and keep WHOOP\'s scores. ' : '') + 'A level for every 25 recoveries is our reading; WHOOP doesn\'t publish its rule.</p>';
+  }
+
+  // WHOOP's year in review runs from 1 December to 30 November: a member's totals match only that way.
+  const yearOf = (day) => String(Number(day.slice(0, 4)) + (day.slice(5, 7) === '12' ? 1 : 0));
+  const years = (all) => Array.from(new Set(all.map((d) => yearOf(d.day)))).sort();
+  const newest = (all) => { const ys = years(all); return ys.filter((y) => all.filter((d) => yearOf(d.day) === y).length >= 30).pop() || ys[ys.length - 1]; }; // a year that has only just begun waits its turn
+  // Half a ring, open to the right, from the first share at the top to the last at the bottom.
+  function half(l) {
+    const t = sum(l.map((x) => x[0])) || 1, R = 98, r = 60, pt = (rr, f) => (100 - rr * Math.sin(Math.PI * f)).toFixed(1) + ' ' + (100 - rr * Math.cos(Math.PI * f)).toFixed(1); let at = 0;
+    return '<svg class="pfD" viewBox="0 0 102 200" aria-hidden="true">' + l.map(([v, col]) => { if (!v) return ''; const a = at, b = (at += v / t), g = Math.min(0.006, (b - a) / 4), x = a + g, y = b - g; return '<path d="M' + pt(R, x) + 'A' + R + ' ' + R + ' 0 0 0 ' + pt(R, y) + 'L' + pt(r, y) + 'A' + r + ' ' + r + ' 0 0 1 ' + pt(r, x) + 'z" fill="' + col + '"/>'; }).join('') + '</svg>';
+  }
+  const split = (l) => { const top = Math.max.apply(null, l.map((x) => x[0])); return '<div class="pfH2"><div>' + l.map(([v, col, txt, sub]) => '<p style="color:' + col + '"' + (v === top && v ? ' class="on"' : '') + '><b class="num">' + txt + '</b><span>' + sub + '</span></p>').join('') + '</div>' + half(l) + '</div>'; };
+
+  function review(c) {
+    const all = records(c), ys = years(all); if (!ys.length) return '<section class="card"><p class="sub">Your year shows here once a day is recorded.</p></section>';
+    if (!ys.includes(year)) year = newest(all);
+    const at = ys.indexOf(year), l = all.filter((d) => yearOf(d.day) === year), was = all.filter((d) => yearOf(d.day) === String(year - 1)), py = String(year - 1), sn = snap(c), sy = sn && sn.year && String(sn.year.year) === year ? sn.year : null;
+    const get = (q, k) => q.map((d) => d[k]).filter((v) => v != null), avg = (q, k) => { const v = get(q, k); return v.length ? mean(v) : null; }, val = (d, k, f) => (d ? f(d[k]) : '--'), dt = (d) => (d ? c.shortDay(d.day) : '');
+    const vs = (x, y, f, better) => (y == null || x == null ? '' : '<i' + (better && f(x) !== f(y) && (x - y) * better > 0 ? ' class="up"' : '') + '>' + (f(x) === f(y) ? '' : x > y ? '▲ ' : '▼ ') + f(y) + ' in ' + py + '</i>');
+    const group = (q, key, k, least) => { const m = {}; q.forEach((d) => { if (d[k] != null) (m[key(d)] = m[key(d)] || []).push(d[k]); }); return Object.keys(m).filter((x) => m[x].length >= least).map((x) => [x, mean(m[x])]).sort((a, b) => b[1] - a[1]); };
+    const wd = (d) => c.dateOf(d.day, { weekday: 'long' }), mo = (d) => c.dateOf(d.day.slice(0, 7) + '-15', { month: 'short' });
+    const acts = l.reduce((a, d) => a.concat(d.acts), []), pacts = was.reduce((a, d) => a.concat(d.acts), []), cnt = {}; acts.forEach((a) => { cnt[a.name] = (cnt[a.name] || 0) + 1; }); const topA = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+    const page = (cls, title, body) => '<section class="pfP ' + cls + '"><div class="pfQ"><h2>' + title + '</h2><span class="num">' + year + '</span></div>' + body + '</section>';
+    const upTo = all.filter((d) => yearOf(d.day) <= year), rec = upTo.filter((d) => d.recovery != null).length, h = c.age(), hrs = (m) => (m == null ? '--' : c.big3(m / 60)), n1h = (m) => (m == null ? '--' : (m / 60).toFixed(1)), ls = best(l, 'asleep'), lr = best(l, 'recovery', 1);
+    const one = page('a', (c.name ? esc(c.name.trim().split(/\s+/)[0]) + '\'s<br>' : 'Your<br>') + 'Year in Review', (h.age == null ? '' : '<div class="pfO"><canvas class="orbC" width="260" height="260"></canvas><span><b class="num">' + c.n1(h.age) + '</b><span class="lab">' + (h.whoop ? 'WHOOP age' : 'Body age') + '</span><em>' + c.n1(Math.abs(h.years)) + ' years ' + (h.years <= 0 ? 'younger' : 'older') + '</em></span></div>') +
+      '<div class="pfK"><div>' + medal(c, 'target', GOLD) + '<span><b class="lab">Level ' + levelOf(rec) + '</b>' + rec + (rec === 1 ? ' recovery' : ' recoveries') + '</span></div><div>' + medal(c, 'flame', '#e0569b') + '<span><b class="lab">Day streak</b>' + dayN(longest(c, upTo, () => true)) + '</span></div></div><div class="pfBox">' + rings(c, l, 1) + '</div>' +
+      stat(c, 'moon', 'Longest Sleep', dt(ls), val(ls, 'asleep', c.hm), 'hr') + stat(c, 'person', 'Lowest Recovery', dt(lr), val(lr, 'recovery', c.n0), '%') + stat(c, topA ? c.sportIcon(topA) : 'bolt', 'Top Activity', topA ? esc(topA) : '', topA ? cnt[topA] : '--', 'x'));
+    const sp = get(l, 'sleepPct').map(Math.round), k = (f) => sp.filter(f).length, S4 = [[k((v) => v >= 100), '#19c98b', '100% (Peak)'], [k((v) => v >= 85 && v < 100), '#8fb4cf', '85-99% (Perform)'], [k((v) => v >= 70 && v < 85), '#5f7d93', '70-84% (Get by)'], [k((v) => v < 70), '#47586480'.slice(0, 7), 'Under 70%']];
+    const md = group(l, wd, 'asleep', 1)[0], pd = group(was, wd, 'asleep', 1)[0], ta = sum(get(l, 'asleep')), tp = was.length ? sum(get(was, 'asleep')) : null, ib = avg(l, 'inBed'), ip = avg(was, 'inBed');
+    const two = page('s', 'Sleep<br>Highlights', split(S4.map((x) => [x[0], x[1], x[0] + 'x', x[2]])) + stat(c, 'nights', 'Most Sleep Day', pd ? pd[0] + ' in ' + py : '', md ? '<span class="pfW">' + md[0] + '</span>' : '--') + stat(c, 'moon', 'Longest Sleep', dt(ls), n1h(ls && ls.asleep), 'h') + stat(c, 'clock', 'Total Time Asleep', vs(ta, tp, (v) => hrs(v) + ' h', 1), hrs(ta), 'h') + stat(c, 'bed', 'Avg Time in Bed', vs(ib, ip, (v) => n1h(v) + ' h', 1), n1h(ib), 'h'));
+    const rv = get(l, 'recovery'), G = [[rv.filter((v) => v >= 67).length, COL.good, '67-100%'], [rv.filter((v) => v >= 34 && v < 67).length, COL.mid, '34-66%'], [rv.filter((v) => v < 34).length, COL.low, '0-33%']];
+    const ms = group(l, mo, 'recovery', 5), mp = group(was, mo, 'recovery', 5), hv = best(l, 'hrv'), hp = best(was, 'hrv'), rl = best(l, 'rhr', 1), rp = best(was, 'rhr', 1), m1 = ms[0], m2 = ms.length > 1 ? ms[ms.length - 1] : null;
+    const three = page('r', 'Recovery<br>Highlights', split(G.map((x) => [x[0], x[1], x[0] + 'x', x[2]])) + stat(c, 'person', 'Best Recovery Month', mp[0] ? 'vs. ' + mp[0][0] + ' in ' + py : '', m1 ? '<span class="pfW">' + m1[0] + '</span>' : '--') + stat(c, 'bars', 'Lowest Recovery Month', mp.length > 1 ? 'vs. ' + mp[mp.length - 1][0] + ' in ' + py : '', m2 ? '<span class="pfW">' + m2[0] + '</span>' : '--') +
+      stat(c, 'hrv', 'Highest HRV', vs(hv && hv.hrv, hp && hp.hrv, (v) => c.n0(v) + ' ms', 1) || dt(hv), val(hv, 'hrv', c.n0), 'ms') + stat(c, 'heart', 'Lowest RHR', vs(rl && rl.rhr, rp && rp.rhr, (v) => c.n0(v) + ' bpm', -1) || dt(rl), val(rl, 'rhr', c.n0), 'bpm'));
+    const z = [0, 1, 2, 3, 4].map((i) => sum(acts.map((a) => a.zones[i] || 0))), Z = [['#f0592b', 'Zone 5 (Max)'], ['#ff9f4a', 'Zone 4 (Hard)'], ['#46b98a', 'Zone 3 (Moderate)'], ['#3d9bd0', 'Zone 2 (Light)'], ['#b9c5cd', 'Zone 1 (Very light)']];
+    const done = (q) => q.filter((d) => !d.open), as = avg(done(l), 'strain'), ap = avg(done(was), 'strain'), hs = (q) => { const v = q.map((a) => a.strain).filter((x) => x != null); return v.length ? Math.max.apply(null, v) : null; }, x1 = hs(acts), x0 = hs(pacts), lift = sum(acts.filter((a) => LIFT.test(a.name)).map((a) => a.min)), vol = sum(acts.map((a) => a.volume || 0)) + ((sy && sy.strain && sy.strain.volumeLoadKg) || 0), t = (m) => Math.floor(Math.round(m) / 60) + 'h ' + (Math.round(m) % 60) + 'm';
+    const four = page('t', 'Strain<br>Highlights', split(Z.map((q, i) => [z[4 - i], q[0], t(z[4 - i]), q[1]])) + stat(c, 'bolt', 'Avg Day Strain', vs(as, ap, c.n1), c.n1(as)) + stat(c, 'bars', 'Highest Activity Strain', vs(x1, x0, c.n1), c.n1(x1)) + stat(c, 'weight', 'Total Strength Activity Time', '', c.big3(lift / 60), 'h') + stat(c, 'weight', 'Total Volume Load', '', vol ? (vol / 1000).toFixed(1) + 'k' : '--', 'kg'));
+    const cmp = c.compare(), five = cmp ? page('h', 'Healthspan<br>Comparison', compare(c, cmp)) : '';
+    return '<div class="day wk" style="margin-bottom:10px"><button data-prof="y:' + (ys[at - 1] || '') + '"' + (at ? '' : ' disabled') + ' aria-label="Previous year">' + c.ic('back') + '</button><span>' + year + '</span><button data-prof="y:' + (ys[at + 1] || '') + '"' + (at < ys.length - 1 ? '' : ' disabled') + ' aria-label="Next year">' + c.ic('next') + '</button></div>' +
+      '<div class="pfV">' + one + two + three + four + five + '</div><p class="note" style="text-align:center">Swipe for more</p><p class="note">' + l.length + (l.length === 1 ? ' day' : ' days') + ' in ' + year + ', which runs from 1 December to 30 November as in WHOOP' + (l.some((d) => d.whoop) ? ', with WHOOP\'s own scores for the days before this app. Averages are worked out from those days, so they can differ from WHOOP\'s review.' : '.') + '</p>' + (sy ? '<div class="row"><button class="ghost" data-tab="whoop">See WHOOP\'s own review</button></div>' : '');
+  }
+  // Years each part takes off (left, green) or adds. The right half is WHOOP's figure for members like you, only ever from an import.
+  function compare(c, m) {
+    const most = Math.max(0.5, ...m.rows.map((r) => Math.abs(r[1])), ...m.rows.map((r) => Math.abs(r[2] || 0))), f = (v) => (v >= 0.05 ? '+' : v <= -0.05 ? '−' : '') + c.n1(Math.abs(v)), col = (v) => (v < -0.04 ? COL.teal : v > 0.04 ? COL.warn : '#c5cbcf'), two = m.rows.some((r) => r[2] != null), bar = (v, side) => '<u style="' + side + ':50%;width:' + (34 * Math.abs(v)) / most + '%;background:' + col(v) + '"></u>';
+    const tot = (i) => sum(m.rows.map((r) => r[i] || 0)), T = m.total || [tot(1), tot(2)];
+    return '<div class="pfX"><div class="h"><b>You</b><b>' + (two ? 'Members like you' : '') + '</b></div>' + m.rows.map((r) => '<div>' + bar(r[1], 'right') + (r[2] == null ? '' : bar(r[2], 'left')) + '<b style="color:' + col(r[1]) + '">' + f(r[1]) + '</b><span>' + esc(r[0]) + '</span><b style="color:' + col(r[2] || 0) + '">' + (r[2] == null ? '' : f(r[2])) + '</b></div>').join('') + '<div class="h"><b style="color:' + col(T[0]) + '">' + f(T[0]) + ' years</b><b style="color:' + col(T[1] || 0) + '">' + (two ? f(T[1]) + ' years' : '') + '</b></div></div><p class="note">' + esc(m.from) + '</p>';
+  }
+  function tap(v) { const p = v.split(':'); if (p[0] === 'hi') period = p[1]; else if (p[0] === 'act') actPeriod = p[1]; else if (p[0] === 'more') showAll = !showAll; else if (p[0] === 'y' && p[1]) year = p[1]; }
+  window.StrapProfile = { profile, review, tap, records, longest, levelOf };
+})();
+</script>
 <script>// app.js: every screen except the Band page.
 // Reads window.StrapData.range(from, to) and never touches the band link.
 (function () {
@@ -4267,6 +4405,7 @@
   const ICON = {
     band: 'M8.500 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM10 8h4v8h-4z',
     gear: 'M10.3 5.5L10.5 2.8L13.5 2.8L13.7 5.5L15.3 6.2L17.5 4.5L19.5 6.5L17.8 8.6L18.5 10.3L21.2 10.5L21.2 13.5L18.5 13.7L17.8 15.3L19.5 17.5L17.5 19.5L15.3 17.8L13.7 18.5L13.5 21.2L10.5 21.2L10.3 18.5L8.6 17.8L6.5 19.5L4.5 17.5L6.2 15.4L5.5 13.7L2.8 13.5L2.8 10.5L5.5 10.3L6.2 8.6L4.5 6.5L6.5 4.5L8.6 6.2zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
+    bed: 'M3 19v-7M3 16h18M21 19v-4a3 3 0 0 0-3-3H3M6.5 9.500a1.700 1.700 0 1 0 .100 0M10 12V9h6a3 3 0 0 1 3 3',
     back: 'M15 4l-8 8 8 8', next: 'M9 5l7 7-7 7', info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v5.500M12 7.800v.100', check: 'M4.500 12.500l5 5 10-11', cross: 'M6 6l12 12M18 6L6 18', pencil: 'M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19z', expand: 'M14 4h6v6M20 4l-6.500 6.500M10 20H4v-6M4 20l6.500-6.500',
     moon: 'M19.500 14.500A8 8 0 1 1 9.500 4.500a6.500 6.500 0 0 0 10 10z', nights: 'M16 14.800A6 6 0 1 1 9.200 6.600a5 5 0 0 0 6.800 8.200M14 4.200a8.500 8.500 0 1 1-6 16M18 5.600a8.500 8.500 0 0 1 .500 12.500', bars: 'M4 20h16M6 17v-4M9.300 17V8M12.600 17v-6M16 17V5M19 17v-7', sleepHeart: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M7 12.500h2.500l1.500-4 2.500 7 1.500-3H17',
     hrv: 'M3 13h3l2-6 3.500 12L15 6l2 7h4', heart: 'M12 20S4 15 4 9.200A4.300 4.300 0 0 1 12 7a4.300 4.300 0 0 1 8 2.200C20 15 12 20 12 20z', zlow: 'M12 20S4 15 4 9.200A4.300 4.300 0 0 1 12 7a4.300 4.300 0 0 1 8 2.200C20 15 12 20 12 20zM6.500 14h11M5 11h14', zhigh: 'M12 20S4 15 4 9.200A4.300 4.300 0 0 1 12 7a4.300 4.300 0 0 1 8 2.200C20 15 12 20 12 20zM4.500 11l4-1 3.500 3 3-4 4.500 1',
@@ -4680,6 +4819,8 @@
       return dayNav() + '<div class="wide"><div class="ws">' + one('Sleep', val('sleepPct', d), COL.sleep) + one('Recovery', val('recovery', d), d.band ? COL[d.band] : COL.track) + one('Strain', val('strain', d), COL.strain) + '</div>' + dayCurve(d, true) + '</div>' + heartStats(d) + '<p class="note turn">Turn your phone sideways to see the day full screen. Slide a finger along the line to read it. The highest is a single reading, the rest are five-minute averages.</p>' +
         ((d.workouts || []).length ? card('Activities', d.workouts.map(actRow).join('')) : '');
     },
+    profile() { return window.StrapProfile.profile(profCtx()); },
+    review() { return window.StrapProfile.review(profCtx()); },
     badges() { return window.StrapBadges ? window.StrapBadges.screen(days, badgeCtx()) : ''; },
     streaks() {
       const first = (days.find((d) => d.hrMin >= 60) || {}).day, R = (hit, k) => S.runs(days, today, hit, k), group = (t, l) => '<section class="card"><h2>' + t + '</h2><div class="sk h"><span></span><span>Now</span><span>Longest</span><span>All days</span></div>' + l.map(([n, c, hit]) => { const q = R(hit, t === 'Sleep' ? (d) => d.sleepPct != null : t === 'Recovery' ? (d) => d.recovery != null : null); return '<div class="sk"><span><u style="background:' + c + '"></u>' + n + '</span><b class="num">' + q.now + '</b><b class="num">' + q.best + '</b><b class="num">' + q.total + '</b></div>'; }).join('') + '</section>';
@@ -4893,15 +5034,15 @@
     },
     more() {
       const l = (icon, name, sub, tab2) => row({ icon, name, sub, tab: tab2, extra: '<span class="dimt" style="width:13px">' + ic('next') + '</span>' });
-      return '<section class="card rows" style="margin-top:0;padding-bottom:4px">' + l('target', 'Achievements', 'Badges earned from your data', 'badges') + l('person', 'Your details', 'Age, height, weight, max heart rate', 'you') + l('band', 'Band and backup', 'Connect, sync, export, cloud', 'band') + l('book', 'Journal', 'Habits', 'journal') + l('target', 'Journal insights', 'What helps and hurts recovery', 'insights') + l('nights', 'Habit calendar', 'Each habit, day by day', 'habits') + l('moon', 'Sleep planner', '', 'planner') + l('target', 'Highlights', 'Your peaks over 180 and 30 days', 'highlights') + l('flame', 'Streaks', '', 'streaks') + l('bars', 'Monthly report', '', 'month') + l('heart', 'Health report', 'To share', 'report') + l('heart', 'Healthspan', 'Body age and pace of aging', 'healthspan') + l('wave', 'Breathing session', '', 'breathe') + l('bars', 'WHOOP history', 'Import your export from WHOOP\'s app', 'whoop') + '</section>' + (sample ? '' : '<button class="ghost" id="goSample">See the app with sample data</button>') + '<p class="note">Not affiliated with WHOOP. Scores are estimates and not medical advice.</p>';
+      return '<section class="card rows" style="margin-top:0;padding-bottom:4px">' + l('person', 'Profile', 'Level, achievements, highlights, activities', 'profile') + l('bars', 'Year in Review', '', 'review') + l('gear', 'Your details', 'Age, height, weight, max heart rate', 'you') + l('band', 'Band and backup', 'Connect, sync, export, cloud', 'band') + l('book', 'Journal', 'Habits', 'journal') + l('target', 'Journal insights', 'What helps and hurts recovery', 'insights') + l('nights', 'Habit calendar', 'Each habit, day by day', 'habits') + l('moon', 'Sleep planner', '', 'planner') + l('target', 'Highlights', 'Your peaks over 180 and 30 days', 'highlights') + l('flame', 'Streaks', '', 'streaks') + l('bars', 'Monthly report', '', 'month') + l('heart', 'Health report', 'To share', 'report') + l('heart', 'Healthspan', 'Body age and pace of aging', 'healthspan') + l('wave', 'Breathing session', '', 'breathe') + l('bars', 'WHOOP history', 'Import your export from WHOOP\'s app', 'whoop') + '</section>' + (sample ? '' : '<button class="ghost" id="goSample">See the app with sample data</button>') + '<p class="note">Not affiliated with WHOOP. Scores are estimates and not medical advice.</p>';
     },
     you() {
       const p = profile, f = (id, l, v, x) => '<label>' + l + '<input id="' + id + '" type="number" inputmode="decimal" ' + x + ' value="' + (v || '') + '"></label>';
-      return card('Your details', '<div class="fields">' + f('pAge', 'Age', p.age, 'min="13" max="100"') + '<label>Sex (for the formulas)<select id="pSex"><option value="x">Prefer not to say</option><option value="m"' + (p.sex === 'm' ? ' selected' : '') + '>Male</option><option value="f"' + (p.sex === 'f' ? ' selected' : '') + '>Female</option></select></label>' +
+      return card('Your details', '<div class="fields"><label style="grid-column:1/-1">Name (optional)<input id="pName" type="text" maxlength="40" autocomplete="off" value="' + esc(p.name || '') + '"></label>' + f('pAge', 'Age', p.age, 'min="13" max="100"') + '<label>Sex (for the formulas)<select id="pSex"><option value="x">Prefer not to say</option><option value="m"' + (p.sex === 'm' ? ' selected' : '') + '>Male</option><option value="f"' + (p.sex === 'f' ? ' selected' : '') + '>Female</option></select></label>' +
         f('pWeight', 'Weight (kg)', p.weight, 'min="30" max="250"') + f('pHeight', 'Height (cm)', p.height, 'min="120" max="230"') + f('pMax', 'Max heart rate, if known', p.hrMax, 'min="120" max="220"') + f('pNeed', 'Usual sleep need (hours)', p.sleepNeed || 7.6, 'min="5" max="11" step="0.1"') + '</div><div class="row"><button class="primary" id="saveYou">Save</button></div><p class="note" id="youMsg">Saved only on this phone. Height and weight are used for calories and VO₂ max.</p>');
     },
   };
-  const TITLE = { sleep: '@', recovery: '@', strain: '@', activity: '#', metric: '#', sleepMore: 'Sleep insights', recoveryMore: 'Recovery', strainMore: 'Strain', outlook: 'Daily outlook', editDash: 'My dashboard', health: 'Health', monitor: 'Health monitor', healthspan: 'Healthspan', stress: 'Stress monitor', stressSet: 'Stress settings', breathe: 'Breathing', planner: 'Tonight\'s sleep', plus: 'Add', log: 'Add activity', trends: 'Trends', journal: 'Journal', insights: 'Journal insights', more: 'More', you: 'Your details', band: 'Band', heart: 'Heart rate', streaks: 'Streaks', badges: 'Achievements', highlights: 'Highlights', month: 'Monthly report', report: 'Health report', habits: 'Habit calendar', editPlan: 'My plan', whoop: 'WHOOP history' };
+  const TITLE = { sleep: '@', recovery: '@', strain: '@', activity: '#', metric: '#', sleepMore: 'Sleep insights', recoveryMore: 'Recovery', strainMore: 'Strain', outlook: 'Daily outlook', editDash: 'My dashboard', health: 'Health', monitor: 'Health monitor', healthspan: 'Healthspan', stress: 'Stress monitor', stressSet: 'Stress settings', breathe: 'Breathing', planner: 'Tonight\'s sleep', plus: 'Add', log: 'Add activity', trends: 'Trends', journal: 'Journal', insights: 'Journal insights', more: 'More', you: 'Your details', band: 'Band', heart: 'Heart rate', streaks: 'Streaks', badges: 'Achievements', profile: 'Profile', review: 'Year in Review', highlights: 'Highlights', month: 'Monthly report', report: 'Health report', habits: 'Habit calendar', editPlan: 'My plan', whoop: 'WHOOP history' };
   const INFO = {
     sleep: ['Sleep performance', 'Four parts: hours against need (50%), consistency over four days (20%), efficiency (15%) and high stress while asleep (15%). 85 and up is optimal, 70 to 84 sufficient.', 'The parts and their thresholds are the ones WHOOP publishes. The weights are our own estimate, because WHOOP\'s are private.'],
     recovery: ['Recovery', 'HRV (55%) and resting heart rate (25%) are compared with your own last 30 days, and sleep performance (20%) with a good night. Breathing rate and skin temperature only lower the score, when they are far off your normal.', 'Green is 67 and up, yellow 34 to 66, red below 34. These bands match WHOOP\'s. The weights are our own estimate.'],
@@ -5072,6 +5213,14 @@
   const slept = () => last(30).filter((q) => q.sleep && q.sleep.asleep != null && q.inBed);
   const spare = (need) => { const v = slept().map((q) => q.inBed - q.sleep.asleep); while (v.length < 3) v.push(15 + need * 0.05); return Math.max(15, Math.min(90, Math.round(S.mean(v)))); };
   // badges.js gets the days plus what it can't read itself
+  // What src/profile.js needs from here. Body age is ours once there are enough nights, else WHOOP's from an import, named as such.
+  const profCtx = () => {
+    const w = sample ? null : window.StrapWhoop, sn = w && w.snapshot && w.snapshot(), he = (sn && sn.health) || null, age = profileNow().age, h = S.bodyAge(days, spanEnd(today), age);
+    return { S, days, today, whoop: w, name: sample ? 'Sample' : profile.name, ic, ring, n0, n1, hm, big3, shortDay, dateOf, sportIcon: (t) => (/shower|plunge|steam|ice/i.test(t) ? 'drop' : /sauna/i.test(t) ? 'flame' : /recovery/i.test(t) ? 'stretch' : t === 'Activity' ? 'bolt' : sportIcon({ Walking: 'Walk', Weightlifting: 'Strength', 'Strength Trainer': 'Strength', 'Functional Fitness': 'Strength', Running: 'Run', 'Dog Walking': 'Walk', 'Paddle Tennis': 'Tennis', Stretching: 'Yoga', Meditation: 'Yoga' }[t] || t)),
+      badges: window.StrapBadges ? window.StrapBadges.strip(days, badgeCtx()) : '',
+      age: () => (h.age != null ? { age: h.age, years: h.years } : he && he.whoopAge != null ? { age: he.whoopAge, years: he.yearsYounger == null ? 0 : -he.yearsYounger, whoop: shortDay(sn.key) } : { age: null, years: null, wait: age ? S.bodyAge(days, today, 0).nights + ' of 21 nights' : 'Needs your age and 21 nights' }),
+      compare: () => { const N = { hours: 'Hours of sleep', consistency: 'Sleep consistency', steps: 'Steps', easy: 'Time in zones 1-3', hard: 'Time in zones 4-5', strength: 'Strength activity time', rhr: 'Resting heart rate' }; return h.age != null ? { rows: h.rows.slice().sort((a, b) => a.years - b.years).map((q) => [N[q.id] || q.id, q.years, null]), total: [h.years, null], from: 'Worked out here from your own days and published studies.' } : he && he.contributors && he.contributors.length ? { rows: he.contributors, total: he.contributorsTotal, from: 'WHOOP\'s own numbers from ' + shortDay(sn.key) + ', shown as given.' } : null; } };
+  };
   const badgeCtx = () => ({ sports: SPORTS, height: profileNow().height, age: profileNow().age, icon: (n) => ICON[n] || ICON.target, bodyAge: () => S.bodyAge(days, today, profileNow().age), imported: sample ? null : undefined });
   function sheetOf(x) { const el = document.createElement('div'); el.className = 'sheet'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', x[0]); el.innerHTML = '<div><h3 style="margin:0">' + esc(x[0]) + '</h3><p>' + x[1] + '</p><p>' + x[2] + '</p><button class="ghost">Close</button></div>'; el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('button')) el.remove(); }); document.body.appendChild(el); }
   const aimNow = () => (sample ? 100 : profile.aim || 100);
@@ -5210,7 +5359,7 @@
   }
 
   // ---------- navigation ----------
-  const HOME = { health: 'health', monitor: 'health', healthspan: 'health', stress: 'health', stressSet: 'health', breathe: 'health', trends: 'trends', plus: 'plus', log: 'plus', more: 'more', journal: 'more', insights: 'more', you: 'more', band: 'more', habits: 'more', badges: 'more', highlights: 'more', month: 'more', report: 'more', whoop: 'more' };
+  const HOME = { health: 'health', monitor: 'health', healthspan: 'health', stress: 'health', stressSet: 'health', breathe: 'health', trends: 'trends', plus: 'plus', log: 'plus', more: 'more', journal: 'more', insights: 'more', you: 'more', band: 'more', habits: 'more', badges: 'more', profile: 'more', review: 'more', highlights: 'more', month: 'more', report: 'more', whoop: 'more' };
   const ROOTS = ['today', 'health', 'trends', 'more', 'plus'], stack = [];
   const breathe = { start: 0, kind: 'calm' };
   function show(name, back) {
@@ -5229,7 +5378,7 @@
     if (tab === 'today') { $('day').innerHTML = dayPill(); const n = S.streak(days, today); $('streak').innerHTML = n > 1 ? '<button class="streak" data-tab="streaks" aria-label="' + n + ' days in a row recorded">' + ic('flame') + n + '</button>' : ''; $('top').innerHTML = ''; return; }
     $('day').innerHTML = '';
     const t = tab === 'outlook' && (evening() || view !== today) ? 'Your day in review' : TITLE[tab], a = tab === 'activity' && actNow(dayOf(view)), name = t === '@' ? dayName(view) : t === '#' ? (tab === 'metric' ? 'Trend view' : (a && a.type) || 'Activity') : t;
-    $('top').innerHTML = '<div class="top">' + (ROOTS.includes(tab) ? '<span style="width:22px"></span>' : '<button class="back" data-back="1" aria-label="Back">' + ic('back') + '</button>') + '<span class="lab">' + esc(name) + '</span>' + (INFO[tab] && tab !== 'stress' ? '<button class="info" data-info="' + tab + '" aria-label="How it works">' + ic('info') + '</button>' : tab === 'stress' ? '<button class="info" data-tab="stressSet" aria-label="Stress settings">' + ic('gear') + '</button>' : '<span style="width:22px"></span>') + '</div>';
+    $('top').innerHTML = '<div class="top">' + (ROOTS.includes(tab) ? '<span style="width:22px"></span>' : '<button class="back" data-back="1" aria-label="Back">' + ic('back') + '</button>') + '<span class="lab">' + esc(name) + '</span>' + (INFO[tab] && tab !== 'stress' ? '<button class="info" data-info="' + tab + '" aria-label="How it works">' + ic('info') + '</button>' : tab === 'stress' || tab === 'profile' ? '<button class="info" data-tab="' + (tab === 'stress' ? 'stressSet" aria-label="Stress settings' : 'you" aria-label="Your details') + '">' + ic('gear') + '</button>' : '<span style="width:22px"></span>') + '</div>';
   }
   function sheet(k) {
     const m = MET[k], x = m && LEVEL_OF[k] ? [m.name, m.about, LEVEL_OF[k][1].join(', ') + '.'] : m && !INFO[k] ? [m.name, m.about, 'Counted against your own last 30 days.'] : INFO[k], el = document.createElement('div'); el.className = 'sheet'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', x[0]);
@@ -5302,6 +5451,7 @@
     else if (b.dataset.zoom) { const q = Number(b.dataset.zoom); zoom = q ? Math.max(0, zoom + q) : zoom == null ? 0 : null; render(); }
     else if (b.dataset.sset) { const k = b.dataset.sset, on = /1$/.test(k), id = k.replace('1', ''); if (id === 'how') { howOff = on; if (!sample) write(HOW, on ? 1 : 0); } else { stressOpt()[id] = on; if (!sample) write(SOPT, sOpt); } render(); }
     else if (b.dataset.how) { howOff = true; if (!sample) write(HOW, 1); render(); }
+    else if (b.dataset.prof) { const x = document.querySelector('.pfV'), at = x && x.scrollLeft; window.StrapProfile.tap(b.dataset.prof); render(); const y = document.querySelector('.pfV'); if (y && at) y.scrollLeft = at; }
     else if (b.dataset.bf && window.StrapBadges) { window.StrapBadges.setFilter(b.dataset.bf); render(); }
     else if (b.dataset.badge && window.StrapBadges) { const x = window.StrapBadges.detail(days, badgeCtx(), b.dataset.badge); if (x) sheetOf(x); }
     else if (b.dataset.hi) { hiAll = b.dataset.hi === '1'; render(); }
@@ -5327,7 +5477,7 @@
       const list = read(ITEMS, []); list.push(['own' + Date.now(), text]); write(ITEMS, list); render();
     } else if (b.id === 'saveYou') {
       const num = (id, lo, hi) => { const v = parseFloat($(id).value); return v >= lo && v <= hi ? v : undefined; };
-      profile = { wakeGoal: profile.wakeGoal, aim: profile.aim, age: num('pAge', 13, 100), sex: $('pSex').value, weight: num('pWeight', 30, 250), height: num('pHeight', 120, 230), hrMax: num('pMax', 120, 220), sleepNeed: num('pNeed', 5, 11) };
+      profile = { wakeGoal: profile.wakeGoal, aim: profile.aim, name: $('pName').value.trim().slice(0, 40), age: num('pAge', 13, 100), sex: $('pSex').value, weight: num('pWeight', 30, 250), height: num('pHeight', 120, 230), hrMax: num('pMax', 120, 220), sleepNeed: num('pNeed', 5, 11) };
       if (!profile.age) { $('youMsg').textContent = 'Please enter an age between 13 and 100.'; return; }
       write(PROFILE, profile); show('today'); refresh();
     }

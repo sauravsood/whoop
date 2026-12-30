@@ -25,7 +25,7 @@ t('strain reference days', () => {
   // invented days: [bpm, minutes], resting 55, maximum 180
   const H1 = (l) => { const h = {}; l.forEach(([b, m]) => { h[b] = (h[b] || 0) + m * 60; }); return h; }, night = [[57, 450]], quiet = night.concat([[68, 300], [75, 350], [82, 200], [90, 80], [98, 30], [108, 10]]);
   const go = (l) => S.strainOf(H1(l), 55, 180, []).strain, wake = go(night), early = go(night.concat([[80, 15]]));
-  assert.ok(wake > 1 && wake < 3, 'asleep only: ' + wake); assert.ok(early - wake < 1, 'no jump on getting up: ' + wake + ' ' + early); assert.ok(S.strainOf(H1(night.concat([[95, 12]])), 55, 180, [S.strainOf(H1([[95, 12]]), 55, 180).begun]).strain >= S.strainOf(H1([[95, 12]]), 55, 180).strain, 'never under its activities'); near(go(quiet), 8.1, 0.2); near(go(quiet.concat([[108, 45]])), 9.7, 0.2); near(go(quiet.concat([[155, 60]])), 17.2, 0.2);
+  assert.ok(wake > 1 && wake < 3, 'asleep only: ' + wake); assert.ok(early - wake < 1, 'no jump on getting up: ' + wake + ' ' + early); assert.ok(S.strainOf(H1(night.concat([[95, 12]])), 55, 180, [S.strainOf(H1([[95, 12]]), 55, 180).begun]).strain >= S.strainOf(H1([[95, 12]]), 55, 180).strain, 'never under its activities'); near(go(quiet), 8.1, 0.2); near(go([[57, 480], [64, 330], [70, 360], [76, 200], [84, 55], [94, 15]]), 5.9, 0.2); near(go(quiet.concat([[108, 45]])), 9.7, 0.2); near(go(quiet.concat([[155, 60]])), 17.2, 0.2);
   near(go(quiet.concat([[160, 240]])), 20.3, 0.2); near(go([[180, 1440]]), 20.9, 0.1);
   assert.ok(go(quiet.concat([[180, 2]])) - go(quiet) < 2, 'two noisy minutes');
 });
