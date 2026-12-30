@@ -36,7 +36,7 @@ Screens were compared with the App Store screenshots of 29 December 2026, WHOOP'
 | Strain | Activity page: strain, heart rate, zones with typical range, date and how it was captured, edit type and times | Close | A 12:40; editing and source as in [WHOOP's 2026 updates](https://www.whoop.com/us/en/thelocker/2026-whats-new/); key statistics and steps against 30 days as in [E](https://www.youtube.com/watch?v=GqKZ-NXWn-g). No split into heart and muscle load, doesn't ask where the band was worn, start and end must be on the same day. Editing is tested on invented data only |
 | Strain | The score | Estimated | Heart part only. Fitted to days WHOOP members shared openly, see scores.md. Says up to what time it counts while the band is behind |
 | Strain | Muscle load, Strength Trainer | Not possible to match | WHOOP works it out from movement with a private method and exercise library |
-| Strain | Start, log, detect and name activities | Close | Fewer sports; detection from heart rate |
+| Strain | Start, log, detect and name activities | Close | Fewer sports; detection from heart rate, and walks from steady steps with a raised heart rate |
 | Health | Health Monitor ranges: breathing, resting rate, HRV, skin temperature | Estimated | Tiles with your usual range, skin temperature from your baseline, as in [D](https://www.youtube.com/watch?v=nImOMdxnC_k) |
 | Health | Live heart rate on the Health page | Close | Number only; WHOOP also shows the zone and a moving line |
 | Health | Health report for 30 and 180 days | Close | Shared as text, WHOOP makes a PDF |
@@ -134,5 +134,11 @@ Its second review covered the stress page, trends and planner.
 Its third review covered day strain, with invented days.
 
 - **Agreed:** ignoring everything under 30% of heart rate reserve makes quiet days read too low.
-- **Used:** the first new curve rose so steeply that two noisy minutes added 4.6 points. The one in use adds 2.0.
+- **Used:** the first new curve rose so steeply that two noisy minutes added 4.6 points. The one in use adds 1.8.
 - **Its case against:** counting quiet minutes narrows the gap between a rest day and a light walk. True, and WHOOP members' own days show the same.
+
+Its fourth review covered the scale that starts at 4, for gentle activities.
+
+- **Used:** the start fades in smoothly with effort. It was first planned as a switch at 10% of reserve, where two nearly equal sessions could differ by almost 4 points. Sleep alone doesn't start it.
+- **Not used:** a curve that only rises steeply at zero. Tried on the same exports, it missed activities by more and put hard hours near 13.
+- **Its case against:** two activities of 6 make 7.6, not 8 or 9. WHOOP's sentence includes the rest of the day, and with that ours comes to 9 or 10.

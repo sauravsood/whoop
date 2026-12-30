@@ -589,7 +589,7 @@
     strainMore() {
       const d = dayOf(view), a = (d.workouts || []).filter((x) => x.strain != null);
       return heartCard(d) +
-        (d.zones ? zoneCard(d.zones) : '') + card('What added strain', a.length ? a.map((x) => '<button class="act" data-act="' + x.start + '"><span class="bl" style="background:' + COL.strain + '">' + ic(x.type === 'Strength' ? 'weight' : 'run') + n1(x.strain) + '</span><span class="nm">' + esc(x.type || 'Activity found') + '</span><span class="tm" style="border-color:' + COL.strain + '">' + clock(x.start) + '<br>' + clock(x.end) + '</span></button>').join('') + '<p class="note">Strains don\'t add up: each point is harder to earn than the last.</p>' : '<p class="sub">' + (d.strain == null ? whyStrain(d) + '.' : 'No activities, so this came from the rest of your day.') + '</p>') +
+        (d.zones ? zoneCard([0, 1, 2, 3, 4].map((i) => zpart(d, i)), 'Time in your activities. ') : '') + card('What added strain', a.length ? a.map((x) => '<button class="act" data-act="' + x.start + '"><span class="bl" style="background:' + COL.strain + '">' + ic(x.type === 'Strength' ? 'weight' : 'run') + n1(x.strain) + '</span><span class="nm">' + esc(x.type || 'Activity found') + '</span><span class="tm" style="border-color:' + COL.strain + '">' + clock(x.start) + '<br>' + clock(x.end) + '</span></button>').join('') + '<p class="note">Strains don\'t add up: each point is harder to earn than the last.</p>' : '<p class="sub">' + (d.strain == null ? whyStrain(d) + '.' : 'No activities, so this came from the rest of your day.') + '</p>') +
         (days.some((x) => x.strain != null) ? card('Day strain, last ' + since(30) + ' days', trend('strain', since(30), view)) : '') + card('Strain & recovery', strainRecovery());
     },
     metric() {
@@ -700,7 +700,7 @@
   const INFO = {
     sleep: ['Sleep performance', 'Four parts: hours against need (50%), consistency over four days (20%), efficiency (15%) and high stress while asleep (15%). 85 and up is optimal, 70 to 84 sufficient.', 'The parts and their thresholds are the ones WHOOP publishes. The weights are our own estimate, because WHOOP\'s are private.'],
     recovery: ['Recovery', 'HRV (55%) and resting heart rate (25%) are compared with your own last 30 days, and sleep performance (20%) with a good night. Breathing rate and skin temperature only lower the score, when they are far off your normal.', 'Green is 67 and up, yellow 34 to 66, red below 34. These bands match WHOOP\'s. The weights are our own estimate.'],
-    strain: ['Day strain', 'It is personal: every beat is placed between your own resting heart rate, from your last 14 days, and your own maximum. The same 110 bpm costs more if your maximum is lower. Every minute counts a little, even asleep, and hard minutes count far more. It starts again at midnight.', 'The curve is our estimate, set against days that WHOOP members shared openly. Muscle load isn\'t measured. Light is under 10, moderate 10 to 13, strenuous 14 to 17, all out 18 and up. The light grey arc is today\'s target from your recovery, and the white mark is its middle.'],
+    strain: ['Day strain', 'It is personal: every beat is placed between your own resting heart rate, from your last 14 days, and your own maximum. The same 110 bpm costs more if your maximum is lower. Hard minutes count far more than easy ones. The first minutes on the move bring you to about 4, as in WHOOP members\' own numbers, and it starts again at midnight.', 'The curve is our estimate, set against days that WHOOP members shared openly. Muscle load isn\'t measured. Light is under 10, moderate 10 to 13, strenuous 14 to 17, all out 18 and up. The light grey arc is today\'s target from your recovery, and the white mark is its middle.'],
     stress: ['Stress monitor', 'From 0 to 3. Your heart rate and HRV are compared with your own calm waking hours of the last 14 days. 1.5 is a usual waking moment for you.', 'Walking is left out. Activities count in the total day but not in non-activity stress. Coffee, heat or illness can raise it too.'],
     healthspan: ['Body age', 'Seven habits and measures from the last six months are turned into years, using published studies that link each one to how long people live.', 'This is our own version of the idea. WHOOP\'s formula is private, so the numbers won\'t be the same.'],
     insights: ['Journal insights', 'Average recovery after "yes" days minus average recovery after "no" days. It needs five of each.', 'Coloured bars are larger than the usual day-to-day noise (two standard errors).'],
@@ -770,9 +770,9 @@
   // Skin temperature is read against your own normal, once there is one.
   const vName = (x) => (x.k === 'temp' && x.lo != null ? 'Skin temp (from baseline)' : MET[x.k].name), vVal = (x) => { if (x.value == null) return '--'; if (x.k !== 'temp' || x.lo == null) return MET[x.k].fmt(x.value); const v = Math.round((x.value - (x.lo + x.hi) / 2) * 10) / 10; return (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1); };
   const vitalsOf = (d) => ['resp', 'rhr', 'hrv', 'temp'].map((k) => Object.assign({ k }, (d.vitals && d.vitals[k]) || {}));
-  function zoneCard(z) {
+  function zoneCard(z, say) {
     const names = ['40-60%', '60-70%', '70-80%', '80-90%', '90-100%'], cols = ZCOL, sum = z.reduce((a, b) => a + b, 0) || 1;
-    return card('Heart rate zones', [4, 3, 2, 1, 0].map((i) => barRow('Zone ' + (i + 1), cols[i], z[i], (100 * z[i]) / sum, names[i])).join('') + '<p class="note">Percent of the range between your resting and maximum heart rate.</p>');
+    return card('Heart rate zones', [4, 3, 2, 1, 0].map((i) => barRow('Zone ' + (i + 1), cols[i], z[i], (100 * z[i]) / sum, names[i])).join('') + '<p class="note">' + (say || '') + 'Percent of the range between your resting and maximum heart rate.</p>');
   }
   function trustNote(d) {
     if (!d.trust) return '';
