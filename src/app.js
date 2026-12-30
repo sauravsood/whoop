@@ -13,8 +13,10 @@
   const CALM = '#67aee6'; // low stress
   const COL = { good: '#16ec06', mid: '#ffde00', low: '#ff0026', strain: '#0093e7', sleep: '#7ba1bb', plain: '#8d969b', teal: '#00f19f', warn: '#ffa82b', track: '#343b40', line: '#64aee6' };
   const STAGE = { w: ['Awake', '#c9ced2'], l: ['Light', '#7ba1bb'], d: ['Deep', '#c06be0'], r: ['REM', '#6a7cf0'] };
+  // Your details and choices, which also get a copy in your own cloud database (see syncSettings).
+  const COPIED = ['profile', 'journal.items', 'journal.picked', 'dashboard', 'hidden', 'how', 'stress', 'plan', 'seen', 'cycle', 'worn', 'types.recent'].map((x) => 'strap.' + x + '.v1');
   const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
-  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
+  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); if (COPIED.includes(k)) changed(k); return true; } catch (e) { return false; } };
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
   const PROFILE = 'strap.profile.v1', JOURNAL = 'strap.journal.v1', CACHE = 'strap.days.v1', ITEMS = 'strap.journal.items.v1', PICKED = 'strap.journal.picked.v1', RUN = 'strap.activity.now.v1', DASH = 'strap.dashboard.v1', PLAN = 'strap.plan.v1', SEEN = 'strap.seen.v1';
   // Recovery activities, as WHOOP logs them: kept as activities but never given a strain.
@@ -875,7 +877,7 @@
     you() {
       const p = profile, f = (id, l, v, x) => '<label>' + l + '<input id="' + id + '" type="number" inputmode="decimal" ' + x + ' value="' + (v || '') + '"></label>';
       return card('Your details', '<div class="fields"><label style="grid-column:1/-1">Name (optional)<input id="pName" type="text" maxlength="40" autocomplete="off" value="' + esc(p.name || '') + '"></label>' + f('pAge', 'Age', p.age, 'min="13" max="100"') + '<label>Sex (for the formulas)<select id="pSex"><option value="x">Prefer not to say</option><option value="m"' + (p.sex === 'm' ? ' selected' : '') + '>Male</option><option value="f"' + (p.sex === 'f' ? ' selected' : '') + '>Female</option></select></label>' +
-        f('pWeight', 'Weight (' + massU() + ')', p.weight && +massOf(p.weight).toFixed(1), 'step="0.1"') + f('pHeight', imperial() ? 'Height (inches)' : 'Height (cm)', p.height && (imperial() ? +(p.height / 2.54).toFixed(1) : p.height), 'step="0.1"') + f('pMax', 'Max heart rate, if known', p.hrMax, 'min="120" max="220"') + f('pFat', 'Body fat %, if known', p.fat, 'min="3" max="60"') + f('pNeed', 'Usual sleep need (hours)', p.sleepNeed || 7.6, 'min="5" max="11" step="0.1"') + '</div><div class="row"><button class="primary" id="saveYou">Save</button></div><p class="note" id="youMsg">Saved only on this phone. Height and weight are used for calories and VO₂ max.</p>');
+        f('pWeight', 'Weight (' + massU() + ')', p.weight && +massOf(p.weight).toFixed(1), 'step="0.1"') + f('pHeight', imperial() ? 'Height (inches)' : 'Height (cm)', p.height && (imperial() ? +(p.height / 2.54).toFixed(1) : p.height), 'step="0.1"') + f('pMax', 'Max heart rate, if known', p.hrMax, 'min="120" max="220"') + f('pFat', 'Body fat %, if known', p.fat, 'min="3" max="60"') + f('pNeed', 'Usual sleep need (hours)', p.sleepNeed || 7.6, 'min="5" max="11" step="0.1"') + '</div><div class="row"><button class="primary" id="saveYou">Save</button></div><p class="note" id="youMsg">' + (cloudKey() ? 'Saved on this phone, with a copy in your own private cloud database.' : 'Saved only on this phone.') + ' Height and weight are used for calories and VO₂ max.</p>');
     },
   };
   if (LOG) Object.assign(screens, LOG.screens);
@@ -1213,6 +1215,48 @@
     }
   }
 
+  // ---------- settings copy ----------
+  // Each setting carries the time it was changed, and the newest wins. A phone that has never been in touch
+  // with the cloud copy fills its gaps from there first, so a cleared phone can't overwrite it with blanks.
+  const COPY = 'strap.settings.sent.v1';
+  const cloudKey = () => { try { return localStorage.getItem('strap.cloud.key') || ''; } catch (e) { return ''; } };
+  const raw = (k) => { try { const s = localStorage.getItem(k); return s == null ? null : JSON.parse(s); } catch (e) { return null; } };
+  function changed(k) {
+    const m = raw(COPY) || { at: {} }; m.at[k] = Date.now();
+    try { localStorage.setItem(COPY, JSON.stringify(m)); } catch (e) {}
+    clearTimeout(changed.t); changed.t = setTimeout(syncSettings, 3000);
+  }
+  const plainObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
+  const typing = () => /^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '');
+  async function syncSettings() {
+    const key = cloudKey(); if (!key || sample || location.protocol !== 'https:' || syncSettings.on) return;
+    syncSettings.on = true;
+    const head = { 'content-type': 'application/json', authorization: 'Bearer ' + key };
+    try {
+      const r = await fetch('/api/settings', { headers: head }); if (!r.ok) return;
+      const cloud = (await r.json()).settings || {};
+      if (typing()) { clearTimeout(changed.t); changed.t = setTimeout(syncSettings, 15000); return; } // don't change a form while it is filled in
+      const m = raw(COPY) || { at: {} }, first = !m.met, send = {}; let got = false, redo = false;
+      COPIED.forEach((k) => {
+        const c = cloud[k], mine = raw(k); let v = mine, at = mine == null ? 0 : m.at[k] || 1;
+        if (c && c.v != null) {
+          if (mine == null) { v = c.v; at = c.at; }
+          else if (first && plainObj(mine) && plainObj(c.v)) { v = Object.assign({}, c.v); Object.keys(mine).forEach((f) => { if (mine[f] != null && mine[f] !== '') v[f] = mine[f]; }); at = Date.now(); }
+          else if (first && k === ITEMS && Array.isArray(mine) && Array.isArray(c.v)) { v = c.v.concat(mine.filter((x) => !c.v.some((y) => y[0] === x[0]))); at = Date.now(); }
+          else if (c.at > at) { v = c.v; at = c.at; }
+          if (JSON.stringify(v) === JSON.stringify(c.v)) at = c.at;
+        }
+        if (v == null) return;
+        if (JSON.stringify(v) !== JSON.stringify(mine)) { localStorage.setItem(k, JSON.stringify(v)); got = true; if (k === PROFILE) { profile = v; redo = true; } }
+        m.at[k] = at;
+        if (!c || c.at !== at) send[k] = { v, at };
+      });
+      m.met = true; localStorage.setItem(COPY, JSON.stringify(m));
+      if (got) render(); if (redo) refresh();
+      if (Object.keys(send).length) await fetch('/api/settings', { method: 'POST', headers: head, body: JSON.stringify({ settings: send }) }); // if this fails, the next round finds the same difference
+    } catch (e) { /* offline or full: tried again later */ } finally { syncSettings.on = false; }
+  }
+
   // A new or wiped phone gets the journal back from the cloud copy.
   async function loadJournal() {
     let key = ''; try { key = localStorage.getItem('strap.cloud.key') || ''; } catch (e) {}
@@ -1418,7 +1462,7 @@
   window.addEventListener('strap:link', () => { say(); if (tab === 'today') render(); });
   document.addEventListener('touchstart', () => {}, { passive: true }); // without this, iPhones never show the pressed state
   new MutationObserver(say).observe($('status'), { childList: true, characterData: true, subtree: true }); say();
-  setInterval(syncJournal, 300000);
+  setInterval(() => { syncJournal(); syncSettings(); }, 300000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !sample) refresh(); });
 
   if (LOG) LOG.init({ S, read, write, card, ic, dayNav, dateOf, RUN, actsOf, saveActs, answer, dayOf, actNow, show, render, store, journalAll: () => (sample ? sample.journal : journal), view: () => view, today: () => today, days: () => days, openAct: (key, start, name) => { view = key; actOpen = String(start); show(name); } });
@@ -1427,5 +1471,5 @@
   if (!demo) fromCache();
   show(location.hash === '#band' ? 'band' : 'today');
   if (demo) setSample(true, location.hash === '#first'); else setTimeout(() => refresh(), 0);
-  loadJournal().then(syncJournal);
+  loadJournal().then(syncJournal).then(syncSettings);
 })();

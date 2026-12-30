@@ -14,6 +14,7 @@ import * as whoop from '../functions/api/whoop.js';
 import * as summary from '../functions/api/summary.js';
 import * as health from '../functions/api/health.js';
 import * as pushApi from '../functions/api/push.js';
+import * as settings from '../functions/api/settings.js';
 import * as readkey from '../functions/api/readkey.js';
 import { encrypt, unb64, b64, pushHost, token, vapid } from '../functions/_lib/push.js';
 import { due, run } from '../functions/_lib/notify.js';
@@ -147,6 +148,15 @@ await t('WHOOP export rows: key needed, repeat is a no-op, pages come back in or
   assert.strictEqual(got.find((r) => r.key === row(1).key).data.rec, 99); assert.strictEqual(got.find((r) => r.kind === 'journal').data.yes, false);
 });
 let READ;
+await t('settings: the newest change wins, and only the main key opens them', async () => {
+  const post = (s, key = KEY) => call(settings, 'POST', '/api/settings', { env, key, body: { settings: s } }), k = 'strap.profile.v1';
+  assert.strictEqual((await post({ [k]: { v: { age: 40 }, at: 20 } })).status, 200);
+  assert.strictEqual((await post({ [k]: { v: { age: 30 }, at: 10 } })).status, 200); // older: ignored
+  assert.deepStrictEqual((await call(settings, 'GET', '/api/settings', { env, key: KEY })).data.settings, { [k]: { v: { age: 40 }, at: 20 } });
+  for (const bad of [{}, { 'strap.cloud.key': { v: 'x', at: 1 } }, { [k]: { v: null, at: 1 } }, { [k]: { v: 'x'.repeat(21000), at: 1 } }]) assert.strictEqual((await post(bad)).status, 400);
+  const READ = (await call(readkey, 'GET', '/api/readkey', { env, key: KEY })).data.key;
+  for (const key of [READ, undefined]) for (const how of ['GET', 'POST']) assert.strictEqual((await call(settings, how, '/api/settings', { env, key, body: how === 'POST' ? { settings: {} } : undefined })).status, 401);
+});
 await t('the read key opens the summary and nothing with raw data', async () => {
   assert.strictEqual((await call(readkey, 'GET', '/api/readkey', { env })).status, 401);
   READ = (await call(readkey, 'GET', '/api/readkey', { env, key: KEY })).data.key; assert.match(READ, /^r_[0-9a-f]{48}$/);
