@@ -70,6 +70,7 @@
       days = S.finalize(Object.keys(keep).sort().map((k) => keep[k]), profileNow());
       const was = today; today = liveDay(); if (view === was || view > today) view = today;
       days.forEach((d) => { if (d.stress) { const q = stressDay(d); if (q.last != null) { d.stress.levels = q.sum.all; d.stress.last = q.last; } } });
+      if (!sample) window.dispatchEvent(new CustomEvent('strap:days', { detail: days })); // for widgets and notifications: src/outside.js
       loading = false; render();
     })().finally(() => { running = null; if (again) { const k = again; again = null; refresh(k); } });
     return running;
