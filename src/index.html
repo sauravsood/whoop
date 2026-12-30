@@ -172,7 +172,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '19';
+  const LOGKEY = 'strap.log.v1', VERSION = '20';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -279,15 +279,50 @@
   // Sessions live in the phone's database; this is the copy in memory, newest first.
   let sessionList = [];
   const loadSessions = () => sessionList;
-  let saveAgain = false;
+  const unsaved = new Set(); // sessions the phone would not take yet
   async function saveSession(s) {
     if (!sessionList.some((x) => x.id === s.id)) { sessionList.unshift(s); sessionList.sort((a, b) => b.id - a.id); }
-    try { await DB.saveSession(s); saveAgain = false; unmsg('save'); }
-    catch (e) { log('Could not save the session: ' + C.errText(e)); saveAgain = true;
-      // In the background iOS may close the storage. It is saved again on the way back, so warn only on screen.
-      if (!document.hidden || e.name === 'QuotaExceededError') msg('warn', 'This phone would not save the session. Free up some storage, then reopen this page.', 'save'); }
+    try { await DB.saveSession(s); unsaved.delete(s); if (!unsaved.size) unmsg('save'); }
+    catch (e) { log('Could not save the session: ' + C.errText(e)); unsaved.add(s);
+      // Anything but a full phone is dealt with by storageCheck.
+      if (e.name === 'QuotaExceededError') msg('warn', 'This phone would not save the session. Free up some storage, then reopen this page.', 'save'); }
   }
-  // Older versions kept sessions in localStorage: move them over, then let go.
+  // iOS can cut the page off from its database while the app is in the background, and then
+  // only loading the page again brings it back. What isn't saved yet waits in localStorage and
+  // is moved over by the next page (below). The band keeps every batch that was not stored.
+  const RELOADS = 'strap.storage.reloads';
+  let checkingStorage = false, storageLost = false;
+  async function storageCheck() {
+    if (checkingStorage) return;
+    checkingStorage = true;
+    try {
+      while (document.hidden) await C.sleep(1000);
+      try {
+        await limit(20000, 'Storage', DB.count());
+        storageLost = false; unmsg('storage');
+        for (const s of Array.from(unsaved)) await saveSession(s);
+        return;
+      } catch (e) { log('The phone\'s storage does not answer: ' + C.errText(e)); }
+      let last = []; try { last = (JSON.parse(localStorage.getItem(RELOADS)) || []).filter((t) => Date.now() - t < 600000 && t <= Date.now()); } catch (e) {}
+      if (last.length >= 2) { storageLost = false; msg('bad', 'The phone has closed this app\'s storage. Close Bluefy completely and open it again. The band keeps its records until then.', 'storage'); return; }
+      storageLost = true; syncStatus('Reopening storage');
+      // Never pull the page away from under someone who is typing or has a panel open.
+      const inUse = () => document.hidden || document.querySelector('.sheet') || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+      while (inUse()) await C.sleep(1000);
+      if (session && !demo && session.hr.length > 1) unsaved.add(session);
+      const keepAll = Array.from(unsaved).filter((s) => s.source !== 'demo');
+      try {
+        const ids = new Set(keepAll.map((s) => s.id)), old = (JSON.parse(localStorage.getItem(OLDSTORE)) || []).filter((s) => !ids.has(s.id));
+        if (keepAll.length) localStorage.setItem(OLDSTORE, JSON.stringify(old.concat(keepAll)));
+      } catch (e) { log('Could not set the session aside: ' + C.errText(e)); } // the band has these minutes too
+      try { localStorage.setItem(RELOADS, JSON.stringify(last.concat(Date.now()))); } catch (e) { return; } // can't count: don't risk a loop
+      log('Loading the page again to get the storage back.');
+      if (location.protocol === 'https:') location.replace('/?s' + Date.now() + location.hash); else location.reload();
+      await C.sleep(15000);
+    } finally { checkingStorage = false; }
+  }
+  window.addEventListener('strap:storage-failed', () => storageCheck());
+  // Older versions kept sessions in localStorage, and so does storageCheck: move them over, then let go.
   const sessionsReady = (async () => {
     let old = [];
     try { old = JSON.parse(localStorage.getItem(OLDSTORE)) || []; } catch (e) {}
@@ -656,7 +691,7 @@
   }
   async function syncChecked(asked) {
     const b = band, probe = HISTORY_MODE !== 'sync';
-    if (histBusy || demo || !b || b.gone || !paired || (probe && probed)) return null;
+    if (histBusy || demo || storageLost || !b || b.gone || !paired || (probe && probed)) return null;
     // Caught up a moment ago: a reconnect or a look at the screen needs no new round.
     if (asked !== true && Date.now() - caughtUpAt < 10 * 60000) { syncStatus('caught up'); return null; }
     gateWait = Date.now() + 10000 * 2 ** Math.min(gateFails++, 5); lastHist = 0; // if a check below fails, tick() tries again
@@ -1078,7 +1113,7 @@
   ['blur', 'focus'].forEach((k) => window.addEventListener(k, () => { if (pairingNow) log('Page ' + k + ' during pairing.'); }));
   window.addEventListener('pagehide', () => { log('This page is being closed or loaded again.'); persistSession(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { log('App hidden.'); lastTick = Date.now(); away = { t: Date.now(), hr: 0, ticks: 0, longest: 0 }; persistSession(); DB.flush(); syncNow(); return; }
-    log('App back on screen.'); awayReport(); if (saveAgain) persistSession();
+    log('App back on screen.'); awayReport(); storageCheck();
     versionReady = checkVersion(); gateWait = gateFails = stalls = 0; noBand = false; keepAwake(); hurry = true;
     if (histBusy && band && !band.gone) band.nudge();
     if (uploadNow && Date.now() - uploadNow.t > 8000) uploadNow.stop.abort();

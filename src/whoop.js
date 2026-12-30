@@ -285,8 +285,9 @@
     } finally { db.close(); }
   }
   const reindex = () => { byDay = index(store); appDays = null; jmap = null; qs = null; };
-  const load = () => loaded || (loaded = kv('readonly', (s) => s.get('rows')).then((v) => { store = v || {}; reindex(); }).catch((e) => { console.error('whoop load', e); }));
-  async function save() { await kv('readwrite', (s) => s.put(store, 'rows')); reindex(); }
+  const load = () => loaded || (loaded = kv('readonly', (s) => s.get('rows')).then((v) => { store = v || {}; reindex(); }).catch((e) => { loaded = null; console.error('whoop load', e); })); // asked again next time
+  // What could not be read must not be written over with less.
+  async function save() { if (!loaded) throw new Error('storage could not be read'); await kv('readwrite', (s) => s.put(store, 'rows')); reindex(); }
   const tell = (days) => { try { root.dispatchEvent(new CustomEvent('strap:whoop', { detail: { days } })); } catch (e) {} };
 
   // Import picked files: read everything first, store only if all of it was read.
