@@ -2829,7 +2829,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 21; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 22; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -3268,6 +3268,7 @@
     const day = hr.filter((x) => x[0] >= ds && x[0] < de && x[1] >= 25 && x[1] <= 230);
     const { hist, secs, max, min } = histOf(day);
     out.hrMin = Math.round(secs / 60);
+    const own = (acts || []).filter((a) => a.end > a.start && a.start < de && a.end > ds); let found = [];
     if (day.length) {
       out.hist = hist; out.max = max; out.min = min; out.upTo = day[day.length - 1][0];
       let lo = 0, sum = 0, peak = 0; // highest 30-second mean
@@ -3289,14 +3290,15 @@
       const mv = {};
       for (const [t, a] of data.activity || []) if (t >= ds && t < de) { const i = Math.floor((t - ds) / (5 * MIN)); mv[i] = mv[i] || [0, 0]; mv[i][1]++; if (a) mv[i][0]++; }
       out.busy = Object.keys(mv).filter((i) => mv[i][0] > 0.3 * mv[i][1]).map(Number);
-      const own = (acts || []).filter((a) => a.end > a.start && a.start < de && a.end > ds);
       const hard = workouts(d, ds, profile, out.low5), walks = walksOf(d, ds, profile, out.low5, st).filter((w) => !hard.some((a) => a.start < w.end && a.end > w.start));
-      const found = hard.concat(walks).filter((f) => !own.some((a) => a.start < f.end && a.end > f.start));
-      out.workouts = own.filter((a) => !a.hide).concat(found).sort((a, b) => a.start - b.start).map((a) => {
-        const h = histOf(day.filter((x) => x[0] >= a.start && x[0] < a.end));
-        return Object.assign({}, a, { hist: h.hist, secs: Math.round(h.secs), avg: h.avg, max: h.max });
-      });
+      found = hard.concat(walks).filter((f) => !own.some((a) => a.start < f.end && a.end > f.start));
     }
+    // Saved activities count without the band too. carried: started the day before, so that day has it.
+    // Heart rate is read to the activity's own end, which may be past midnight.
+    if (day.length || own.length) out.workouts = own.filter((a) => !a.hide && !a.carried).concat(found).sort((a, b) => a.start - b.start).map((a) => {
+      const h = histOf(hr.filter((x) => x[0] >= a.start && x[0] < a.end && x[1] >= 25 && x[1] <= 230));
+      return Object.assign({}, a, { hist: h.hist, secs: Math.round(h.secs), avg: h.avg, max: h.max });
+    });
     const walked = (a, b) => { let n = 0; for (let i = 1; i < st.length; i++) if (st[i][0] > a && st[i][0] <= b) n += stepsIn(st, i); return n; };
     if (st.length > 1) { out.steps = walked(ds, de); (out.workouts || []).forEach((w) => { if (st[0][0] <= w.start + 5 * MIN && st[st.length - 1][0] >= w.end - 5 * MIN) w.steps = walked(w.start, w.end); }); }
     return out;
@@ -3363,7 +3365,7 @@
   const START = 4, CALM = 0.86, HARD = 1000, POWER = 3.5, SCALE = 12270, STEEP = 1.284, FADE = 1.5, DAWN = 15;
   // Lifting works muscles harder than the heart rate shows. WHOOP adds a muscle load; without
   // sets and weights this is its usual amount per minute, found the same way as the rest.
-  const LIFT = 90, liftOf = (a) => (a && !a.recovery && /^(strength|weight|power ?lift|functional|crossfit|hiit)/i.test(a.type || '') ? (LIFT * (a.end - a.start)) / MIN : 0);
+  const LIFT = 90, isLift = (t) => /^(strength|weight|power ?lift|functional|crossfit)/i.test(t || ''), liftOf = (a) => (a && !a.recovery && (isLift(a.type) || /^hiit/i.test(a.type || '')) ? (LIFT * (a.end - a.start)) / MIN : 0);
   const scaleOf = (load, begun) => START * (begun == null ? 1 : begun) + (21 - START) / (1 + Math.pow(SCALE / Math.max(load, 1e-9), STEEP));
   // acts: for a whole day, how far along its activities are; left out for an activity
   // lift: muscle load to add
@@ -3736,7 +3738,7 @@
     add('rhr', v.rhr, v.rhr == null ? 0 : ((v.rhr - 65) / 10) * Math.log(1.09));
     return { rows, years: clamp(rows.reduce((a, x) => a + x.years, 0), -15, 15) };
   }
-  const strengthOf = (ds) => ds.reduce((a, d) => a + (d.workouts || []).filter((w) => /strength/i.test(w.type || '')).reduce((b, w) => b + (w.end - w.start) / MIN, 0), 0);
+  const strengthOf = (ds) => ds.reduce((a, d) => a + (d.workouts || []).filter((w) => !w.recovery && isLift(w.type)).reduce((b, w) => b + (w.end - w.start) / MIN, 0), 0);
   function bodyAge(days, key, age) {
     const cut = (a, b) => days.filter((d) => d.day <= addDays(key, -a) && d.day > addDays(key, -b)), nights = (ds) => ds.filter((d) => d.sleep && d.sleep.asleep != null).length;
     const month = cut(0, 30), n = nights(month);
@@ -4060,7 +4062,7 @@
       if (!d.hrMin && !d.sleep) return;
       const s = d.sleep; if (by[d.day] && !s && d.hrMin < 60) return;
       by[d.day] = { day: d.day, whoop: false, open: d.day === c.today, sleepPct: d.sleepPct == null ? null : d.sleepPct, recovery: d.recovery == null ? null : d.recovery, strain: d.strain == null ? null : d.strain, rhr: s ? s.rhr : null, hrv: s && s.lnrmssd != null ? Math.exp(s.lnrmssd) : null,
-        maxHr: d.peak || d.max || null, asleep: s ? s.asleep : null, inBed: s ? (s.wake - s.bed) / 6e4 : null, acts: (d.workouts || []).map((a) => ({ name: NAMES[a.type] || a.type || 'Activity', icon: a.type, recovery: a.recovery, strain: a.recovery ? null : a.strain, min: (a.end - a.start) / 6e4, zones: a.zones || [0, 0, 0, 0, 0], volume: a.volume })) };
+        maxHr: d.peak || d.max || null, asleep: s ? s.asleep : null, inBed: s ? (s.wake - s.bed) / 6e4 : null, acts: (d.workouts || []).map((a) => ({ name: NAMES[a.type] || a.type || 'Activity', icon: a.type, recovery: a.recovery, strain: a.recovery ? null : a.strain, min: (a.end - a.start) / 6e4, zones: a.zones || [0, 0, 0, 0, 0], volume: a.vol })) };
     });
     return Object.keys(by).sort().map((k) => by[k]);
   }
