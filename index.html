@@ -4579,6 +4579,7 @@
   const distance = (pts) => pts.reduce((a, p, i) => a + (i ? metres(pts[i - 1], p) : 0), 0);
   let watch = null;
   function watchRoute() {
+    wake(true);
     if (watch != null || !navigator.geolocation) return;
     watch = navigator.geolocation.watchPosition((pos) => {
       const run = C.read(C.RUN, null); if (!run || !run.route) return stopWatch();
@@ -4594,7 +4595,13 @@
       if (err.code === 1) stopWatch();
     }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
   }
-  function stopWatch() { if (watch != null && navigator.geolocation) navigator.geolocation.clearWatch(watch); watch = null; }
+  // Phones pause web GPS once the screen locks, so the screen stays on while a route is recorded (Gemini's advice).
+  let lock = null;
+  async function wake(on) {
+    try { if (on && !lock && navigator.wakeLock && document.visibilityState === 'visible') { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } else if (!on && lock) { await lock.release(); lock = null; } } catch (e) { lock = null; }
+  }
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { const r = C && C.read(C.RUN, null); if (r && r.route) wake(true); });
+  function stopWatch() { if (watch != null && navigator.geolocation) navigator.geolocation.clearWatch(watch); watch = null; wake(false); }
   const gpsLine = (r) => (r.err ? r.err : r.pts.length ? 'Route: ' + (distance(r.pts) / 1000).toFixed(2) + ' km, ' + r.pts.length + ' points' : 'Waiting for your location...');
   function routeSvg(pts) {
     if (pts.length < 2) return '';
@@ -4804,7 +4811,7 @@
     const r = recent();
     return C.card('Start an activity', '<div class="sports">' + r.map((x) => '<button class="ghost" data-lgstart="' + esc(x) + '">' + esc(x) + '</button>').join('') + '</div>' +
       '<div class="fields lgF"><label class="w">Or choose any activity<select id="lgStartType">' + typeOptions(r[0]) + '</select></label></div>' +
-      '<label class="lgChk"><input type="checkbox" id="lgGpsOn"' + (C.read('strap.gps.want.v1', false) ? ' checked' : '') + '> Record my route (GPS). Your phone asks first.</label>' +
+      '<label class="lgChk"><input type="checkbox" id="lgGpsOn"' + (C.read('strap.gps.want.v1', false) ? ' checked' : '') + '> Record my route (GPS). Your phone asks first, and the screen stays on.</label>' +
       '<div class="row"><button class="primary" id="lgStartGo">Start</button></div><p class="note">Keep this page open and the band connected to record heart rate' + (navigator.geolocation ? ' and the route' : '') + '.</p>');
   }
   // Under the running activity's card.
@@ -4838,9 +4845,9 @@
   const press = (attrs) => { const s = document.getElementById('screen'), b = Object.assign(document.createElement('button'), { hidden: true }); Object.keys(attrs).forEach((k) => { if (k === 'id') b.id = attrs[k]; else b.dataset[k] = attrs[k]; }); s.appendChild(b); b.click(); b.remove(); };
 
   // ---------- the habit picker ----------
-  function picker(picked) {
+  function picker(picked, none) { // none: nothing picked yet, so the list opens
     const cats = ['All'].concat(HABITS.map((g) => g[0]));
-    return '<details class="card lgPick"' + (pickOpen ? ' open' : '') + '><summary>Choose what to track <span class="dimt">(' + picked.length + ' of ' + HABITS.reduce((a, g) => a + g[1].length, 0) + ')</span></summary>' +
+    return (none ? '<p class="sub" style="margin:4px 0 10px">Pick the habits you want to track. Only those appear in your journal.</p>' : '') + '<details class="card lgPick"' + (pickOpen || none ? ' open' : '') + '><summary>Choose what to track <span class="dimt">(' + picked.length + ' of ' + HABITS.reduce((a, g) => a + g[1].length, 0) + ')</span></summary>' +
       '<input id="lgFind" type="search" placeholder="Search ' + HABITS.reduce((a, g) => a + g[1].length, 0) + ' habits" aria-label="Search habits" autocomplete="off">' +
       '<div class="lgTabs" role="tablist">' + cats.map((c) => '<button role="tab" data-lgcat="' + c + '" aria-selected="' + (c === hCat) + '">' + c + '</button>').join('') + '</div>' +
       HABITS.map((g) => '<div class="lgG" data-cat="' + g[0] + '"' + (hCat !== 'All' && hCat !== g[0] ? ' hidden' : '') + '><h2 style="margin:16px 0 4px">' + g[0] + '</h2>' + g[1].map((q) => '<div class="q" data-name="' + esc(q[1].toLowerCase()) + '"><span>' + esc(q[1]) + (q[2] ? ' <small class="dimt">(' + q[2].toLowerCase() + ')</small>' : '') + '</span><div class="yn"><button data-pick="' + q[0] + '" aria-label="' + esc(q[1]) + '" aria-pressed="' + picked.includes(q[0]) + '">' + C.ic('check') + '</button></div></div>').join('') + '</div>').join('') +
@@ -5925,7 +5932,7 @@
       return dayNav() + '<div class="js">' + w.map((x) => '<button data-jday="' + x.day + '"' + (x.day === view ? ' aria-current="date"' : '') + '><span>' + dateOf(x.day, { weekday: 'short' }) + '</span><b>' + Number(x.day.slice(8)) + '</b><i' + (on(x.day) ? ' class="on">' + ic('check') : '>') + '</i></button>').join('') + '</div><h3 class="jq">What ' + (view === today ? 'is happening today' : 'happened') + ',<br>' + dateOf(view, { month: 'long', day: 'numeric' }) + '?</h3>' +
         groups.map((g) => '<div class="jg"><span>' + g[0] + '</span></div>' + g[1].map((q) => '<div class="card jc"><span>' + esc(q[1]) + '</span><div class="yn">' + [[0, 'No', 'cross'], [1, 'Yes', 'check']].map((o) => '<button data-q="' + esc(q[0]) + '" data-a="' + o[0] + '" aria-label="' + o[1] + '" aria-pressed="' + (a[q[0]] != null && !!a[q[0]] === !!o[0]) + '"' + (sample ? ' disabled' : '') + '>' + ic(o[2]) + '</button>').join('') + '</div>' + (a[q[0]] && AMT[q[0]] ? '<div class="am"><span>' + AMT[q[0]][0] + '</span><button data-amt="' + q[0] + '" data-by="-1" aria-label="Fewer"' + (sample ? ' disabled' : '') + '>−</button><b class="num">' + ((a._amt && a._amt[q[0]]) || '--') + '</b><button data-amt="' + q[0] + '" data-by="1" aria-label="More"' + (sample ? ' disabled' : '') + '>+</button></div>' : '') + '</div>').join('')).join('') +
         gbox('See which habits come before better and worse recoveries.', 'Journal insights', 'insights') + '<button class="ghost" data-tab="habits" style="margin-bottom:12px">Habit calendar</button>' +
-        (sample ? '' : LOG ? LOG.picker(picked()) : '<details class="card"><summary>Choose what to track</summary>' + CATALOG.map((g) => '<h2 style="margin:16px 0 4px">' + g[0] + '</h2>' + g[1].map((q) => '<div class="q"><span>' + q[1] + '</span><div class="yn"><button data-pick="' + q[0] + '" aria-label="' + q[1] + '" aria-pressed="' + picked().includes(q[0]) + '">' + ic('check') + '</button></div></div>').join('')).join('') + '<div class="row"><input id="addQ" maxlength="40" placeholder="Add your own" aria-label="Add your own question"><button class="ghost" id="addQGo" style="flex:0 0 80px">Add</button></div></details>');
+        (sample ? '' : LOG ? LOG.picker(picked(), !its.length) : '<details class="card"><summary>Choose what to track</summary>' + CATALOG.map((g) => '<h2 style="margin:16px 0 4px">' + g[0] + '</h2>' + g[1].map((q) => '<div class="q"><span>' + q[1] + '</span><div class="yn"><button data-pick="' + q[0] + '" aria-label="' + q[1] + '" aria-pressed="' + picked().includes(q[0]) + '">' + ic('check') + '</button></div></div>').join('')).join('') + '<div class="row"><input id="addQ" maxlength="40" placeholder="Add your own" aria-label="Add your own question"><button class="ghost" id="addQGo" style="flex:0 0 80px">Add</button></div></details>');
     },
     insights() {
       const all = sample ? sample.journal : journal, ds = days.filter((d) => d.day > S.addDays(today, -90)), wq = whoopItems(), wd = wq.length ? allDays().filter((d) => d.from === 'whoop') : [], wj = wq.length ? WH().journal() : {};
@@ -6283,7 +6290,9 @@
     ['Sleep', [['read', 'Read in bed'], ['ownBed', 'Slept in own bed'], ['shared', 'Shared bed'], ['mask', 'Eye mask'], ['earplugs', 'Ear plugs'], ['magnesium', 'Magnesium'], ['melatonin', 'Melatonin']]],
     ['Health', [['sick', 'Feeling ill'], ['pain', 'Pain or injury'], ['medicine', 'Medicine'], ['sore', 'Sore muscles']]],
   ];
-  const picked = () => read(PICKED, ['alcohol', 'caffeine', 'lateMeal', 'screen', 'stress', 'sick', 'stretch', 'travel']);
+  // Only the habits you pick are on. Until you pick, the ones you have already answered stay on, so none of them
+  // disappears; a new phone with no answers starts with none and the list open (Saurav, 30 Dec: "only ones I pick").
+  const picked = () => { const p = read(PICKED, null); if (Array.isArray(p)) return p; const ids = CATALOG.reduce((a, g) => a.concat(g[1].map((q) => q[0])), []); return ids.filter((k) => Object.keys(journal).some((d) => journal[d].answers && journal[d].answers[k] != null)); };
   const items = () => { const all = CATALOG.reduce((a, g) => a.concat(g[1]), []), want = sample ? ['alcohol', 'caffeine', 'lateMeal', 'stress', 'water', 'read'] : picked(); return all.filter((q) => want.includes(q[0])).concat(sample ? [] : read(ITEMS, [])); };
 
   // The green cloud on Healthspan: dots drifting between two wobbling circles.

@@ -131,6 +131,7 @@
   const distance = (pts) => pts.reduce((a, p, i) => a + (i ? metres(pts[i - 1], p) : 0), 0);
   let watch = null;
   function watchRoute() {
+    wake(true);
     if (watch != null || !navigator.geolocation) return;
     watch = navigator.geolocation.watchPosition((pos) => {
       const run = C.read(C.RUN, null); if (!run || !run.route) return stopWatch();
@@ -146,7 +147,13 @@
       if (err.code === 1) stopWatch();
     }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
   }
-  function stopWatch() { if (watch != null && navigator.geolocation) navigator.geolocation.clearWatch(watch); watch = null; }
+  // Phones pause web GPS once the screen locks, so the screen stays on while a route is recorded (Gemini's advice).
+  let lock = null;
+  async function wake(on) {
+    try { if (on && !lock && navigator.wakeLock && document.visibilityState === 'visible') { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } else if (!on && lock) { await lock.release(); lock = null; } } catch (e) { lock = null; }
+  }
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { const r = C && C.read(C.RUN, null); if (r && r.route) wake(true); });
+  function stopWatch() { if (watch != null && navigator.geolocation) navigator.geolocation.clearWatch(watch); watch = null; wake(false); }
   const gpsLine = (r) => (r.err ? r.err : r.pts.length ? 'Route: ' + (distance(r.pts) / 1000).toFixed(2) + ' km, ' + r.pts.length + ' points' : 'Waiting for your location...');
   function routeSvg(pts) {
     if (pts.length < 2) return '';
@@ -356,7 +363,7 @@
     const r = recent();
     return C.card('Start an activity', '<div class="sports">' + r.map((x) => '<button class="ghost" data-lgstart="' + esc(x) + '">' + esc(x) + '</button>').join('') + '</div>' +
       '<div class="fields lgF"><label class="w">Or choose any activity<select id="lgStartType">' + typeOptions(r[0]) + '</select></label></div>' +
-      '<label class="lgChk"><input type="checkbox" id="lgGpsOn"' + (C.read('strap.gps.want.v1', false) ? ' checked' : '') + '> Record my route (GPS). Your phone asks first.</label>' +
+      '<label class="lgChk"><input type="checkbox" id="lgGpsOn"' + (C.read('strap.gps.want.v1', false) ? ' checked' : '') + '> Record my route (GPS). Your phone asks first, and the screen stays on.</label>' +
       '<div class="row"><button class="primary" id="lgStartGo">Start</button></div><p class="note">Keep this page open and the band connected to record heart rate' + (navigator.geolocation ? ' and the route' : '') + '.</p>');
   }
   // Under the running activity's card.
@@ -390,9 +397,9 @@
   const press = (attrs) => { const s = document.getElementById('screen'), b = Object.assign(document.createElement('button'), { hidden: true }); Object.keys(attrs).forEach((k) => { if (k === 'id') b.id = attrs[k]; else b.dataset[k] = attrs[k]; }); s.appendChild(b); b.click(); b.remove(); };
 
   // ---------- the habit picker ----------
-  function picker(picked) {
+  function picker(picked, none) { // none: nothing picked yet, so the list opens
     const cats = ['All'].concat(HABITS.map((g) => g[0]));
-    return '<details class="card lgPick"' + (pickOpen ? ' open' : '') + '><summary>Choose what to track <span class="dimt">(' + picked.length + ' of ' + HABITS.reduce((a, g) => a + g[1].length, 0) + ')</span></summary>' +
+    return (none ? '<p class="sub" style="margin:4px 0 10px">Pick the habits you want to track. Only those appear in your journal.</p>' : '') + '<details class="card lgPick"' + (pickOpen || none ? ' open' : '') + '><summary>Choose what to track <span class="dimt">(' + picked.length + ' of ' + HABITS.reduce((a, g) => a + g[1].length, 0) + ')</span></summary>' +
       '<input id="lgFind" type="search" placeholder="Search ' + HABITS.reduce((a, g) => a + g[1].length, 0) + ' habits" aria-label="Search habits" autocomplete="off">' +
       '<div class="lgTabs" role="tablist">' + cats.map((c) => '<button role="tab" data-lgcat="' + c + '" aria-selected="' + (c === hCat) + '">' + c + '</button>').join('') + '</div>' +
       HABITS.map((g) => '<div class="lgG" data-cat="' + g[0] + '"' + (hCat !== 'All' && hCat !== g[0] ? ' hidden' : '') + '><h2 style="margin:16px 0 4px">' + g[0] + '</h2>' + g[1].map((q) => '<div class="q" data-name="' + esc(q[1].toLowerCase()) + '"><span>' + esc(q[1]) + (q[2] ? ' <small class="dimt">(' + q[2].toLowerCase() + ')</small>' : '') + '</span><div class="yn"><button data-pick="' + q[0] + '" aria-label="' + esc(q[1]) + '" aria-pressed="' + picked.includes(q[0]) + '">' + C.ic('check') + '</button></div></div>').join('') + '</div>').join('') +
