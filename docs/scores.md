@@ -42,3 +42,11 @@ Each habit's published link with death rates is turned into years with `ln(ratio
 - Resting heart rate: 9% per 10 beats (Zhang 2016), against 65.
 
 VO2 max and lean body mass, which WHOOP uses, are left out: ours is derived from resting heart rate, and body composition isn't measured. Pace is 1 plus half the difference in years between the last 30 days and the months before.
+
+## Sleep times from the band
+
+The band marks each second as awake, still, asleep or up. Its asleep marks set when sleep starts and ends. Two things are read more carefully, after the first real night (30 December 2026):
+
+- "Up" lingers after a short walk. Minutes marked "up" inside the night with almost no movement and a sleeping heart rate are judged by the stage model instead of counted as awake.
+- Lying still with a sleeping heart rate just before sleep, up to an hour, counts as time to fall asleep.
+

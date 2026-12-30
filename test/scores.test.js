@@ -128,4 +128,13 @@ t('a first night cut off by the recording says so and gives no time to fall asle
   assert.ok(a.early && !a.late && a.latency === null); assert.ok(!b.early && b.late);
   const flags = Array.from({ length: 480 }, (_, i) => [ds - 36e5 + i * 6e4, 2]); assert.ok(!S.analyzeDay(k, { hr: [], rr: [], sleep: flags }, {}).sleep.early);
 });
+t('band sleep: a lingering "up" at rest is not time awake, a real one is; lying still first is time to fall asleep', () => {
+  const k = '2026-03-10', ds = S.dayStart(k), go = (bpm, g) => { // asleep 0:30 to 6:30, "up" 3:00 to 3:25, still from 0:00
+    const d = { hr: [], rr: [], motion: [], sleep: [] };
+    for (let m = -60; m < 420; m += 1 / 12) { const x = ds + m * 6e4, up = m >= 180 && m < 205, on = m >= 30 && m < 390; d.hr.push([x, up ? bpm : on ? 50 + Math.round(2 * Math.sin(m / 9)) : m >= 0 && m < 30 ? 51 : 72]); d.motion.push([x, up ? g : 0.005]); d.sleep.push([x, up ? 3 : on ? 2 : m >= 0 && m < 30 ? 1 : 0]); }
+    return S.analyzeDay(k, d, {}).sleep;
+  };
+  const rest = go(51, 0.006), awake = go(68, 0.2);
+  near(awake.min.w, 25, 2); assert.ok(rest.min.w < 8, String(rest.min.w)); near(rest.latency, 30, 2); near((rest.bed - ds) / 6e4, 30, 1);
+});
 console.log(n + ' passed');

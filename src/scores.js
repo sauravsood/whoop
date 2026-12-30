@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 6; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 7; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -98,7 +98,12 @@
       const i = Math.floor((t - from) / MIN);
       if (i >= 0 && i < n) awake[i][s === 0 || s === 3 ? 0 : 1]++;
     }
-    return { a: blk[0], b: blk[1], labels: awake.map(([w, r]) => (w + r ? r >= w : null)), how: 'band',
+    // The band's "up" lingers: on a real night it stayed on for 25 minutes after a
+    // short walk, with sleeping heart rate and no movement. Such minutes are
+    // marked so that analyzeDay can judge them by movement and heart rate.
+    const up = new Array(n).fill(0), rest = new Array(n).fill(0);
+    for (const [t, s] of states) { const i = Math.floor((t - from) / MIN); if (i >= 0 && i < n) { if (s === 3) up[i]++; if (s === 1) rest[i]++; } }
+    return { a: blk[0], b: blk[1], labels: awake.map(([w, r]) => (w + r ? r >= w : null)), how: 'band', up: up.map((c, i) => c * 2 > awake[i][0] + awake[i][1]), rest: rest.map((c, i) => c > 0 && c * 3 >= awake[i][0] + awake[i][1]),
       // other stretches of band-reported sleep are naps
       naps: mainBlock(labels, 20, 15, true).filter((x) => x[1] <= blk[0] || x[0] >= blk[1]) };
   }
@@ -362,13 +367,25 @@
         if (first > 0 && first < end && blk.a - first <= 5) s.early = true;
         if (first < end && end < b.n && end - blk.b <= 5) s.late = true;
       }
+      if (blk.how === 'band') {
+        const mv = (data.motion || []).filter((x) => x[0] >= s.bed && x[0] < s.wake), usual = median(b.m.slice(blk.a, blk.b).filter((x) => x != null).concat(0));
+        if (mv.length > 600) {
+          const top = Math.max(0.05, 4 * median(mv.map((x) => x[1]))), c = {};
+          for (const [t, g] of mv) { const i = Math.floor((t - w.from) / MIN); c[i] = c[i] || [0, 0]; c[i][1]++; if (g > top) c[i][0]++; }
+          for (let i = blk.a; i < blk.b; i++) if (blk.up[i] && c[i] && c[i][0] <= 0.05 * c[i][1] && b.m[i] != null && b.m[i] <= usual + 6) blk.labels[i] = null; // the stage model decides
+        }
+        // lying still with a sleeping heart rate just before: time to fall asleep
+        let k = blk.a - 1, first = blk.a;
+        for (; k >= 0 && k >= blk.a - 60 && first - k <= 10; k--) if (blk.rest[k] && b.m[k] != null && b.m[k] <= usual + 6) first = k;
+        s.lay = blk.a - first;
+      }
       const lab = blk.labels ? blk.labels.slice(blk.a, blk.b).filter((x) => x != null) : [];
       const labelled = lab.length / len;
       if ((blk.how === 'band' ? labelled >= 0.8 : cov >= 0.8 && gap <= 30) && lab.length) {
         s.asleep = (len * lab.filter(Boolean).length) / lab.length;
       } else if (blk.how === 'you') s.asleep = len; // only the times you gave
       if (cov >= 0.6 && len * cov >= 180) s.rhr = lowest5(b, blk.a, blk.b);
-      if (cov >= 0.8 && gap <= 30) { addStages(s, hr, blk.how === 'band' ? blk.labels.slice(blk.a, blk.b) : null); if (s.early) s.latency = null; }
+      if (cov >= 0.8 && gap <= 30) { addStages(s, hr, blk.how === 'band' ? blk.labels.slice(blk.a, blk.b) : null); if (s.early) s.latency = null; else if (s.lay && s.latency != null) s.latency += s.lay; }
       s.curve = [];
       for (let i = blk.a; i < blk.b; i += 5) { const v = b.m.slice(i, i + 5).filter((x) => x != null); s.curve.push(v.length ? Math.round(mean(v)) : null); }
 
@@ -642,7 +659,7 @@
       o.need = { total: base0 + debt + extra - nap, base: base0, debt, extra, nap };
       const short2 = short.concat(d.sleep && d.sleep.asleep != null ? [base0 - d.sleep.asleep] : []).slice(-7), debt2 = short2.length ? clamp(mean(short2), 0, 60) : 0;
       o.tonight = { total: base0 + debt2 + extraOf(o) - napOf(o), base: base0, debt: debt2, extra: extraOf(o), nap: napOf(o) };
-      if (d.sleep && d.sleep.asleep != null && (d.sleep.how !== 'you' || d.sleep.stages)) o.efficiency = Math.round(Math.min(100, 100 * d.sleep.asleep / ((d.sleep.wake - d.sleep.bed) / MIN - (d.sleep.latency || 0)))); // falling asleep doesn't count
+      if (d.sleep && d.sleep.asleep != null && (d.sleep.how !== 'you' || d.sleep.stages)) o.efficiency = Math.round(Math.min(100, 100 * d.sleep.asleep / ((d.sleep.wake - d.sleep.bed) / MIN - Math.max(0, (d.sleep.latency || 0) - (d.sleep.lay || 0))))); // falling asleep doesn't count
       if (d.sleep && d.sleep.asleep != null) o.hoursPct = Math.round(clamp(100 * d.sleep.asleep / o.need.total, 0, 100));
       const last4 = [3, 2, 1].map((n) => prev.find((x) => x.day === ago(d, n))).concat(d).map((x) => (x && x.sleep ? [(x.sleep.bed - dayStart(x.day)) / MIN, (x.sleep.wake - dayStart(x.day)) / MIN] : null));
       if (d.sleep) o.consistency = consistencyOf(last4);
