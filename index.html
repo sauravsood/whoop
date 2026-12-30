@@ -263,7 +263,7 @@
   /* tabs in a floating pill, with the add button beside it */
   #nav { left:12px; right:12px; bottom:calc(env(safe-area-inset-bottom) + 8px); padding:0; border:0; background:none; -webkit-backdrop-filter:none; backdrop-filter:none; pointer-events:none; } #nav div { position:relative; max-width:536px; } #nav button { pointer-events:auto; position:relative; padding:9px 0 9px; }
   #nav div::before { content:""; position:absolute; left:0; right:70px; top:0; bottom:0; border-radius:20px; background:rgba(38,46,52,.86); border:1px solid rgba(255,255,255,.07); -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px); box-shadow:0 6px 20px rgba(0,0,0,.35); pointer-events:auto; }
-  #nav button[data-tab="plus"] { flex:0 0 58px; margin-left:12px; padding:0; } #nav button[data-tab="plus"] svg { width:58px; height:58px; padding:17px; border-radius:20px; background:rgba(48,57,64,.95); border:1px solid rgba(255,255,255,.1); box-shadow:0 6px 20px rgba(0,0,0,.35); box-sizing:border-box; }
+  #nav button[data-tab="plus"] { flex:0 0 58px; margin-left:12px; padding:0; } #nav button[data-tab="plus"] svg { width:58px; height:58px; padding:17px; border-radius:20px; background:#303940; border:1px solid rgba(255,255,255,.1); box-shadow:0 6px 20px rgba(0,0,0,.35); box-sizing:border-box; }
   body.app main { padding-bottom:calc(env(safe-area-inset-bottom) + 104px); }
   /* a blank value steps back as a whole row, and cards without a key keep even padding */
   .m:has(.v.na) .lab { color:#a4abb0; } .m:has(.v.na) .ic { opacity:.6; }
@@ -2962,7 +2962,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 27; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 28; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -3694,9 +3694,10 @@
   // Far below a calm waking moment, as in deep sleep, the scale flattens out instead of
   // sitting at zero, so a restless spell at night still shows.
   const NIGHT = 1.3, soft = (z) => (z < 0 ? z / Math.sqrt(1 + (z / NIGHT) * (z / NIGHT)) : z);
-  function stressOf(wins, past) {
+  const CALM3 = 36, CALM1 = 12; // calm waking time in 5-minute pieces: three hours for a full reading, one for an early one
+  function stressOf(wins, past, least) {
     const hrs = past.map((x) => x.hr), lns = past.map((x) => x.ln).filter((x) => x != null);
-    if (hrs.length < 36) return null; // three hours of ordinary waking time
+    if (hrs.length < (least || CALM3)) return null;
     const h = baseline(hrs, 7), l = lns.length >= 24 ? baseline(lns, 0.3) : null;
     const curve = new Array(288).fill(null);
     wins.forEach((x) => {
@@ -3833,11 +3834,13 @@
       const past = [];
       for (let n = 1; n <= 14; n++) past.push.apply(past, calm[addDays(o.day, -n)] || []);
       o.stress = stressOf(calm[o.day], past);
-      // The first day has nothing behind it. Its waking hours can't be judged against themselves, but its night can be
-      // read against them once there are three calm ones. That early sleep stress stays out of the sleep score.
+      // The first days have too little behind them. From one calm hour on they are read against what there is, their
+      // own day included: the ups and downs are real, but the level is a guess, so it is marked early and is
+      // neither compared with other days nor used in the sleep score.
       if (!o.stress) {
         const all = past.concat(calm[o.day]); o.stressWait = past.length; o.calmMin = all.length;
-        const ref = o.sleep && !o.sleepStress ? stressOf([{ i: 0, hr: 60, ln: null }], all) : null;
+        o.stress = stressOf(calm[o.day], all, CALM1); if (o.stress) o.stress.early = true;
+        const ref = o.sleep && !o.sleepStress ? stressOf([{ i: 0, hr: 60, ln: null }], all, CALM1) : null;
         if (ref) {
           const c = o.sleep.curve.map((h, k) => (h == null ? null : ref.zOf(h, o.sleep.ln5 && o.sleep.ln5[k]))), v = c.filter((q) => q != null);
           if (v.length >= 24) o.sleepStress = { curve: c, avg: mean(v), pct: Math.round(100 * v.filter((q) => q >= 2).length / v.length), early: true };
@@ -3861,10 +3864,10 @@
   function week(days, key) {
     const one = (end) => {
       const ds = days.filter((d) => d.day <= end && d.day > addDays(end, -7));
-      const avg = (f) => { const v = ds.map(f).filter((x) => x != null); return v.length ? { v: mean(v), n: v.length } : null; };
+      const avg = (f) => { const v = ds.map(f).filter((x) => x != null && x !== false); return v.length ? { v: mean(v), n: v.length } : null; };
       const zones = [0, 0, 0, 0, 0];
       ds.forEach((d) => (d.zones || []).forEach((m, i) => { zones[i] += m; }));
-      return { recovery: avg((d) => d.recovery), strain: avg((d) => (d.partial ? null : d.strain)), asleep: avg((d) => d.sleep && d.sleep.asleep), hrv: avg((d) => d.sleep && d.sleep.hrv), rhr: avg((d) => d.sleep && d.sleep.rhr), steps: avg((d) => (d.hrMin >= 600 ? d.steps : null)), stress: avg((d) => d.stress && d.stress.avg),
+      return { recovery: avg((d) => d.recovery), strain: avg((d) => (d.partial ? null : d.strain)), asleep: avg((d) => d.sleep && d.sleep.asleep), hrv: avg((d) => d.sleep && d.sleep.hrv), rhr: avg((d) => d.sleep && d.sleep.rhr), steps: avg((d) => (d.hrMin >= 600 ? d.steps : null)), stress: avg((d) => d.stress && !d.stress.early && d.stress.avg),
         zones, acts: ds.reduce((a, d) => a + (d.workouts || []).length, 0), hrDays: ds.filter((d) => d.hrMin >= 600).length };
     };
     return { now: one(key), before: one(addDays(key, -7)) };
@@ -5531,7 +5534,7 @@
     if (d.sleepStress) {
       const v = d.sleepStress.curve.filter((x) => x != null), lv = [v.filter((x) => x >= 2).length, v.filter((x) => x >= 1 && x < 2).length, v.filter((x) => x < 1).length];
       h += part(headOf('sleepStress', d) + nightStress(d) + [['High', COL.warn], ['Medium', COL.teal], ['Low', COL.sleep]].map((q, i) => barRow(q[0], q[1], lv[i] * 5, (100 * lv[i]) / v.length, Math.round((100 * lv[i]) / v.length) + '%')).join('') + (d.sleepStress.early ? '<p class="note">An early reading against your calm waking hours so far. It isn\'t in the sleep score yet.</p>' : ''));
-    } else if (s.asleep != null) h += part(headOf('sleepStress', d) + (d.calmMin != null ? progress(Math.min(36, d.calmMin), 36, +(Math.min(36, d.calmMin) / 12).toFixed(1) + ' of 3 calm waking hours') : '') + '<p class="note">Your night on the 0 to 3 stress scale, with the time in bed marked, appears here once 3 calm waking hours are recorded to compare it with.</p>');
+    } else if (s.asleep != null) h += part(headOf('sleepStress', d) + (d.calmMin != null ? progress(Math.min(12, d.calmMin), 12, 5 * Math.min(12, d.calmMin) + ' of 60 calm waking minutes') : '') + '<p class="note">Your night on the 0 to 3 stress scale, with the time in bed marked, appears here once a calm waking hour is recorded to compare it with.</p>');
     return h;
   }
   // The week in small charts, one a metric; each opens its trend.
@@ -5658,7 +5661,7 @@
       else if (!loading && any && d.recovery == null && !insights(d).length) h += card('', '<p class="sub">' + whyRecovery(d) + '.</p>');
       const v = vitalsOf(d), ok = v.filter((x) => x.ok).length, ready = v.filter((x) => x.ok != null).length, st = d.stress;
       h += '<div class="half"><button class="card" data-tab="monitor"><span class="lab">Health monitor ' + ic('next') + '</span><span class="st"><span class="bdg ' + (!ready ? 'n' : ok === ready ? '' : 'w') + '">' + (!ready ? '–' : ok === ready ? ic('check') : '!') + '</span><span><b style="color:' + (!ready ? '#c5cbcf' : ok === ready ? COL.teal : COL.warn) + '">' + (!ready ? 'LEARNING' : ok === ready ? 'WITHIN RANGE' : 'OUT OF RANGE') + '</b>' + (ready ? ok + '/' + ready + ' Metrics' : ln ? ln[0] + ' of 4 nights' : 'After 4 nights') + '</span></span></button>' +
-        '<button class="card" data-tab="stress"><span class="lab">Stress monitor ' + ic('next') + '</span><span class="st"><span class="bdg sc ' + (!st ? 'n' : st.last >= 2 ? 'w' : st.last >= 1 ? '' : 'n') + '">' + (st ? n1(st.last) : '–') + '</span><span><b' + (st && st.last >= 1 ? ' style="color:' + stressCol(st.last) + '"' : '') + '>' + (st ? stressWord(st.last).toUpperCase() : d.stressWait != null ? 'LEARNING' : 'NO READING') + '</b>' + (st ? clock(stressAt(d)) : d.stressWait != null ? +(d.stressWait / 12).toFixed(1) + ' of 3 h' : 'Needs 3 h of data') + '</span></span></button></div>';
+        '<button class="card" data-tab="stress"><span class="lab">Stress monitor ' + ic('next') + '</span><span class="st"><span class="bdg sc ' + (!st ? 'n' : st.last >= 2 ? 'w' : st.last >= 1 ? '' : 'n') + '">' + (st ? n1(st.last) : '–') + '</span><span><b' + (st && st.last >= 1 ? ' style="color:' + stressCol(st.last) + '"' : '') + '>' + (st ? stressWord(st.last).toUpperCase() : d.stressWait != null ? 'LEARNING' : 'NO READING') + '</b>' + (st ? clock(stressAt(d)) : d.stressWait != null ? 5 * d.calmMin + ' of 60 min' : 'Needs a calm hour') + '</span></span></button></div>';
       h += '<h3>My Day</h3><div class="look"><button class="ol" data-tab="outlook">' + ic(evening() || !now ? 'moon' : 'sun') + (now && !evening() ? 'Your Daily Outlook' : 'Your Day In Review') + ic('next') + '</button></div>';
       const list = [];
       if (d.sleep) list.push({ t: lying(s), to: 'data-tab="sleep"', c: COL.sleep, i: 'moonFull', v: hm(s.asleep), n: 'Sleep', a: lying(s), b: d.sleep.wake });
@@ -5678,7 +5681,7 @@
         h += '<div class="ch" style="margin:28px 0 12px"><h3 style="margin:0">My Plan</h3><button class="cz" data-tab="editPlan">Goals ' + ic('pencil') + '</button></div><details class="card plan"><summary><span class="lab">' + planName(plan()) + ' <em>' + (left ? left + (left > 1 ? ' days' : ' day') + ' left' : 'Last day') + '</em></span><span class="pp"><b class="num">' + done + '%</b> accomplished</span><span class="bar"><i style="width:' + done + '%"></i></span></summary>' + gl.map((q) => goal(q[0], big3(q[1]), big3(q[2]), '', (100 * q[1]) / q[2])).join('') + '</details>';
       }
       const cards = dash().map((k) => '<div class="card dm">' + mrow(k, d) + '</div>');
-      const sc = '<button class="card wk" data-tab="stress"><span class="ch"><h2>Stress monitor</h2><span class="dimt">' + ic('next') + '</span></span>' + (st ? '<span class="su"><span>Last updated ' + clock(stressAt(d)) + '</span><b style="color:' + stressCol(st.last) + '">' + stressWord(st.last).toUpperCase() + '</b><span class="num">' + n1(st.last) + '</span></span>' : '') + stressBody(d) + '</button>';
+      const sc = '<button class="card wk" data-tab="stress"><span class="ch"><h2>Stress monitor</h2><span class="dimt">' + ic('next') + '</span></span>' + (st ? '<span class="su"><span>' + (st.early ? 'Early reading, ' : 'Last updated ') + clock(stressAt(d)) + '</span><b style="color:' + stressCol(st.last) + '">' + stressWord(st.last).toUpperCase() + '</b><span class="num">' + n1(st.last) + '</span></span>' : '<span class="su"><span>' + (d.stressWait != null ? 'Learning: ' + 5 * d.calmMin + ' of 60 calm waking minutes' : stressWhy(d)) + '</span></span>') + stressBody(d) + '</button>';
       cards.splice(4, 0, sc);
       h += '<div class="ch" style="margin:28px 0 12px"><h3 style="margin:0">My Dashboard</h3><button class="cz" data-tab="editDash">Customize ' + ic('pencil') + '</button></div>' + cards.join('') + heartCard(d) + card('Strain & recovery', strainRecovery());
       return h + '<p class="note" style="text-align:center">Scores are estimates from published methods, not WHOOP\'s own, and not medical advice.</p>';
@@ -5803,7 +5806,7 @@
       return '<button class="hb1" data-tab="healthspan" aria-label="Healthspan"><canvas class="orbC" width="400" height="400"></canvas><span class="in"><span class="num">' + (A.age == null ? ofN([got, 21]) : n1(A.age)) + '</span><span class="lab">' + (wa ? 'WHOOP age' : A.age == null ? 'Nights recorded' : 'Body age') + '</span>' + (A.age == null ? '' : '<span class="yy" style="color:' + (A.years <= 0 ? COL.teal : COL.warn) + '">' + n1(Math.abs(A.years)) + ' years ' + (A.years <= 0 ? 'younger' : 'older') + '</span>') + '</span></button>' +
         card('Pace of aging' + paceTag(h, spanEnd(view)), (h.pace == null && wa && wa.pace != null ? paceBar(wa) + '<p class="note">From WHOOP, ' + wa.on + '. Ours starts after 21 nights' + (got ? ': ' + got + ' so far' : '') + '.</p>' : h.pace == null ? progress(Math.min(21, got), 21, h.age == null ? 'Body age starts after 21 nights within 30 days' + (profileNow().age ? '.' : ', and needs your age.') : 'Shows once there are earlier months to compare with.') : paceBar(h)) + '<div class="row" style="margin-top:14px"><button class="ghost" data-tab="healthspan">Go to Healthspan</button></div>') + liveCard() + dayNav() +
         '<section class="card rows" style="margin-top:0"><h2 style="padding-top:12px">Health monitor' + (v.some((x) => x.ok != null) ? '' : '<span class="tag">Learning</span>') + '</h2>' + v.map((x) => row({ icon: MET[x.k].icon, name: vName(x), value: vVal(x), tab: 'monitor', extra: x.ok == null ? '' : '<span class="bdg ' + (x.ok ? '' : 'w') + '" style="width:20px;height:20px;padding:4px;font-size:12px;line-height:12px">' + (x.ok ? ic('check') : '!') + '</span>' })).join('') + '</section>' +
-        '<button class="card" data-tab="stress" style="display:block;color:#fff;text-align:left;font-weight:500"><div class="ch"><h2>Stress monitor</h2>' + (st ? '<span class="num" style="font-size:24px">' + n1(st.last) + '</span>' : '<span class="tag">Learning</span>') + '</div>' + stressBody(d) + '</button><section class="card rows" style="margin-top:0">' + mrow('vo2', d) + mrow('steps', d) + '</section><section class="card rows" style="margin-top:0;padding-bottom:4px">' + row({ icon: 'book', name: 'Health report', sub: '30 and 180 days, to share', tab: 'report', extra: '<span class="dimt" style="width:13px">' + ic('next') + '</span>' }) + '</section>';
+        '<button class="card" data-tab="stress" style="display:block;color:#fff;text-align:left;font-weight:500"><div class="ch"><h2>Stress monitor' + (st && st.early ? ' <span class="dimt">early reading</span>' : '') + '</h2>' + (st ? '<span class="num" style="font-size:24px">' + n1(st.last) + '</span>' : '<span class="tag">Learning</span>') + '</div>' + stressBody(d) + '</button><section class="card rows" style="margin-top:0">' + mrow('vo2', d) + mrow('steps', d) + '</section><section class="card rows" style="margin-top:0;padding-bottom:4px">' + row({ icon: 'book', name: 'Health report', sub: '30 and 180 days, to share', tab: 'report', extra: '<span class="dimt" style="width:13px">' + ic('next') + '</span>' }) + '</section>';
     },
     monitor() {
       const d = dayOf(view), v = vitalsOf(d);
@@ -5829,8 +5832,8 @@
     stress() {
       const d = dayOf(view), x = d.stress;
       const plain = '<div class="day pl">' + dayPill().replace(/<span>.*?<\/span>/, '<span>' + (view === today ? 'Today' : dateOf(view, { weekday: 'short', day: 'numeric', month: 'short' })) + '</span>') + '</div>', wait = d.stressWait != null;
-      return plain + (x && stressDay(d).last != null ? gauge(stressDay(d).last, clock(stressAt(d))) : gauge(null, wait ? +(d.stressWait / 12).toFixed(1) + ' of 3 calm hours' : '', wait ? 'Learning' : null)) + (d.hrMin ? stressZoom(d) + '<section style="margin:0 0 26px">' + stressBody(d, zoom) + '</section>' : '') + (x ? (view === today ? '<p class="say">' + stressSay(stressDay(d).last) + '</p>' : '') + stressSplit(d) :
-        '<section class="card">' + (wait ? '<h2>Learning your normal</h2>' + progress(d.stressWait, 36, +(d.stressWait / 12).toFixed(1) + ' of 3 calm waking hours from earlier days') + '<p class="note" style="margin-top:10px">Then the line fills in, with your low, medium and high time for the whole day, outside activities and asleep.</p>' : '<p class="sub">' + stressWhy(d) + '</p>') + '</section>') +
+      return plain + (x && stressDay(d).last != null ? gauge(stressDay(d).last, clock(stressAt(d))) : gauge(null, wait ? 5 * d.calmMin + ' of 60 calm min' : '', wait ? 'Learning' : null)) + (d.hrMin ? stressZoom(d) + '<section style="margin:0 0 26px">' + stressBody(d, zoom) + '</section>' : '') + (x ? (view === today ? '<p class="say">' + stressSay(stressDay(d).last) + '</p>' : '') + (x.early ? '<section class="card"><h2>Early reading</h2>' + progress(Math.min(36, d.stressWait), 36, +(d.stressWait / 12).toFixed(1) + ' of 3 calm waking hours from earlier days') + '<p class="note" style="margin-top:10px">Until then today is measured against the calm hours there are, today\'s included. The ups and downs are real; the level can still shift.</p></section>' : '') + stressSplit(d) :
+        '<section class="card">' + (wait ? '<h2>Learning your normal</h2>' + progress(d.calmMin, 12, 5 * d.calmMin + ' of 60 calm waking minutes') + '<p class="note" style="margin-top:10px">Then the line fills in, with your low, medium and high time for the whole day, outside activities and asleep.</p>' : '<p class="sub">' + stressWhy(d) + '</p>') + '</section>') +
         '<h3>Sessions</h3><div class="half"><button class="card" data-breathe="calm"><span class="lab">Relaxation</span><span class="st">3 min of slow breathing</span></button><button class="card" data-breathe="alert"><span class="lab">Alertness</span><span class="st">2 min with a longer inhale</span></button></div>' + howCards();
     },
     breathe() {
@@ -6067,7 +6070,7 @@
   const stressWord = (v) => (v >= 2 ? 'High' : v >= 1 ? 'Medium' : 'Low');
   const stressCol = (v) => (v >= 2 ? COL.warn : v >= 1 ? COL.teal : CALM);
   const stressAt = (d) => stressDay(d).lastAt;
-  const stressWhy = (d) => (!d.hrMin ? 'No heart rate recorded on this day.' : d.stressWait != null ? 'Learning your normal: about ' + +(d.stressWait / 12).toFixed(1) + ' of 3 calm waking hours recorded on earlier days.' : 'No calm waking time recorded yet.');
+  const stressWhy = (d) => (!d.hrMin ? 'No heart rate recorded on this day.' : d.stressWait != null ? 'Learning your normal: ' + 5 * d.calmMin + ' of 60 calm waking minutes recorded.' : 'No calm waking time recorded yet.');
   // Up to half an hour without a value (a short walk, mostly) is drawn as a straight line; longer gaps stay open.
   const bridge = (c) => { const o = c.slice(); let p = -1; c.forEach((v, i) => { if (v == null) return; if (p >= 0 && i - p > 1 && i - p <= 7) for (let j = p + 1; j < i; j++) o[j] = c[p] + ((v - c[p]) * (j - p)) / (i - p); p = i; }); return o; };
   const stressChart = (c, t, ticks, more) => chart(Object.assign({ name: 'Stress', type: 'line', color: COL.sleep, lo: 0, hi: 3, grid: [0, 1, 2, 3], levels: [[0, CALM], [0.17, '#5fc0d8'], [0.4, '#3ddfa6'], [0.6, '#8fdc72'], [0.8, '#e5c04a'], [1, COL.warn]], pts: bridge(c).map((v, i) => ({ v, label: clock(t(i)), tip: c[i] == null ? 'not read' : n1(v) + ' ' + stressWord(v).toLowerCase() })), ticks }, more));
@@ -6096,7 +6099,7 @@
     for (let t = from; t < to; t += five) {
       const night = s && t + five > lying(s) && t < s.wake, kind = night ? 's' : acts.some((a) => t + five > a.start && t < a.end) ? 'a' : '', k = S.dayKey(t), q = dayOf(k);
       let v = null;
-      if (d.stress) { if (night && d.sleepStress && !d.sleepStress.early) v = d.sleepStress.curve[Math.floor((t - s.bed) / five)]; if (v == null && q.stress) v = q.stress.curve[Math.floor((t - S.dayStart(k)) / five)]; if (v == null) v = null; }
+      if (d.stress) { if (night && d.sleepStress && (!d.sleepStress.early || d.stress.early)) v = d.sleepStress.curve[Math.floor((t - s.bed) / five)]; if (v == null && q.stress) v = q.stress.curve[Math.floor((t - S.dayStart(k)) / five)]; if (v == null) v = null; }
       rows.push({ t, v, kind }); if (v == null) continue;
       const l = v >= 2 ? 2 : v >= 1 ? 1 : 0; sum.all[l] += 5; sum[kind][l] += 5; last = v; lastAt = t;
     }
@@ -6105,7 +6108,7 @@
   // Time at each level against the same weekday of the last 30 days, or against all of them until there are three.
   function stressSplit(d) {
     const share = (l) => { const t = l.reduce((a, b) => a + b, 0) || 1; return l.map((v) => (100 * v) / t); }, wd = dateOf(d.day, { weekday: 'long' }), me = stressDay(d), c = [CALM, COL.teal, COL.warn];
-    const past = last(31, d.day).slice(0, 30).filter((q) => q.stress), same = past.filter((q) => dateOf(q.day, { weekday: 'long' }) === wd), l = same.length >= 3 && !stressOpt().all ? same : past.length >= 4 ? past : [];
+    const past = last(31, d.day).slice(0, 30).filter((q) => q.stress && !q.stress.early), same = past.filter((q) => dateOf(q.day, { weekday: 'long' }) === wd), l = same.length >= 3 && !stressOpt().all ? same : past.length >= 4 ? past : [];
     // today is compared with the same hours of earlier days, not with whole ones
     const upTo = d.day === today ? me.lastAt - S.dayStart(d.day) : Infinity, part = (q, k) => { const o = [0, 0, 0]; stressDay(q).rows.forEach((x) => { if (x.v != null && (k === 'all' || x.kind === k) && x.t - S.dayStart(q.day) <= upTo) o[x.v >= 2 ? 2 : x.v >= 1 ? 1 : 0]++; }); return o; };
     const bar = (v, dim) => '<div class="bb' + (dim ? ' ty' : '') + '">' + v.map((q, i) => (q > 0 ? '<i style="flex:' + q + ';background:' + c[i] + '"></i>' : '')).join('') + '</div>';
@@ -6143,7 +6146,7 @@
     add(n - 1, 1); add(0, 0, s && !from ? lying(s) : 0); if (s) add(i5(s.wake), 0, s.wake); // then the hour nearest the middle of the widest gap
     const at = ticks.map((x) => x[0]).sort((a, b) => a - b); let gap = [0, 0]; at.forEach((x, k) => { if (k && x - at[k - 1] > gap[1] - gap[0]) gap = [at[k - 1], x]; });
     const mid = Math.round((gap[0] + gap[1]) / 2); for (let k = 0; k < 12; k++) { const i = [mid + k, mid - k].find((x) => x >= 0 && x < n && new Date(t(x)).getMinutes() < 5); if (i != null) { add(i); break; } }
-    return stressChart(q.rows.slice(from, to).map((x) => x.v), t, ticks, { marks, frame: true, at: z ? null : n - 1, ax: (v) => v.toFixed(1), h: 188 });
+    return stressChart(q.rows.slice(from, to).map((x) => x.v), t, ticks, { marks, frame: true, at: z || q.last == null ? null : n - 1, ax: (v) => v.toFixed(1), h: 188 });
   }
   const stressZoom = (d) => { const steps = Math.ceil(stressDay(d).rows.length / 72) - 1; return zoom == null ? '' : '<div class="zb"><button data-zoom="1" aria-label="Earlier"' + (zoom >= steps ? ' disabled' : '') + '>' + ic('back') + '</button><span>6 hours</span><button data-zoom="-1" aria-label="Later"' + (zoom ? '' : ' disabled') + '>' + ic('next') + '</button></div>'; };
   const stressBody = (d, z) => '<div class="zw">' + stressLine(d, z) + '<button class="zm" data-zoom="0" aria-pressed="' + (z != null) + '"' + (d.stress ? '' : ' hidden') + ' aria-label="' + (z == null ? 'Zoom in' : 'Whole day') + '">' + ic(z == null ? 'zoomIn' : 'zoomOut') + '</button></div>';

@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 27; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 28; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -736,9 +736,10 @@
   // Far below a calm waking moment, as in deep sleep, the scale flattens out instead of
   // sitting at zero, so a restless spell at night still shows.
   const NIGHT = 1.3, soft = (z) => (z < 0 ? z / Math.sqrt(1 + (z / NIGHT) * (z / NIGHT)) : z);
-  function stressOf(wins, past) {
+  const CALM3 = 36, CALM1 = 12; // calm waking time in 5-minute pieces: three hours for a full reading, one for an early one
+  function stressOf(wins, past, least) {
     const hrs = past.map((x) => x.hr), lns = past.map((x) => x.ln).filter((x) => x != null);
-    if (hrs.length < 36) return null; // three hours of ordinary waking time
+    if (hrs.length < (least || CALM3)) return null;
     const h = baseline(hrs, 7), l = lns.length >= 24 ? baseline(lns, 0.3) : null;
     const curve = new Array(288).fill(null);
     wins.forEach((x) => {
@@ -875,11 +876,13 @@
       const past = [];
       for (let n = 1; n <= 14; n++) past.push.apply(past, calm[addDays(o.day, -n)] || []);
       o.stress = stressOf(calm[o.day], past);
-      // The first day has nothing behind it. Its waking hours can't be judged against themselves, but its night can be
-      // read against them once there are three calm ones. That early sleep stress stays out of the sleep score.
+      // The first days have too little behind them. From one calm hour on they are read against what there is, their
+      // own day included: the ups and downs are real, but the level is a guess, so it is marked early and is
+      // neither compared with other days nor used in the sleep score.
       if (!o.stress) {
         const all = past.concat(calm[o.day]); o.stressWait = past.length; o.calmMin = all.length;
-        const ref = o.sleep && !o.sleepStress ? stressOf([{ i: 0, hr: 60, ln: null }], all) : null;
+        o.stress = stressOf(calm[o.day], all, CALM1); if (o.stress) o.stress.early = true;
+        const ref = o.sleep && !o.sleepStress ? stressOf([{ i: 0, hr: 60, ln: null }], all, CALM1) : null;
         if (ref) {
           const c = o.sleep.curve.map((h, k) => (h == null ? null : ref.zOf(h, o.sleep.ln5 && o.sleep.ln5[k]))), v = c.filter((q) => q != null);
           if (v.length >= 24) o.sleepStress = { curve: c, avg: mean(v), pct: Math.round(100 * v.filter((q) => q >= 2).length / v.length), early: true };
@@ -903,10 +906,10 @@
   function week(days, key) {
     const one = (end) => {
       const ds = days.filter((d) => d.day <= end && d.day > addDays(end, -7));
-      const avg = (f) => { const v = ds.map(f).filter((x) => x != null); return v.length ? { v: mean(v), n: v.length } : null; };
+      const avg = (f) => { const v = ds.map(f).filter((x) => x != null && x !== false); return v.length ? { v: mean(v), n: v.length } : null; };
       const zones = [0, 0, 0, 0, 0];
       ds.forEach((d) => (d.zones || []).forEach((m, i) => { zones[i] += m; }));
-      return { recovery: avg((d) => d.recovery), strain: avg((d) => (d.partial ? null : d.strain)), asleep: avg((d) => d.sleep && d.sleep.asleep), hrv: avg((d) => d.sleep && d.sleep.hrv), rhr: avg((d) => d.sleep && d.sleep.rhr), steps: avg((d) => (d.hrMin >= 600 ? d.steps : null)), stress: avg((d) => d.stress && d.stress.avg),
+      return { recovery: avg((d) => d.recovery), strain: avg((d) => (d.partial ? null : d.strain)), asleep: avg((d) => d.sleep && d.sleep.asleep), hrv: avg((d) => d.sleep && d.sleep.hrv), rhr: avg((d) => d.sleep && d.sleep.rhr), steps: avg((d) => (d.hrMin >= 600 ? d.steps : null)), stress: avg((d) => d.stress && !d.stress.early && d.stress.avg),
         zones, acts: ds.reduce((a, d) => a + (d.workouts || []).length, 0), hrDays: ds.filter((d) => d.hrMin >= 600).length };
     };
     return { now: one(key), before: one(addDays(key, -7)) };
