@@ -104,6 +104,17 @@ const OUT = process.env.SHOTS || '/tmp';
   await p.evaluate((k) => { const b = Object.assign(document.createElement('button'), { hidden: true }); b.dataset.jday = k; }, y);
   console.log('ok   old entries keep working');
 
+  // a day the cloud refuses (here 400) stays on the phone, is named once, and the other days still go
+  { const c2 = await browser.newContext({ viewport: { width: 390, height: 844 } }), q = await c2.newPage(), html = require('fs').readFileSync(__dirname + '/../index.html'), sent = [];
+    q.on('pageerror', (e) => errors.push(e.message));
+    await q.route('https://strap.test/**', (r) => { const u = r.request().url(); if (u.endsWith('/api/sync')) { const b = JSON.parse(r.request().postData() || '{}'); if (b.journal) sent.push(b.journal.day); return r.fulfill({ status: b.journal && b.journal.day === '2026-01-02' ? 400 : 200, contentType: 'application/json', body: '{}' }); } if (u.includes('/api/')) return r.fulfill({ status: 200, contentType: 'application/json', body: '{"journal":[]}' }); return r.fulfill({ status: 200, contentType: 'text/html', body: html }); });
+    await q.addInitScript(() => { if (sessionStorage.done) return; sessionStorage.done = 1; localStorage.setItem('strap.cloud.key', 'test'); localStorage.setItem('strap.journal.v1', JSON.stringify({ '2026-01-02': { answers: { alcohol: true }, updated: 1, synced: false }, '2026-01-03': { answers: { stress: true }, updated: 2, synced: false } })); });
+    await q.goto('https://strap.test/'); await q.waitForTimeout(6000);
+    const j = await q.evaluate(() => JSON.parse(localStorage.getItem('strap.journal.v1')));
+    assert.strictEqual(j['2026-01-02'].synced, false); assert.strictEqual(j['2026-01-02'].answers.alcohol, true); assert.strictEqual(j['2026-01-03'].synced, true); assert.ok(sent.includes('2026-01-03'));
+    assert.match(await q.textContent('#msg'), /wasn't accepted by the cloud copy \(400\)\. It is kept on this phone/); await c2.close(); }
+  console.log('ok   a day the cloud refuses stays on the phone and the app says so');
+
   // sample view: nothing to edit, nothing breaks
   await p.goto(url + '#sample'); await p.waitForTimeout(2500);
   for (const n of ['plus', 'log', 'strength', 'cycle', 'journal', 'more']) { await go(n); await fits(n); assert.ok(!/NaN|undefined|Infinity/.test(await p.textContent('#screen')), n); }

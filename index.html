@@ -3529,13 +3529,13 @@
   // Lifting works muscles harder than the heart rate shows. WHOOP adds a muscle load; without
   // sets and weights this is its usual amount per minute, found the same way as the rest.
   // Muscle load from a strength log. A set counts by its weight against your best on that exercise so far
-  // (estimated one-rep maximum, kg * (1 + reps / 30)); a hold by its seconds. A set at your best is worth
-  // three average minutes, as one set takes with its rest. Ours: WHOOP doesn't publish its own.
-  const SET = 270, BODY = 0.65; // BODY: share of body weight moved in a push-up or squat
+  // (estimated one-rep maximum, kg * (1 + reps / 30)); a hold by its seconds. An everyday set, about 85% of your best,
+  // is worth the three average minutes it takes with its rest, so an ordinary session reads as before. Ours: WHOOP doesn't publish its own.
+  const SET = (3 * 90) / (0.85 * 0.85), BODY = 0.65; // BODY: share of body weight moved in a push-up or squat
   const liftedOf = (s, kg) => (s.s ? s.s : s.r ? ((s.kg || 0) + (s.bw && kg ? BODY * kg : 0)) * (1 + Math.min(s.r, 30) / 30) : 0);
   function setsLoad(a, best, kg) {
     const w = (a.sets || []).filter((s) => s.r || s.s); if (!w.length || a.recovery) return null;
-    const sum = w.reduce((t, s) => { const top = best[s.x], x = liftedOf(s, kg); return t + SET * (top && x ? Math.max(0.1, Math.pow(x / top, 2)) : 0.5); }, 0);
+    const sum = w.reduce((t, s) => { const top = best[s.x], x = liftedOf(s, kg); return t + SET * (top && x ? Math.max(0.1, Math.pow(x / top, 2)) : 0.7); }, 0);
     const avg = (LIFT * (a.end - a.start)) / MIN; // a half-filled log or a slip in typing stays near the average
     return clamp(sum, 0.4 * avg, 2.5 * avg);
   }
@@ -4517,7 +4517,7 @@
   const clock = (t) => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
   const n0 = (v) => (v == null || !isFinite(v) ? '--' : Math.round(v).toLocaleString('en-GB'));
   const n1 = (v) => (v == null || !isFinite(v) ? '--' : (Math.round(v * 10) / 10).toFixed(1));
-  const OWN = ['id', 'type', 'start', 'end', 'recovery', 'worn', 'vol', 'sets', 'route', 'from', 'found', 'hide'];
+  const OWN = ['id', 'type', 'start', 'end', 'routeTol', 'recovery', 'worn', 'vol', 'sets', 'route', 'from', 'found', 'hide'];
   const own = (a) => { const o = {}; OWN.forEach((k) => { if (a[k] !== undefined) o[k] = a[k]; }); return o; };
   const typeOptions = (sel, blank) => (blank ? '<option value="">Choose</option>' : '') + '<optgroup label="Sports and training">' + SPORTS.map((x) => '<option' + (x === sel ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</optgroup><optgroup label="Recovery (no strain)">' + RECOVERY.map((x) => '<option' + (x === sel ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</optgroup>' + (sel && !SPORTS.includes(sel) && !RECOVERY.includes(sel) ? '<option selected>' + esc(sel) + '</option>' : '');
   const WORN_KEY = 'strap.worn.v1', CYCLE_KEY = 'strap.cycle.v1', ROUTE_KEY = 'strap.route.now.v1', RECENT_KEY = 'strap.types.recent.v1';
@@ -4544,6 +4544,26 @@
       pts.push([v[2], v[0] / 1e5, v[1] / 1e5]);
     }
     return pts; // [secs, lat, lon]
+  }
+  // Fewer points on straight stretches (Douglas-Peucker, tol in metres), so long routes stay small.
+  function simplify(pts, tol) {
+    if (pts.length < 3) return pts.slice();
+    const k = Math.cos((pts[0][1] * Math.PI) / 180), xy = pts.map((p) => [p[2] * 111320 * k, p[1] * 110540]), keep = new Uint8Array(pts.length), stack = [[0, pts.length - 1]];
+    keep[0] = keep[pts.length - 1] = 1;
+    while (stack.length) {
+      const [a, b] = stack.pop(), A = xy[a], B = xy[b], dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy) || 1e-9; let far = -1, at = 0;
+      for (let i = a + 1; i < b; i++) { const d = Math.abs(dy * xy[i][0] - dx * xy[i][1] + B[0] * A[1] - B[1] * A[0]) / L; if (d > far) { far = d; at = i; } }
+      if (far > tol) { keep[at] = 1; stack.push([a, at], [at, b]); }
+    }
+    return pts.filter((_, i) => keep[i]);
+  }
+  // The day's journal entry must stay under the cloud's size limit (functions/api/sync.js), so a
+  // route gets as many characters as the rest of the day leaves free. The full route stays on the phone.
+  const LIMIT = 20000;
+  function fitRoute(pts, room) {
+    let tol = 3, enc = encode(simplify(pts, tol));
+    while (enc.length > room && tol < 500) { tol *= 1.4; enc = encode(simplify(pts, tol)); }
+    return { route: enc, tol: Math.round(tol) };
   }
   const metres = (a, b) => { const R = 6371000, r = Math.PI / 180, dl = (b[1] - a[1]) * r, dn = (b[2] - a[2]) * r, x = Math.sin(dl / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
   const distance = (pts) => pts.reduce((a, p, i) => a + (i ? metres(pts[i - 1], p) : 0), 0);
@@ -4581,7 +4601,7 @@
   const xmlEsc = (s) => String(s).replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
   const STRAVA = { Walk: 'Walking', Run: 'Running', Cycling: 'Biking', 'Mountain Biking': 'Biking', Spin: 'Biking' };
   function fileOf(a, hr) {
-    const pts = a.route ? decode(a.route) : [], name = xmlEsc(a.type || 'Activity');
+    const full = typeof localStorage !== 'undefined' && a.route ? C && C.read('strap.route.full.' + a.start, null) : null, pts = full ? decode(full) : a.route ? decode(a.route) : [], name = xmlEsc(a.type || 'Activity');
     const hrAt = (t) => { let lo = 0, hi = hr.length - 1, best = null; while (lo <= hi) { const m = (lo + hi) >> 1; if (hr[m][0] < t) lo = m + 1; else hi = m - 1; } [lo - 1, lo].forEach((i) => { if (hr[i] && Math.abs(hr[i][0] - t) < 10000 && (!best || Math.abs(hr[i][0] - t) < Math.abs(best[0] - t))) best = hr[i]; }); return best ? best[1] : null; };
     if (pts.length > 1) {
       return { name: 'activity.gpx', type: 'application/gpx+xml', text: '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Strap" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">\n<metadata><time>' + iso(a.start) + '</time></metadata>\n<trk><name>' + name + '</name><type>' + xmlEsc(STRAVA[a.type] || a.type || 'Other') + '</type><trkseg>\n' +
@@ -4758,7 +4778,7 @@
     const out = [];
     if (a.recovery) out.push('<p class="note">A recovery activity: it adds no strain, as in WHOOP' + (a.secs ? ', and its heart rate is left out of the day\'s strain' : '') + '.</p>');
     if (a.worn && a.worn !== 'wrist') out.push('<p class="note">Band worn on the ' + esc(wornName(a.worn).toLowerCase()) + '.</p>');
-    if (a.route) { const pts = decode(a.route), km = distance(pts) / 1000, mins = (a.end - a.start) / MIN; out.push(C.card('Route', routeSvg(pts) + '<div class="as"><div><div class="num">' + km.toFixed(2) + '<small>km</small></div><div class="lab">Distance</div></div><div><div class="num">' + (km > 0.05 ? Math.floor(mins / km) + ':' + pad(Math.round((mins / km % 1) * 60) % 60) : '--') + '</div><div class="lab">Pace /km</div></div><div><div class="num">' + (mins > 0 ? n1(km / (mins / 60)) : '--') + '</div><div class="lab">km/h</div></div></div><p class="note">Recorded on this phone. Kept with your journal, never shared unless you export it.</p>')); }
+    if (a.route) { const pts = decode(a.route), km = distance(pts) / 1000, mins = (a.end - a.start) / MIN; out.push(C.card('Route', routeSvg(pts) + '<div class="as"><div><div class="num">' + km.toFixed(2) + '<small>km</small></div><div class="lab">Distance</div></div><div><div class="num">' + (km > 0.05 ? Math.floor(mins / km) + ':' + pad(Math.round((mins / km % 1) * 60) % 60) : '--') + '</div><div class="lab">Pace /km</div></div><div><div class="num">' + (mins > 0 ? n1(km / (mins / 60)) : '--') + '</div><div class="lab">km/h</div></div></div><p class="note">Recorded on this phone. Kept with your journal, never shared unless you export it.' + (a.routeTol ? ' To fit the cloud copy, straight stretches keep fewer points (within ' + a.routeTol + ' m); every point stays on this phone for the Strava file.' : '') + '</p>')); }
     if (a.sets && a.sets.length) out.push('<button class="card lgSum" data-tab="strength" data-lgact="1"><span><b>Strength Trainer</b><br><small class="dimt">' + a.sets.length + ' sets, ' + n0(repsOf(a.sets)) + ' reps</small></span><span class="num">' + n0(volumeOf(a.sets)) + '<small> kg</small></span></button>');
     else if (!sample && a.id && isStrength(a.type)) out.push('<button class="ghost" data-tab="strength" data-lgact="1" style="margin-bottom:12px">+ Add exercises, sets and weights</button>');
     if (sample) return out.join('');
@@ -4834,7 +4854,11 @@
       const r = C.read(ROUTE_KEY, null), key = keyOf(a.start); localStorage.removeItem(C.RUN); stopWatch();
       const act = { id: a.start, type: a.type, start: a.start, end: Date.now(), worn: C.read(WORN_KEY, 'wrist') };
       if (isRec(a.type)) act.recovery = true;
-      if (r && r.start === a.start && r.pts && r.pts.length > 1) act.route = encode(r.pts);
+      if (r && r.start === a.start && r.pts && r.pts.length > 1) {
+        const all = C.journalAll(), used = JSON.stringify((all[key] && all[key].answers) || {}).length, f = fitRoute(r.pts, Math.max(1500, LIMIT - used - 1500));
+        act.route = f.route; if (f.tol > 3) act.routeTol = f.tol;
+        C.write('strap.route.full.' + a.start, encode(r.pts)); // every point, for the Strava file on this phone
+      }
       localStorage.removeItem(ROUTE_KEY);
       C.show('today'); // until its day is worked out again
       return Promise.resolve(C.saveActs(key, C.actsOf(key).concat(act))).then(() => { fromAct = isStrength(a.type); C.openAct(key, act.start, fromAct ? 'strength' : 'activity'); });
@@ -4905,7 +4929,7 @@
 
   const api = {
     SPORTS, RECOVERY, STRENGTH, EXERCISES, HABITS, CATALOG, AMT, WORN,
-    canon, isRec, isStrength, icon, volumeOf, repsOf, groupsOf, encode, decode, distance, fileOf,
+    simplify, fitRoute, LIMIT, canon, isRec, isStrength, icon, volumeOf, repsOf, groupsOf, encode, decode, distance, fileOf,
     screens, TITLE: { strength: 'Strength Trainer', cycle: 'Cycle and pregnancy' }, HOME: { strength: 'plus', cycle: 'more' },
     startCard, runExtra, actPanel, menuButton, picker,
     // app.js passes its helpers once its own are ready.
@@ -5686,7 +5710,7 @@
         chart({ name: 'Heart rate during the activity', type: 'line', color: COL.strain, empty: 'No heart rate recorded.', h: 190, pts: (d.curve || []).slice(i0, i1).map((v, i) => ({ v, label: clock(S.dayStart(view) + (i0 + i) * 5 * MIN), tip: v + ' bpm' })), ticks: [[0, clock(a.start)], [i1 - i0 - 1, clock(a.end)]] }) +
         splitLoad(a) + keyStats(a, like) + '<div class="tr1" style="margin-bottom:10px"><span>' + (some ? '<i class="rk"></i>Typical range' : 'Heart rate zones') + '</span><span>Duration <b class="num">' + hm((a.end - a.start) / MIN) + '</b></span></div>' +
         (a.zones ? [4, 3, 2, 1, 0].map((i) => { const v = (100 * a.zones[i]) / sum, q = range(i), t = Math.round(a.zones[i] * 60); return '<div class="card zc' + (a.zones[i] > 0 ? '' : ' off') + '"><div><b>Zone ' + (i + 1) + '</b><span>' + (i === 4 ? bpm(0.9) + '+' : bpm(pc[i]) + '-' + (bpm(pc[i + 1]) - 1)) + ' bpm</span><span style="color:' + ZCOL[i] + '">' + n0(v) + '%</span><span class="num">' + Math.floor(t / 3600) + ':' + pad(Math.floor(t / 60) % 60) + '<small>:' + pad(t % 60) + '</small></span></div>' + (a.zones[i] > 0 ? '<div class="rb"><i style="width:' + v + '%;background:' + ZCOL[i] + '"></i>' + (q ? '<b style="left:' + q[0] + '%;width:' + (q[1] - q[0]) + '%"></b>' : '') + '</div>' : '') + '</div>'; }).join('') + '<p class="note">' + (byMax() ? 'Zones are shares of your maximum heart rate (' + n0(d.hrMax) + ' bpm).' : 'Zones are shares of the range between your resting and maximum heart rate (' + n0(d.rest) + ' and ' + n0(d.hrMax) + ' bpm), and move when those do.') + ' <button class="in1" data-tab="settings">View heart rate settings</button></p><div style="height:12px"></div>' : '') +
-        '<button class="ghost" data-share="activity">Share this activity</button>' + (LOG ? LOG.actPanel(a, !!sample) : sample ? '' : '<details class="card" style="margin-top:12px"' + (a.id ? '' : ' open') + '><summary>' + (a.id ? 'Edit activity' : 'What was it?') + '</summary><div class="fields" style="margin-top:14px"><label>Activity<select id="eType">' + (a.type ? '' : '<option value="">Choose</option>') + SPORTS.map((x) => '<option' + (x === a.type ? ' selected' : '') + '>' + x + '</option>').join('') + '<optgroup label="Recovery (no strain)">' + RECOVERY.map((x) => '<option' + (x === a.type ? ' selected' : '') + '>' + x + '</option>').join('') + '</optgroup></select></label><span></span><label>Started<input type="time" id="eFrom" value="' + hhmm(a.start) + '"></label><label>Ended<input type="time" id="eTo" value="' + hhmm(a.end) + '"></label></div><div class="row"><button class="primary" id="editAct">Save</button><button class="ghost" id="delAct">' + (a.id ? 'Delete' : 'Not an activity') + '</button></div><p class="note" id="actMsg">Slide a finger along the heart rate above to find the times. Strain is worked out again.</p></details>');
+        '<button class="ghost" data-share="activity" style="margin-bottom:12px">Share this activity</button>' + (LOG ? LOG.actPanel(a, !!sample) : sample ? '' : '<details class="card" style="margin-top:12px"' + (a.id ? '' : ' open') + '><summary>' + (a.id ? 'Edit activity' : 'What was it?') + '</summary><div class="fields" style="margin-top:14px"><label>Activity<select id="eType">' + (a.type ? '' : '<option value="">Choose</option>') + SPORTS.map((x) => '<option' + (x === a.type ? ' selected' : '') + '>' + x + '</option>').join('') + '<optgroup label="Recovery (no strain)">' + RECOVERY.map((x) => '<option' + (x === a.type ? ' selected' : '') + '>' + x + '</option>').join('') + '</optgroup></select></label><span></span><label>Started<input type="time" id="eFrom" value="' + hhmm(a.start) + '"></label><label>Ended<input type="time" id="eTo" value="' + hhmm(a.end) + '"></label></div><div class="row"><button class="primary" id="editAct">Save</button><button class="ghost" id="delAct">' + (a.id ? 'Delete' : 'Not an activity') + '</button></div><p class="note" id="actMsg">Slide a finger along the heart rate above to find the times. Strain is worked out again.</p></details>');
     },
     trends() {
       const w = S.week(days, today), cmp = (name, icon, k, f, better) => {
@@ -6088,6 +6112,10 @@
       const sent = j.updated;
       try {
         const r = await fetch('/api/sync', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key }, body: JSON.stringify({ journal: { day, answers: j.answers, updated: sent } }) });
+        if (r.status === 400 || r.status === 413) { // refused, e.g. too big: keep it here, say so once, go on with the other days
+          if (!syncJournal.told) { syncJournal.told = true; alertBar('The journal for ' + dateOf(day, { day: 'numeric', month: 'short' }) + ' wasn\'t accepted by the cloud copy (' + r.status + '). It is kept on this phone and will be tried again.'); }
+          continue;
+        }
         if (!r.ok) return; // tried again later
         if (j.updated === sent) { j.synced = true; write(JOURNAL, journal); }
       } catch (e) { return; }

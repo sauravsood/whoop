@@ -79,7 +79,7 @@
   const clock = (t) => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
   const n0 = (v) => (v == null || !isFinite(v) ? '--' : Math.round(v).toLocaleString('en-GB'));
   const n1 = (v) => (v == null || !isFinite(v) ? '--' : (Math.round(v * 10) / 10).toFixed(1));
-  const OWN = ['id', 'type', 'start', 'end', 'recovery', 'worn', 'vol', 'sets', 'route', 'from', 'found', 'hide'];
+  const OWN = ['id', 'type', 'start', 'end', 'routeTol', 'recovery', 'worn', 'vol', 'sets', 'route', 'from', 'found', 'hide'];
   const own = (a) => { const o = {}; OWN.forEach((k) => { if (a[k] !== undefined) o[k] = a[k]; }); return o; };
   const typeOptions = (sel, blank) => (blank ? '<option value="">Choose</option>' : '') + '<optgroup label="Sports and training">' + SPORTS.map((x) => '<option' + (x === sel ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</optgroup><optgroup label="Recovery (no strain)">' + RECOVERY.map((x) => '<option' + (x === sel ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</optgroup>' + (sel && !SPORTS.includes(sel) && !RECOVERY.includes(sel) ? '<option selected>' + esc(sel) + '</option>' : '');
   const WORN_KEY = 'strap.worn.v1', CYCLE_KEY = 'strap.cycle.v1', ROUTE_KEY = 'strap.route.now.v1', RECENT_KEY = 'strap.types.recent.v1';
@@ -106,6 +106,26 @@
       pts.push([v[2], v[0] / 1e5, v[1] / 1e5]);
     }
     return pts; // [secs, lat, lon]
+  }
+  // Fewer points on straight stretches (Douglas-Peucker, tol in metres), so long routes stay small.
+  function simplify(pts, tol) {
+    if (pts.length < 3) return pts.slice();
+    const k = Math.cos((pts[0][1] * Math.PI) / 180), xy = pts.map((p) => [p[2] * 111320 * k, p[1] * 110540]), keep = new Uint8Array(pts.length), stack = [[0, pts.length - 1]];
+    keep[0] = keep[pts.length - 1] = 1;
+    while (stack.length) {
+      const [a, b] = stack.pop(), A = xy[a], B = xy[b], dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy) || 1e-9; let far = -1, at = 0;
+      for (let i = a + 1; i < b; i++) { const d = Math.abs(dy * xy[i][0] - dx * xy[i][1] + B[0] * A[1] - B[1] * A[0]) / L; if (d > far) { far = d; at = i; } }
+      if (far > tol) { keep[at] = 1; stack.push([a, at], [at, b]); }
+    }
+    return pts.filter((_, i) => keep[i]);
+  }
+  // The day's journal entry must stay under the cloud's size limit (functions/api/sync.js), so a
+  // route gets as many characters as the rest of the day leaves free. The full route stays on the phone.
+  const LIMIT = 20000;
+  function fitRoute(pts, room) {
+    let tol = 3, enc = encode(simplify(pts, tol));
+    while (enc.length > room && tol < 500) { tol *= 1.4; enc = encode(simplify(pts, tol)); }
+    return { route: enc, tol: Math.round(tol) };
   }
   const metres = (a, b) => { const R = 6371000, r = Math.PI / 180, dl = (b[1] - a[1]) * r, dn = (b[2] - a[2]) * r, x = Math.sin(dl / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
   const distance = (pts) => pts.reduce((a, p, i) => a + (i ? metres(pts[i - 1], p) : 0), 0);
@@ -143,7 +163,7 @@
   const xmlEsc = (s) => String(s).replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
   const STRAVA = { Walk: 'Walking', Run: 'Running', Cycling: 'Biking', 'Mountain Biking': 'Biking', Spin: 'Biking' };
   function fileOf(a, hr) {
-    const pts = a.route ? decode(a.route) : [], name = xmlEsc(a.type || 'Activity');
+    const full = typeof localStorage !== 'undefined' && a.route ? C && C.read('strap.route.full.' + a.start, null) : null, pts = full ? decode(full) : a.route ? decode(a.route) : [], name = xmlEsc(a.type || 'Activity');
     const hrAt = (t) => { let lo = 0, hi = hr.length - 1, best = null; while (lo <= hi) { const m = (lo + hi) >> 1; if (hr[m][0] < t) lo = m + 1; else hi = m - 1; } [lo - 1, lo].forEach((i) => { if (hr[i] && Math.abs(hr[i][0] - t) < 10000 && (!best || Math.abs(hr[i][0] - t) < Math.abs(best[0] - t))) best = hr[i]; }); return best ? best[1] : null; };
     if (pts.length > 1) {
       return { name: 'activity.gpx', type: 'application/gpx+xml', text: '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Strap" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">\n<metadata><time>' + iso(a.start) + '</time></metadata>\n<trk><name>' + name + '</name><type>' + xmlEsc(STRAVA[a.type] || a.type || 'Other') + '</type><trkseg>\n' +
@@ -320,7 +340,7 @@
     const out = [];
     if (a.recovery) out.push('<p class="note">A recovery activity: it adds no strain, as in WHOOP' + (a.secs ? ', and its heart rate is left out of the day\'s strain' : '') + '.</p>');
     if (a.worn && a.worn !== 'wrist') out.push('<p class="note">Band worn on the ' + esc(wornName(a.worn).toLowerCase()) + '.</p>');
-    if (a.route) { const pts = decode(a.route), km = distance(pts) / 1000, mins = (a.end - a.start) / MIN; out.push(C.card('Route', routeSvg(pts) + '<div class="as"><div><div class="num">' + km.toFixed(2) + '<small>km</small></div><div class="lab">Distance</div></div><div><div class="num">' + (km > 0.05 ? Math.floor(mins / km) + ':' + pad(Math.round((mins / km % 1) * 60) % 60) : '--') + '</div><div class="lab">Pace /km</div></div><div><div class="num">' + (mins > 0 ? n1(km / (mins / 60)) : '--') + '</div><div class="lab">km/h</div></div></div><p class="note">Recorded on this phone. Kept with your journal, never shared unless you export it.</p>')); }
+    if (a.route) { const pts = decode(a.route), km = distance(pts) / 1000, mins = (a.end - a.start) / MIN; out.push(C.card('Route', routeSvg(pts) + '<div class="as"><div><div class="num">' + km.toFixed(2) + '<small>km</small></div><div class="lab">Distance</div></div><div><div class="num">' + (km > 0.05 ? Math.floor(mins / km) + ':' + pad(Math.round((mins / km % 1) * 60) % 60) : '--') + '</div><div class="lab">Pace /km</div></div><div><div class="num">' + (mins > 0 ? n1(km / (mins / 60)) : '--') + '</div><div class="lab">km/h</div></div></div><p class="note">Recorded on this phone. Kept with your journal, never shared unless you export it.' + (a.routeTol ? ' To fit the cloud copy, straight stretches keep fewer points (within ' + a.routeTol + ' m); every point stays on this phone for the Strava file.' : '') + '</p>')); }
     if (a.sets && a.sets.length) out.push('<button class="card lgSum" data-tab="strength" data-lgact="1"><span><b>Strength Trainer</b><br><small class="dimt">' + a.sets.length + ' sets, ' + n0(repsOf(a.sets)) + ' reps</small></span><span class="num">' + n0(volumeOf(a.sets)) + '<small> kg</small></span></button>');
     else if (!sample && a.id && isStrength(a.type)) out.push('<button class="ghost" data-tab="strength" data-lgact="1" style="margin-bottom:12px">+ Add exercises, sets and weights</button>');
     if (sample) return out.join('');
@@ -396,7 +416,11 @@
       const r = C.read(ROUTE_KEY, null), key = keyOf(a.start); localStorage.removeItem(C.RUN); stopWatch();
       const act = { id: a.start, type: a.type, start: a.start, end: Date.now(), worn: C.read(WORN_KEY, 'wrist') };
       if (isRec(a.type)) act.recovery = true;
-      if (r && r.start === a.start && r.pts && r.pts.length > 1) act.route = encode(r.pts);
+      if (r && r.start === a.start && r.pts && r.pts.length > 1) {
+        const all = C.journalAll(), used = JSON.stringify((all[key] && all[key].answers) || {}).length, f = fitRoute(r.pts, Math.max(1500, LIMIT - used - 1500));
+        act.route = f.route; if (f.tol > 3) act.routeTol = f.tol;
+        C.write('strap.route.full.' + a.start, encode(r.pts)); // every point, for the Strava file on this phone
+      }
       localStorage.removeItem(ROUTE_KEY);
       C.show('today'); // until its day is worked out again
       return Promise.resolve(C.saveActs(key, C.actsOf(key).concat(act))).then(() => { fromAct = isStrength(a.type); C.openAct(key, act.start, fromAct ? 'strength' : 'activity'); });
@@ -467,7 +491,7 @@
 
   const api = {
     SPORTS, RECOVERY, STRENGTH, EXERCISES, HABITS, CATALOG, AMT, WORN,
-    canon, isRec, isStrength, icon, volumeOf, repsOf, groupsOf, encode, decode, distance, fileOf,
+    simplify, fitRoute, LIMIT, canon, isRec, isStrength, icon, volumeOf, repsOf, groupsOf, encode, decode, distance, fileOf,
     screens, TITLE: { strength: 'Strength Trainer', cycle: 'Cycle and pregnancy' }, HOME: { strength: 'plus', cycle: 'more' },
     startCard, runExtra, actPanel, menuButton, picker,
     // app.js passes its helpers once its own are ready.
