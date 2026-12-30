@@ -634,7 +634,7 @@
       report() {
         const out = ['Stored packets: ' + n];
         Object.keys(kinds).sort((a, b) => kinds[b].n - kinds[a].n).forEach((k) => out.push(kinds[k].n + ' x ' + k + ', ' + day(kinds[k].a) + ' to ' + day(kinds[k].b)));
-        const all = Array.from(lines), telling = /rec|flash|store|sens|ppg|optic|wrist|worn|sleep|clock|rtc|cert|member|token|disab|enab|fail|err/i;
+        const all = Array.from(lines), telling = /rec|flash|store|sens|ppg|optic|wrist|worn|sleep|clock|rtc|cert|member|token|disab|enab|fail|err|lock/i;
         const top = (a, m) => a.sort((x, y) => y[1] - x[1]).slice(0, m).forEach(([k, c]) => out.push('  ' + c + ' x ' + k.slice(0, 110)));
         out.push('Log lines that may matter:'); top(all.filter((x) => telling.test(x[0])), 60);
         out.push('Most common other lines:'); top(all.filter((x) => !telling.test(x[0])), 25);
@@ -849,8 +849,19 @@
     }
     drop(w) { this.waiters = this.waiters.filter((x) => x !== w); }
 
+    // iOS lets two apps share one link, and both then get what the band sends. A reply to a
+    // command this app does not have, or history it did not ask for, means that another app
+    // is talking to the band. It may also release records that we have not saved yet.
+    foreign(what) {
+      this.others = this.others || new Set();
+      if (this.others.has(what)) return;
+      this.others.add(what);
+      this.log('Another app seems to be using the band: ' + what + '.'); this.emit('onOtherApp', what);
+    }
+
     onFrame(inner, channel) {
       const run = this.sync;
+      if (!run && inner[0] === PT.history && Date.now() - (this.syncEnd || 0) > 30000) this.foreign('stored history arrived that this app did not ask for');
       if (run && !NOT_STORED.has(inner[0])) {
         run.seen++; run.last = Date.now();
         if (inner[0] !== PT.meta) {
@@ -867,6 +878,7 @@
           const w = this.waiters.find((x) => x.op === r.op && x.seq === r.reqSeq) ||
             this.waiters.find((x) => x.op === r.op);
           if (w) { this.drop(w); clearTimeout(w.timer); w.resolve(r); }
+          else if (!Object.values(OP).includes(r.op)) this.foreign('a reply to command 0x' + r.op.toString(16));
           return;
         }
         case PT.realtime: {
@@ -1016,7 +1028,7 @@
         if (run.recs.size) { this.log('Packets kept arriving while saving. Not acknowledged.'); return finish('unsaved'); }
         run.offer = new Set(); run.main = new Set(); run.before = null; run.streak = 0; run.progress = Date.now();
         run.lastToken = key; run.lastAckAt = Date.now();
-        if (await answer([1].concat(m.token))) out.batches++;
+        if (await answer([1].concat(m.token))) { out.batches++; out.acked = word; }
         else if (!this.gone) finish('stalled');
         run.last = Date.now();
         // The token starts with the page the band has read up to.
@@ -1053,7 +1065,7 @@
         if (out.result === null) out.result = run.done;
         // Stopping is not deleting: whatever was not acknowledged stays on the band.
         if (run.done !== 'complete' && !this.gone) await this.command(OP.abortHistory, [0x00], 2000);
-      } finally { this.sync = null; }
+      } finally { this.sync = null; this.syncEnd = Date.now(); }
       if (!this.gone && !this.hrsAlive && !this.t.quiet) await this.liveOn(); // some firmware pauses live data meanwhile
       return out;
     }
@@ -1513,7 +1525,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '15';
+  const LOGKEY = 'strap.log.v1', VERSION = '16';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -1548,6 +1560,7 @@
   $('msg').addEventListener('click', (e) => {
     if (e.target.closest('a')) return;
     if (shownTag) closedTags.add(shownTag);
+    if (shownTag === 'fw') fwSeen();
     hideMsg();
   });
   // The button at the top right of every screen: the link, and how the sync is going.
@@ -1756,8 +1769,32 @@
 
   // ---------- band info ----------
   let bandInfo = {};
+  // The band's software can be replaced by the official WHOOP app without asking. From 50.43
+  // on, bands are reported to stop handing over what they stored. So the version is remembered,
+  // and a change is shown at every opening until it is closed.
+  const FWKEY = 'strap.firmware';
+  const fwRead = () => { try { return JSON.parse(localStorage.getItem(FWKEY)) || {}; } catch (e) { return {}; } };
+  const fwWrite = (x) => { try { localStorage.setItem(FWKEY, JSON.stringify(x)); } catch (e) {} };
+  function fwSeen() { const x = fwRead(); if (x.now) { delete x.was; fwWrite(x); } }
+  const locks = (v) => { const [a, b] = v.split('.').map(Number); return a > 50 || (a === 50 && b >= 43); };
+  async function watchFirmware(serial, now) {
+    await sessionsReady;
+    let x = fwRead();
+    if (x.serial !== serial) { // first time here: the saved sessions know the version from before
+      const old = sessionList.find((s) => s !== session && s.source !== 'demo' && s.firmware && s.serial === serial);
+      x = { serial, now: old ? old.firmware : now };
+    }
+    if (x.now !== now) { log('BAND SOFTWARE CHANGED from ' + x.now + ' to ' + now + '.'); x.was = x.was || x.now; x.now = now; closedTags.delete('fw'); }
+    if (x.was === now) delete x.was;
+    fwWrite(x);
+    if (x.was) msg('warn', 'Your band\'s software changed from ' + x.was + ' to ' + now + '. ' + (locks(now)
+      ? 'Bands with this software are reported to stop handing over stored history. Live heart rate should keep working, and everything saved so far is safe.'
+      : 'Blocked history has been reported from version 50.43 on, not for this one.') + ' The official WHOOP app installs such updates. To avoid more, turn off its Bluetooth in iPhone Settings.', 'fw');
+    else unmsg('fw');
+  }
   function onHello(h) {
     bandInfo = { serial: h.serial, firmware: h.firmware };
+    if (!demo) watchFirmware(h.serial, h.firmware).then(uploadLog);
     if (session) Object.assign(session, bandInfo);
     $('fw').textContent = h.firmware;
     $('serial').textContent = h.serial || '-';
@@ -1908,7 +1945,7 @@
       unmsg('pair');
       if (!demo) setPaired(true);
       setMode(true); await showHistory(); pairFails = 0;
-      if (p.hello && /^50\.43\./.test(p.hello.firmware)) {
+      if (p.hello && locks(p.hello.firmware)) {
         log('Firmware ' + p.hello.firmware + ' may withhold stored history without a WHOOP membership.');
       }
       withheld = false;
@@ -1920,6 +1957,7 @@
   // ---------- stored history: the band records by itself, this catches up ----------
   // A band that withholds history is asked again only on the next connection.
   let lastHist = 0, withheld = false;
+  const ACKKEY = 'strap.acked';
   const when = (sec) => new Date(sec * 1000).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   async function showHistory() {
     try { const t = await DB.newest(); $('hist').textContent = t ? 'synced to ' + when(t) : 'not synced yet'; } catch (e) {}
@@ -1986,9 +2024,15 @@
       const t0 = Date.now(); let shown = 0, long = false; spent = { n: 0, phone: 0, cloud: 0 };
       h = await b.syncHistory({
         probe, save: keep,
-        onRange: (r) => { log('Band backlog: ' + JSON.stringify(r)); uploadLog(); },
+        onRange: (r) => {
+          log('Band backlog: ' + JSON.stringify(r));
+          // If the band's release point is not where we left it, someone else moved it.
+          try { const [s, page] = (localStorage.getItem(ACKKEY) || '').split('|'); if (page && s === String(bandInfo.serial)) log('Our last OK was page ' + page + ', the band starts at ' + r.cursor.trim + (+page === r.cursor.trim ? ': the same.' : ': DIFFERENT.')); } catch (e) {}
+          uploadLog();
+        },
         stopped: () => !wantConnected,
         onProgress: (o) => {
+          if (o.acked != null) try { localStorage.setItem(ACKKEY, bandInfo.serial + '|' + o.acked); } catch (e) {}
           lastMove = Date.now(); syncStatus(o.part ? 'Syncing ' + Math.floor(o.part * 100) + '%' : 'Syncing…');
           if (Date.now() - shown < 500) return;
           shown = Date.now();

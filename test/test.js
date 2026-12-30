@@ -116,6 +116,16 @@ async function t(name, fn) {
   // The rule that v3 broke: whatever the band erased must have been stored first.
   const nothingLost = (flash, s) => { for (const e of flash.erased) assert.ok(s.got.has(C.hex(pad4(e))), 'erased but never stored: ' + C.hex(e)); };
   const pad4 = (a) => { const b = Array.from(a); while (b.length % 4) b.push(0); return b; };
+  run(() => t('another app on the same link is noticed, our own replies are not', async () => {
+    const { tr, band, ev } = await connectSim({ historyLocked: false, historyRecords: 60, flash: {}, mtu: 185 });
+    const seen = []; band.h.onOtherApp = (w) => seen.push(w);
+    const h = await band.syncHistory({ ...quick, save: async (r) => r.length });
+    assert.strictEqual(h.result, 'complete'); assert.ok(h.acked >= 0); assert.deepStrictEqual(seen, []);
+    const late = new Uint8Array(112); late[0] = 0x2f; late[1] = 18; band.onFrame(late); assert.deepStrictEqual(seen, []); // just after our own sync
+    band.syncEnd = 1; band.onFrame(late); band.onFrame(late); assert.strictEqual(seen.length, 1);
+    band.onFrame(Uint8Array.from([C.PT.response, 0, 0x9b, 7, 1, 0, 0, 0])); assert.strictEqual(seen.length, 2); assert.match(seen[1], /0x9b/);
+    tr.disconnect();
+  }));
   run(() => t('history: a locked band is reported as withheld, nothing acknowledged', async () => {
     const { tr, band } = await connectSim({ historyLocked: true });
     const h = await band.syncHistory({ ...quick, save: async () => assert.fail('nothing to save') });
