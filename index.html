@@ -6141,7 +6141,7 @@
       const list = read(ITEMS, []); list.push(['own' + Date.now(), text]); write(ITEMS, list); render();
     } else if (b.id === 'saveYou') {
       const num = (id, lo, hi, per) => { const v = parseFloat($(id).value) * (per || 1); return v >= lo && v <= hi ? v : undefined; };
-      profile = { wakeGoal: profile.wakeGoal, aim: profile.aim, name: $('pName').value.trim().slice(0, 40), age: num('pAge', 13, 100), sex: $('pSex').value, weight: num('pWeight', 30, 250, imperial() ? 1 / 2.20462 : 1), height: num('pHeight', 120, 230, imperial() ? 2.54 : 1), units: profile.units, zoneBy: profile.zoneBy, hrMax: num('pMax', 120, 220), fat: num('pFat', 3, 60), sleepNeed: num('pNeed', 5, 11) };
+      profile = Object.assign({}, profile, { name: $('pName').value.trim().slice(0, 40), age: num('pAge', 13, 100), sex: $('pSex').value, weight: num('pWeight', 30, 250, imperial() ? 1 / 2.20462 : 1), height: num('pHeight', 120, 230, imperial() ? 2.54 : 1), hrMax: num('pMax', 120, 220), fat: num('pFat', 3, 60), sleepNeed: num('pNeed', 5, 11) });
       if (!profile.age) { $('youMsg').textContent = 'Please enter an age between 13 and 100.'; return; }
       write(PROFILE, profile); show('today'); refresh();
     }
