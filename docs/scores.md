@@ -79,7 +79,15 @@ Checked on 30 December 2026. "Follows" means our way of measuring matches what W
 
 ## Sleep stages
 
-**In use: heart rate alone.** The version with movement did better in the test below, but on a real night with this band it found far too little REM sleep, so it is switched off (`MOVE` in `src/scores.js`) until several nights with this band can be compared. Two more reasons: the share of light, deep and REM per night was no closer to the lab than with heart rate alone (typically 11, 8 and 8 points off, against 10, 7 and 7), and leaving out one movement signal changed REM by half, so the model isn't stable. `tools/check-night.js` shows this for any night.
+**Next: the time between heartbeats** (`src/stages.js`, switched by `BEATS` in `src/scores.js`). The heart rate model below missed deep sleep on a restless night, and lab nights showed why: large swings in heart rate and long waking spells each hide some. The new one also uses how much the beats vary, how strong and how steady breathing shows in them, over 150 seconds at a time. Waking spells the band reports are taken out first. Trained by `tools/train-beat-stages.py` on 144 nights with an ECG (Haaglanden Medisch Centrum sleep staging database, PhysioNet, CC BY 4.0), a sleep clinic's patients, with noisy copies because a wrist sensor is less exact. On people it had not seen, among half minutes asleep:
+
+| | Heart rate alone | With the time between beats | Beats 20 ms off, a tenth lost |
+|---|---|---|---|
+| Right, light, deep or REM | 67%, kappa 0.42 | 70%, kappa 0.49 | 69%, kappa 0.46 |
+
+It is much better at when deep and REM sleep come than at how much of them a night had: the share of deep sleep was still about 8 points off. Leaning on the person's usual amount, as far as it is known, cut that to about 4 points in a trial with a made-up night-to-night change of 4 points, and got more half minutes right. So the app keeps a fifth of what a night adds to or takes from your usual, which is the middle of the last 90 nights in an imported WHOOP history. Without one it leans on what is typical for adults (18% deep, 22% REM) and keeps about a third. A night that really was very different will therefore look more ordinary than it was. The app says so under the stages.
+
+**Before: heart rate alone.** The version with movement did better in the test below, but on a real night with this band it found far too little REM sleep, so it is switched off (`MOVE` in `src/scores.js`) until several nights with this band can be compared. Two more reasons: the share of light, deep and REM per night was no closer to the lab than with heart rate alone (typically 11, 8 and 8 points off, against 10, 7 and 7), and leaving out one movement signal changed REM by half, so the model isn't stable. `tools/check-night.js` shows this for any night.
 
 A logistic model on heart rate and wrist movement, smoothed with a hidden Markov model. Trained by `tools/train-stages.py` on 30 nights that have a wrist heart rate, wrist movement and a sleep-lab recording (Walch et al. 2019, sleep-accel on PhysioNet, Open Data Commons Attribution License). Movement is, for each 30 seconds, the share of seconds that moved by more than 0.02 and 0.1 g, how far the arm turned, and how long since and until the next real movement. Tested by leaving each person out in turn:
 

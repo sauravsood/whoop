@@ -299,6 +299,8 @@
   }
   // Off: on a real night with this band it found far too little REM. Heart rate alone is used until that is solved.
   const MOVE = { on: false };
+  // Stages from the time between heartbeats (stages.js).
+  const BEATS = { on: false }, Beat = typeof module !== 'undefined' && module.exports ? require('./stages.js') : root.StrapStages;
   // accel: [ms, x, y, z] in g, about one a second. For each 30 seconds: the share of seconds that moved by
   // more than 0.02 and 0.1 g, and how far the arm's position changed since the piece before.
   // null when more than a fifth of the night has no movement data.
@@ -335,7 +337,7 @@
     return al.map((a, i) => { const q = a.map((x, c) => x * be[i][c]); return 'wldr'[q.indexOf(Math.max.apply(null, q))]; }).join('');
   }
   // Stages for a night, with the band's own asleep or awake kept where it has one.
-  function addStages(s, hr, labels, accel) {
+  function addStages(s, hr, labels, accel, rr, usual) {
     const n = Math.floor((s.wake - s.bed) / 30000), c = new Array(n).fill(0), a = new Array(n).fill(0);
     for (const x of hr) { const i = Math.floor((x[0] - s.bed) / 30000); if (i >= 0 && i < n && x[1] >= 25 && x[1] <= 230) { c[i]++; a[i] += x[1]; } }
     const h = a.map((x, i) => (c[i] ? x / c[i] : null));
@@ -345,7 +347,11 @@
     }
     const mv = MOVE.on && accel && accel.length ? moves(accel, s.bed, n) : null;
     let st = stagesOf(h, mv); if (!st) return; s.by = mv ? 'move' : 'hr';
-    if (labels) st = st.split('').map((x, i) => { const l = labels[i >> 1]; return l === false ? 'w' : l === true && x === 'w' ? 'l' : x; }).join('');
+    if (BEATS.on && Beat && rr && rr.length) { // awake comes from the band, or from the heart rate where the band says nothing
+      const wake = st.split('').map((x, i) => { const l = labels && labels[i >> 1]; return l === false || (l !== true && x === 'w'); }), y = Beat.stages(rr.filter((x) => x[0] >= s.bed - 2 * MIN && x[0] < s.wake + 2 * MIN), s.bed, n, wake, usual);
+      if (y) { st = y; s.by = 'beats'; if (usual) s.own = true; }
+    }
+    if (labels && s.by !== 'beats') st = st.split('').map((x, i) => { const l = labels[i >> 1]; return l === false ? 'w' : l === true && x === 'w' ? 'l' : x; }).join('');
     s.stages = st; s.min = { w: 0, l: 0, d: 0, r: 0 };
     for (const x of st) s.min[x] += 0.5;
     s.asleep = s.min.l + s.min.d + s.min.r;
@@ -433,7 +439,7 @@
       if ((blk.how === 'band' ? labelled >= 0.8 : cov >= 0.8 && gap <= 30) && lab.length) {
         s.asleep = (len * lab.filter(Boolean).length) / lab.length;
       } else if (blk.how === 'you') s.asleep = len; // only the times you gave
-      if (cov >= 0.8 && gap <= 30) { addStages(s, hr, blk.how === 'band' ? blk.labels.slice(blk.a, blk.b) : null, data.accel); if (s.early) s.latency = null; else if (s.lay && s.latency != null) s.latency += s.lay; }
+      if (cov >= 0.8 && gap <= 30) { addStages(s, hr, blk.how === 'band' ? blk.labels.slice(blk.a, blk.b) : null, data.accel, rr, profile && profile.stageUsual); if (s.early) s.latency = null; else if (s.lay && s.latency != null) s.latency += s.lay; }
       // minute by minute, with an hour either side, for the night's heart rate graph
       const n0 = Math.max(0, blk.a - (s.lay || 0) - 60), n1 = Math.min(b.n, blk.b + 60);
       s.near = { from: w.from + n0 * MIN, hr: b.m.slice(n0, n1).map((x) => (x == null ? null : Math.round(x))) };
@@ -1019,7 +1025,7 @@
   }
 
   const api = { VERSION, scored, impactBy, dayKey, dayStart, addDays, dayWindow, analyzeDay, finalize, impact, hrMaxOf, vo2Of, dayCalories, strainOf, scaleOf, liftOf, caloriesOf,
-    recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, usual, stageProbs, stagesOf, moves, MOVE, bodyAge, healthYears, leanOf, strengthOf, baseline, stressOf, targetOf, week, streak, runs, vo2Level, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
+    recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, usual, stageProbs, stagesOf, moves, MOVE, BEATS, bodyAge, healthYears, leanOf, strengthOf, baseline, stressOf, targetOf, week, streak, runs, vo2Level, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StrapScores = api;
 })(typeof window !== 'undefined' ? window : globalThis);

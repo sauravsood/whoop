@@ -45,7 +45,7 @@
   const fixOf = (key) => { const j = (sample ? sample.journal : journal)[key]; return j && j.answers && j.answers._sleep; };
   const actsOf = (key) => { const j = (sample ? sample.journal : journal)[key]; return (j && j.answers && j.answers._acts) || []; };
   // Days are worked out once and kept; only days with new data are redone.
-  const cacheTag = () => [S.VERSION, profile.age, profile.hrMax].concat(hrSeen() || []).join('|');
+  const cacheTag = () => [S.VERSION, profile.age, profile.hrMax].concat(hrSeen() || [], S.BEATS.on && stageUsual() ? Object.values(stageUsual()).map(Math.round) : []).join('|');
   // What was worked out last time is shown at once, before anything is read again.
   function fromCache() {
     const c = read(CACHE, {}), keys = c.tag === cacheTag() && c.days ? Object.keys(c.days).sort() : [];
@@ -96,7 +96,7 @@
     return running;
   }
   const at = (key, hhmm) => { const p = hhmm.split(':').map(Number), d = new Date(S.dayStart(key)); d.setHours(p[0], p[1]); return d.getTime(); };
-  const profileNow = () => (sample ? sample.first ? {} : { age: 40, sex: 'm', weight: 75, height: 178, wakeGoal: '06:45' } : Object.assign({}, profile, { hrSeen: hrSeen() }));
+  const profileNow = () => (sample ? sample.first ? {} : { age: 40, sex: 'm', weight: 75, height: 178, wakeGoal: '06:45' } : Object.assign({}, profile, { hrSeen: hrSeen(), stageUsual: stageUsual() }));
   // The highest single reading, when it is above the maximum in use. It never moves the zones.
   const oneOff = () => {
     const w = !sample && window.StrapWhoop, used = (days.length && days[days.length - 1].hrMax) || S.hrMaxOf(profileNow()); let top = null;
@@ -104,6 +104,16 @@
     if (w && w.days) w.days().forEach((x) => { see(x.cycle && x.cycle.maxHr, x.day); x.workouts.forEach((a) => see(a.maxHr, x.day)); });
     days.forEach((d) => see(d.peak, d.day));
     return top && used && top.v > used ? { v: Math.round(top.v), day: top.day, used } : null;
+  };
+  // Your usual share of deep and REM sleep: the middle of your last 90 nights in WHOOP's history, from 14 nights on.
+  let usualOf = null, usualN = -1;
+  const stageUsual = () => {
+    const w = window.StrapWhoop, l = w && w.asDays ? w.asDays() : [];
+    if (l.length !== usualN) {
+      usualN = l.length; const v = l.filter((d) => d.sleep && d.sleep.min && d.sleep.asleep > 180).slice(-90), mid = (k) => S.median(v.map((d) => (100 * d.sleep.min[k]) / d.sleep.asleep));
+      usualOf = v.length >= 14 ? { d: mid('d'), r: mid('r') } : null;
+    }
+    return usualOf;
   };
   // the maximum heart rate WHOOP had on record, once its history is imported
   const hrSeen = () => { const w = window.StrapWhoop, x = w && w.snapshot && w.snapshot(), v = x && x.allTime && x.allTime.maxHr; return v >= 120 && v <= 220 ? v : null; };
@@ -464,7 +474,7 @@
     h += part(headOf('asleep', d, 'Hours of sleep') + hypnogram(s, stageOn) + '<h2 class="mid">Heart rate' + (stageOn ? ': ' + STAGE[stageOn][0] : '') + (beats.length ? '<span class="tag">' + n0(Math.min(...calmB)) + ' to ' + n0(Math.max(...calmB)) + ' bpm overnight</span>' : '') + '</h2>' +
       nightHeart(s) +
       (s.min ? '<div class="tr1"><span><i class="rk"></i>' + (own ? 'Typical range' : 'Typical for adults') + '</span><span>In bed <b class="num">' + hm(inBed(s)) + '</b></span></div>' + stageRows(s) + '<button class="rs" data-metric="restore"><u style="background:linear-gradient(135deg,' + STAGE.d[1] + ' 50%,' + STAGE.r[1] + ' 50%)"></u><span class="lab">Restorative sleep</span><span class="num">' + val('restore', d) + '</span>' + (vs('restore').dir == null ? '' : arrow(vs('restore'))) + '</button>' : '') +
-      (s.min ? '<p class="note">Stages are uncertain for now. They are estimated from heart rate alone, and on some nights deep sleep reads far too low. A better way is being tested.' + (own ? '' : ' Your own range shows after 4 earlier nights.') + '</p>' : ''));
+      (s.min ? '<p class="note">' + (s.by === 'beats' ? 'Stages are estimates from the time between your heartbeats. When deep and REM sleep come is read from the night itself. How much of them you get is harder to tell, so it leans on ' + (s.own ? 'your usual amount in your WHOOP history.' : 'what is typical for adults.') : 'Stages are uncertain for now. They are estimated from heart rate alone, and on some nights deep sleep reads far too low.' + (S.BEATS.on ? '' : ' A better way is being tested.')) + (own ? '' : ' Your own range shows after 4 earlier nights.') + '</p>' : ''));
     if (d.hoursPct != null) h += part(headOf('hoursPct', d) + needBars(d));
     h += part(headOf('consistency', d) + bedChart() + (d.consistency == null ? '<p class="note">' + (nights < 3 ? 'The score needs 3 nights within four days.' : 'The score needs 3 of the last 4 nights.') + '</p>' : ''));
     if (s.min) h += part(headOf('efficiency', d) + '<div class="sl"><span class="lab">Asleep</span><b class="num">' + hm(s.asleep) + '</b></div>' + strip(s, false) + strip(s, true) + '<div class="sl"><span class="lab">Awake</span><b class="num">' + hm(minOf(s, 'w')) + '</b></div><div class="rs"><u style="background:#dfe3e6"></u><span class="lab">Wake events</span><span class="num">' + (s.wakes == null ? '--' : s.wakes) + '</span></div>' + (s.lay ? '<p class="note">Awake includes the ' + words(s.lay) + ' it took you to fall asleep.</p>' : ''));
@@ -1450,7 +1460,7 @@
   }, 250);
 
   // ---------- staying up to date ----------
-  let hadSeen = null; window.addEventListener('strap:whoop', () => { if (sample) return; const v = hrSeen(); if (v !== hadSeen) { hadSeen = v; refresh(); } render(); });
+  let hadSeen = null; window.addEventListener('strap:whoop', () => { if (sample) return; const v = [hrSeen(), JSON.stringify(stageUsual())].join(); if (v !== hadSeen) { hadSeen = v; refresh(); } render(); });
   window.addEventListener('strap:data', (e) => {
     if (sample) return;
     const d = e.detail || {}, now = S.dayKey(Date.now()), keys = [];
