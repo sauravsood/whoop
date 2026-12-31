@@ -51,7 +51,9 @@ t('body age counts fitness and lean mass once height and weight are known', () =
   const ds = Array.from({ length: 30 }, () => ({ hrMin: 900, zones: [30, 0, 0, 0, 0], consistency: 81, sleep: { asleep: 450, rhr: 60 }, vo2: 50, workouts: [] })), p = { age: 40, sex: 'm', weight: 80, height: 180 };
   const ids = (q) => S.healthYears(ds, q).rows.map((r) => r.id), row = (q, id) => S.healthYears(ds, q).rows.find((r) => r.id === id).years;
   assert.ok(!ids({ age: 40 }).includes('lean')); assert.ok(ids(p).includes('lean') && ids(p).includes('vo2')); near(S.leanOf(p), 61.4, 0.1); near(S.leanOf({ ...p, fat: 10 }), 72, 0.01);
-  assert.ok(row({ ...p, fat: 10 }, 'lean') < row({ ...p, fat: 30 }, 'lean'), 'more lean mass is younger'); assert.ok(row(p, 'vo2') < 0, 'fitter than the middle');
+  assert.ok(row({ ...p, fat: 30 }, 'lean') > 0 && row({ ...p, fat: 10 }, 'lean') === 0, 'less lean mass than 80% adds years, more removes none'); assert.ok(row(p, 'vo2') < 0, 'fitter than the target');
+  const est = S.healthYears(ds, p).rows.find((r) => r.id === 'lean'); assert.ok(est.off && est.years === 0, 'an estimate from height and weight is shown but not counted, as WHOOP needs body composition data');
+  near(row({ ...p, age: 30 }, 'vo2'), -0.5 * (50 - 44), 1e-9, 'zero at the good level for age and sex');
 });
 t('activities add up like WHOOP\'s examples', () => {
   const load = (s) => { let a = 0, b = 1e7; for (let i = 0; i < 80; i++) { const m = (a + b) / 2; if (S.scaleOf(m) < s) a = m; else b = m; } return a; }, sum = (...l) => S.scaleOf(l.reduce((a, s) => a + load(s), 0));
@@ -207,7 +209,12 @@ t('sleep stages: too short gives none, and the labels cover the whole night', ()
 });
 t('body age: better habits read younger, each part has a cap', () => {
   const d = (o) => ({ hrMin: 900, zones: [o.z, 0, 0, 0, 0], consistency: o.c, sleep: { asleep: o.h * 60, rhr: o.r }, workouts: [] }), y = (o) => S.healthYears(Array(30).fill(d(o))).years;
-  assert.ok(y({ z: 40, c: 88, h: 7.5, r: 52 }) < -2); assert.ok(y({ z: 0, c: 60, h: 5, r: 80 }) > 4); near(y({ z: 75 / 7, c: 81, h: 7.5, r: 65 }), 0, 0.05);
+  assert.ok(y({ z: 40, c: 88, h: 7.5, r: 52 }) < -2); assert.ok(y({ z: 0, c: 60, h: 5, r: 80 }) > 4);
+  // zero at each target: 7-9 h, 70%, 108 min of zones 1-3 a week, 60 bpm; no strength costs 2 years
+  const rows = (o) => S.healthYears(Array(30).fill(d(o)), { sex: 'm' }).rows, yy = (o, id) => rows(o).find((r) => r.id === id).years;
+  near(yy({ z: 108 / 7, c: 70, h: 8, r: 60 }, 'hours'), 0, 1e-9); near(yy({ z: 108 / 7, c: 70, h: 8, r: 60 }, 'consistency'), 0, 1e-9); near(yy({ z: 108 / 7, c: 70, h: 8, r: 60 }, 'easy'), 0, 1e-9); near(yy({ z: 108 / 7, c: 70, h: 8, r: 60 }, 'rhr'), 0, 1e-9); near(yy({ z: 108 / 7, c: 70, h: 8, r: 60 }, 'strength'), 2, 1e-9);
+  near(yy({ z: 10, c: 70, h: 6, r: 60 }, 'hours'), 0.8, 1e-9); assert.ok(yy({ z: 10, c: 100, h: 7, r: 60 }, 'consistency') === -3, 'one habit is capped at 3 years');
+  near(S.healthYears(Array(30).fill(d({ z: 108 / 7, c: 70, h: 8, r: 60 })), { sex: 'm' }).years, 2, 1e-9, 'a plain sum');
 });
 t('maximum heart rate: Gellish by age, own value first, a higher one seen after', () => { assert.deepStrictEqual([S.hrMaxOf({ age: 40 }), S.hrMaxOf({ age: 60 }), S.hrMaxOf({ age: 40, hrMax: 190 }), S.hrMaxOf({ age: 40 }, 188)], [181, 167, 190, 188]); });
 t('one odd day does not raise the maximum heart rate, two do', () => {
