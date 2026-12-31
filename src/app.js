@@ -156,6 +156,18 @@
       (rec.length ? '<h3>Recovery, no strain (' + sum(rec) + ')</h3>' + rec.map(row).join('') : '') + (oth.length ? '<h3>Other activities (' + sum(oth) + ')</h3>' + oth.map(row).join('') : '') + '</div>' +
       '<p class="note">WHOOP\'s totals as its app showed them on ' + dateOf(sn.key, { day: 'numeric', month: 'short', year: 'numeric' }) + ', minus the sessions in your export. Kept as totals: no dates are made up. A newer export, or a way to get them from WHOOP, would place them on their days.</p>');
   }
+  // WHOOP's own weekly ages and paces, read off its Healthspan graphs (about 0.1 years either way). WHOOP's
+  // numbers, kept apart from ours; they show from the first imported week to the last.
+  function whoopWeeks() {
+    const w = !sample && WH() && WH().healthspanWeeks ? WH().healthspanWeeks() : []; if (!w.length) return '';
+    const fmt = (k) => dateOf(k, { day: 'numeric', month: 'short', year: '2-digit' }), ag = w.filter((x) => x.age != null), pc = w.filter((x) => x.pace != null), avg = (l) => l.reduce((a, x) => a + x.age, 0) / l.length;
+    let b = '';
+    if (ag.length > 1) { const v = ag.map((x) => x.age); b += '<h3>WHOOP age</h3>' + chart({ name: 'WHOOP age by week, from WHOOP', type: 'line', color: COL.teal, flat: true, lo: Math.floor(Math.min(...v)) - 1, hi: Math.ceil(Math.max(...v)) + 1, pts: ag.map((x) => ({ v: x.age, label: 'Week to ' + fmt(x.day), tip: n1(x.age) })), ticks: [[0, fmt(ag[0].day)], [ag.length - 1, fmt(ag[ag.length - 1].day)]], h: 150 });
+      const half = ag.filter((x) => x.day > S.addDays(ag[ag.length - 1].day, -182)), before = ag.filter((x) => x.day <= S.addDays(ag[ag.length - 1].day, -182));
+      b += '<div class="wsnap"><div class="q"><span>Average, last 6 months shown</span><b class="num">' + n1(avg(half)) + '</b></div>' + (before.length ? '<div class="q"><span>Average, 6 months before</span><b class="num">' + n1(avg(before)) + '</b></div>' : '') + '<div class="q"><span>Lowest</span><b class="num">' + n1(Math.min(...v)) + ' <span class="dimt">' + fmt(ag[v.indexOf(Math.min(...v))].day) + '</span></b></div></div>'; }
+    if (pc.length > 1) b += '<h3>Pace of aging</h3>' + chart({ name: 'WHOOP pace of aging by week, from WHOOP', type: 'line', color: '#5aa8ff', lo: -1, hi: 3, ref: 1, pts: pc.map((x) => ({ v: x.pace, label: 'Week to ' + fmt(x.day), tip: n1(x.pace) + 'x' })), ticks: [[0, fmt(pc[0].day)], [pc.length - 1, fmt(pc[pc.length - 1].day)]], h: 130 });
+    return card('WHOOP age, week by week', b + '<p class="note">WHOOP\'s own numbers, ' + ag.length + ' weeks of age and ' + pc.length + ' of pace, read off its Healthspan graphs' + (w.some((x) => x.approx) ? ', so each is about 0.1 years (or 0.1x) either way' : '') + '. Not worked out here, and not mixed with your body age above.</p>');
+  }
   // Body age worked out here over WHOOP's own days: the same method as ours, but the export has no steps,
   // so that part is left out and said so. Age then is today's age less the time since.
   function whoopBodyAge() {
@@ -766,14 +778,14 @@
     healthspan() {
       // WHOOP's own Healthspan from an imported snapshot sits under ours, named as WHOOP's.
       const sn = !sample && WH() && WH().snapshot(), wh = sn && sn.health && Object.keys(sn.health).length ? snapView({ key: sn.key, health: sn.health }) : '';
-      return screens.healthspanOwn() + wh + whoopBodyAge();
+      return screens.healthspanOwn() + wh + whoopWeeks() + whoopBodyAge();
     },
     healthspanOwn() {
       const end = spanEnd(view), h = S.bodyAge(days, end, profileNow()), N = { hours: ['Hours of sleep', 'moon', (v) => hm(v * 60)], consistency: ['Sleep consistency', 'nights', (v) => n0(v) + '%'], steps: ['Steps a day', 'shoe', big3], easy: ['Zones 1-3 a week', 'zlow', hm], hard: ['Zones 4-5 a week', 'zhigh', hm], strength: ['Strength a week', 'weight', hm], rhr: ['Resting heart rate', 'heart', n0], vo2: ['VO₂ max', 'lungs', n0], lean: ['Lean body mass', 'person', (v) => n1(v) + '%'] };
       if (h.age == null) return '<div class="orb"><canvas class="orbC" width="680" height="680"></canvas><div class="in"><div class="num">' + ofN([S.bodyAge(days, view, 0).nights, 21]) + '</div><div class="lab">Nights recorded</div></div></div>' + card('', '<p class="sub">' + (profileNow().age ? 'Body age shows after 21 nights of sleep within 30 days.' : 'Needs your age, and 21 nights of sleep.') + '</p>' + (profileNow().age ? '' : '<div class="row"><button class="primary" data-tab="you">Add my details</button></div>'));
       return '<p class="note" style="text-align:center;margin:-6px 0 6px">Next update ' + shortDay(S.addDays(spanEnd(today), 8)) + '</p><div class="day wk"><button data-go="-7" aria-label="Previous week"' + (view <= S.addDays(today, -HISTORY + 7) ? ' disabled' : '') + '>' + ic('back') + '</button><span>' + shortDay(S.addDays(end, -6)) + ' - ' + shortDay(end) + '</span><button data-go="7" aria-label="Next week"' + (end >= spanEnd(today) ? ' disabled' : '') + '>' + ic('next') + '</button></div><div class="orb"><canvas class="orbC" width="680" height="680"></canvas><div class="in"><div class="num">' + n1(h.age) + '</div><div class="lab" style="margin-top:4px">Body age</div><div style="font-size:13px;font-weight:600;color:' + (h.years <= 0 ? COL.teal : COL.warn) + ';margin-top:8px">' + n1(Math.abs(h.years)) + ' years ' + (h.years <= 0 ? 'younger' : 'older') + '</div></div></div>' +
-        '<h2 style="margin:6px 0 0">Pace of aging' + paceTag(h, end) + '</h2>' + (h.pace == null ? '<p class="sub" style="margin:6px 0 16px">Shows after 21 more nights from the months before, to compare with.</p>' : paceBar(h)) +
-        '<section class="card notchy">' + paceText(h) + '</section><h3>What moves it</h3>' + [['Sleep', ['hours', 'consistency']], ['Strain', ['easy', 'hard', 'strength', 'steps']], ['Fitness', ['vo2', 'rhr', 'lean']]].map((g) => { const l = g[1].map((k) => h.rows.find((r) => r.id === k)).filter(Boolean); return l.length ? '<h2 class="gh hsg">' + g[0] + '<span class="dimt">▼ 6 months <i></i> ▲ 30 days</span></h2>' + l.map((r) => hsRow(r, N)).join('') : ''; }).join('') + ageTrend(end) + paceTrend(end) + '<p class="note" id="paceNote">Years, from the six months up to the end of that week. Built from published studies of large groups, so it is a rough guide and not a diagnosis. Each habit is zero at its target and can move the total by up to 3 years. Lean body mass counts only with a body fat share in Your details.</p>';
+        '<div class="hsTop" aria-hidden="true"><span><b class="num" style="color:' + (h.years <= 0 ? COL.teal : COL.warn) + '">' + n1(Math.abs(h.years)) + '</b>years ' + (h.years <= 0 ? 'younger' : 'older') + '</span><span class="mid"><b class="num">' + n1(h.age) + '</b>body age</span><span><b class="num">' + (h.pace == null ? '--' : n1(h.pace) + 'x') + '</b>pace of aging</span></div>' + '<h2 style="margin:6px 0 0">Pace of aging' + paceTag(h, end) + '</h2>' + (h.pace == null ? '<p class="sub" style="margin:6px 0 16px">Shows after 21 more nights from the months before, to compare with.</p>' : paceBar(h)) +
+        '<section class="card notchy">' + paceText(h) + '</section><h3>What moves it</h3>' + [['Sleep', ['hours', 'consistency']], ['Strain', ['easy', 'hard', 'strength', 'steps']], ['Fitness', ['vo2', 'rhr', 'lean']]].map((g) => { const l = g[1].map((k) => h.rows.find((r) => r.id === k)).filter(Boolean); return l.length ? '<h2 class="gh hsg">' + g[0] + '<span class="dimt">▼ 6 months <i></i> ▲ 30 days</span></h2>' + l.map((r) => hsRow(r, N)).join('') : ''; }).join('') + '<div class="half hsL"><button class="card" data-tab="badges"><span class="lab">Achievements</span><span class="st">Badges, body age ones included</span></button><button class="card" data-tab="editPlan"><span class="lab">Make a plan</span><span class="st">Pick the habits to work on</span></button></div>' + ageTrend(end) + paceTrend(end) + '<p class="note" id="paceNote">Years, from the six months up to the end of that week. Built from published studies of large groups, so it is a rough guide and not a diagnosis. Each habit is zero at its target and can move the total by up to 3 years. Lean body mass counts only with a body fat share in Your details.</p>';
     },
     stressSet,
     settings,
@@ -1024,11 +1036,15 @@
     return card('Pace of aging trend', chart({ name: 'Pace of aging by week', type: 'line', color: '#5aa8ff', lo: -1, hi: 3, ref: 1, pts: q.map((x) => ({ v: x[1], label: 'Week to ' + shortDay(x[0]), tip: x[1] == null ? '' : n1(x[1]) + 'x' })), ticks: [[0, shortDay(q[0][0])], [q.length - 1, shortDay(q[q.length - 1][0])]], h: 150 }) + '<p class="note">Above 1.0x your body age is rising faster than the calendar; below 0 it is falling.</p>');
   }
   // Body age week by week for half a year, against your age.
+  let hsSpan = 26; // weeks shown in the body age trend: 5 (M) or 26 (6M)
   function ageTrend(end) {
-    const age = profileNow().age, l = Array.from({ length: 26 }, (_, i) => { const k = S.addDays(end, (i - 25) * 7); return [k, S.bodyAge(days, k, profileNow()).age]; }), a = l.findIndex((q) => q[1] != null), q = a < 0 ? [] : l.slice(Math.min(a, 21)), v = q.map((x) => x[1]).filter((x) => x != null);
-    if (v.length < 2) return card('Body age trend', '<p class="sub">Draws itself once there are two weeks to compare.</p>');
-    return card('Body age trend', '<div class="ky"><span><u style="background:' + COL.teal + '"></u>Body age</span><span><u style="background:#fff"></u>Your age</span></div>' + chart({ name: 'Body age by week', type: 'line', color: COL.teal, flat: true, lo: Math.floor(Math.min(age, ...v)) - 1, hi: Math.ceil(Math.max(age, ...v)) + 1, ref: age, pts: q.map((x) => ({ v: x[1], label: 'Week to ' + shortDay(x[0]), tip: x[1] == null ? '' : n1(x[1]) })), ticks: [[0, shortDay(q[0][0])], [q.length - 1, shortDay(q[q.length - 1][0])]], h: 150 }));
+    const age = profileNow().age, n = hsSpan, all = Array.from({ length: 2 * n }, (_, i) => { const k = S.addDays(end, (i - 2 * n + 1) * 7); return [k, S.bodyAge(days, k, profileNow()).age]; }), l = all.slice(n), a = l.findIndex((q) => q[1] != null), q = a < 0 ? [] : l.slice(Math.min(a, n - 5)), v = q.map((x) => x[1]).filter((x) => x != null), was = all.slice(0, n).map((x) => x[1]).filter((x) => x != null);
+    const sw = '<div class="seg2">' + [[5, 'M'], [26, '6M']].map((o) => '<button data-hsspan="' + o[0] + '"' + (o[0] === n ? ' class="on"' : '') + '>' + o[1] + '</button>').join('') + '</div>';
+    if (v.length < 2) return card('Body age trend', sw + '<p class="sub">Draws itself once there are two weeks to compare.</p>');
+    const avg = v.reduce((x, y) => x + y, 0) / v.length, pw = was.length ? was.reduce((x, y) => x + y, 0) / was.length : null, ch = pw ? (100 * (avg - pw)) / pw : null;
+    return card('Body age trend', sw + '<div class="avg1"><span class="lab">Average</span><b class="num">' + n1(avg) + '</b>' + (ch == null ? '' : '<span class="pill' + (ch > 0.5 ? ' w' : '') + '">' + (ch < 0 ? '▼ ' : ch > 0 ? '▲ ' : '') + Math.abs(ch).toFixed(0) + '% vs. the ' + (n === 5 ? 'month' : '6 months') + ' before</span>') + '</div><div class="ky"><span><u style="background:' + COL.teal + '"></u>Body age</span><span><u style="background:#fff"></u>Your age</span></div>' + chart({ name: 'Body age by week', type: 'line', color: COL.teal, flat: true, lo: Math.floor(Math.min(age, ...v)) - 1, hi: Math.ceil(Math.max(age, ...v)) + 1, ref: age, pts: q.map((x) => ({ v: x[1], label: 'Week to ' + shortDay(x[0]), tip: x[1] == null ? '' : n1(x[1]) })), ticks: [[0, shortDay(q[0][0])], [q.length - 1, shortDay(q[q.length - 1][0])]], h: 150 }));
   }
+
   const liveCard = () => (sample ? '' : '<section class="card lv1"><span class="co hb">' + ic('heart') + '</span><span class="lab">Live heart rate<em class="liveZ"></em></span>' + ($('liveBox').classList.contains('hidden') ? '<button class="ghost" id="goConnect">Connect</button>' : '<span class="num"><span class="liveHr">' + esc($('hr').textContent) + '</span><small>bpm</small></span><svg class="liveL" viewBox="0 0 300 56" preserveAspectRatio="none" aria-hidden="true"></svg>') + '</section>');
   // Skin temperature is read against your own normal, once there is one.
   const vName = (x) => (x.k === 'temp' && x.lo != null ? 'Skin temp (from baseline)' : MET[x.k].name), vVal = (x) => { if (x.value == null) return '--'; if (x.k !== 'temp' || x.lo == null) return MET[x.k].fmt(x.value); const v = Math.round((x.value - (x.lo + x.hi) / 2) * 10) / 10; return (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1); };
@@ -1230,10 +1246,13 @@
 
   // The green cloud on Healthspan: dots drifting between two wobbling circles.
   function orbs() {
+    const top = document.querySelector('.hsTop'), big = document.querySelector('#screen .orb');
+    if (top && big && 'IntersectionObserver' in window) { const io = new IntersectionObserver((e) => { top.classList.toggle('on', !e[0].isIntersecting); }, { threshold: 0.15 }); io.observe(big); }
     document.querySelectorAll('.orbC').forEach((c) => {
       const g = c.getContext('2d'), R = c.width / 2, dots = []; let q = 7; const rnd = () => (q = (q * 16807) % 2147483647) / 2147483647; for (let i = 0; i < c.width * 1.1; i++) { const k = rnd(); dots.push([rnd() * 2 * Math.PI, 1 - 0.5 * k * k, 0.3 + 1.9 * Math.pow(rnd(), 3), rnd()]); }
       const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const edge = (a, t) => 0.88 + 0.035 * Math.sin(2 * a + t) + 0.03 * Math.sin(3 * a - t * 0.7);
+      // a slowly changing outline: three waves of different speed, so it never repeats the same shape
+      const edge = (a, t) => 0.86 + 0.045 * Math.sin(2 * a + t) + 0.035 * Math.sin(3 * a - t * 0.7) + 0.02 * Math.sin(5 * a + t * 1.3);
       const draw = (now) => {
         if (!c.isConnected) return;
         const t = now / 2600; g.clearRect(0, 0, 2 * R, 2 * R);
@@ -1384,6 +1403,7 @@
     if (b.dataset.wlink) return WH() && WH().linkStart();
     if (b.dataset.info) return sheet(b.dataset.info);
     if (b.dataset.tab) { if (b.dataset.tab === 'breathe') breathe.kind = 'calm'; show(b.dataset.tab); const to = b.dataset.to && $(b.dataset.to); if (to) to.scrollIntoView({ block: 'center' }); return; }
+    if (b.dataset.hsspan) { hsSpan = Number(b.dataset.hsspan); return render(); }
     if (b.dataset.go) { view = S.addDays(view, Number(b.dataset.go)); if (view > today) view = today; render(); return sweep(); }
     if (!$('screen').contains(b)) return;
     if (b.dataset.jday) { view = b.dataset.jday; return tab === 'journal' ? render() : show('journal'); }

@@ -187,6 +187,8 @@
   // Not days, so they never mix with daily values.
   function snapshotFrom(name, bytes, tables, notes) {
     let o; try { o = JSON.parse(new TextDecoder().decode(bytes)); } catch (e) { notes.push(base(name) + ' is not readable JSON; skipped.'); return; }
+    // or WHOOP's weekly ages and paces read off its Healthspan graphs: { kind: 'healthspan', key, weeks: [{ day, age, pace }] }
+    if (o && o.kind === 'healthspan' && /^\d{4}-\d\d-\d\d$/.test(o.key || '') && Array.isArray(o.weeks)) { o.day = o.key; o.weeks = o.weeks.filter((w) => w && /^\d{4}-\d\d-\d\d$/.test(w.day || '') && (typeof w.age === 'number' || typeof w.pace === 'number')); tables.push({ name: base(name), kind: 'healthspan', rows: [o], bad: { rows: 0, why: {} }, missing: [] }); return; }
     if (!o || o.kind !== 'snapshot' || !/^\d{4}-\d\d-\d\d$/.test(o.key || '')) { notes.push(base(name) + ' is not a WHOOP snapshot; skipped.'); return; }
     o.day = o.key; tables.push({ name: base(name), kind: 'snapshot', rows: [o], bad: { rows: 0, why: {} }, missing: [] });
   }
@@ -210,7 +212,7 @@
   function index(store) {
     const by = {};
     for (const r of Object.values(store)) {
-      if (!r.day || r.kind === 'snapshot' || /^api_/.test(r.kind)) continue; // API rows are shown on their own (linkReport)
+      if (!r.day || r.kind === 'snapshot' || r.kind === 'healthspan' || /^api_/.test(r.kind)) continue; // API rows are shown on their own (linkReport)
       const d = by[r.day] || (by[r.day] = { day: r.day, cycle: null, sleeps: [], workouts: [], journal: [] });
       if (r.kind === 'cycle') { if (!d.cycle || r.start > d.cycle.start) d.cycle = r; }
       else if (r.kind === 'sleep') d.sleeps.push(r);
@@ -221,9 +223,9 @@
     return by;
   }
   function summary(store) {
-    const all = Object.values(store), c = { cycle: 0, sleep: 0, workout: 0, journal: 0, snapshot: 0, badges: 0 };
+    const all = Object.values(store), c = { cycle: 0, sleep: 0, workout: 0, journal: 0, snapshot: 0, badges: 0, healthspan: 0 };
     let from = null, to = null;
-    for (const r of all) { if (/^api_/.test(r.kind)) continue; c[r.kind] = (c[r.kind] || 0) + 1; if (r.day && r.kind !== 'snapshot' && r.kind !== 'badges') { if (!from || r.day < from) from = r.day; if (!to || r.day > to) to = r.day; } }
+    for (const r of all) { if (/^api_/.test(r.kind)) continue; c[r.kind] = (c[r.kind] || 0) + 1; if (r.day && r.kind !== 'snapshot' && r.kind !== 'badges' && r.kind !== 'healthspan') { if (!from || r.day < from) from = r.day; if (!to || r.day > to) to = r.day; } }
     return { counts: c, from, to };
   }
 
@@ -419,6 +421,9 @@
     questions: () => qs || (qs = questionsOf(byDay)),
     // The newest snapshot of WHOOP's own totals and records, or null.
     snapshot: () => Object.values(store).filter((r) => r.kind === 'snapshot').sort((a, b) => (a.key < b.key ? 1 : -1))[0] || null,
+    // WHOOP's own weekly ages and paces read off its graphs, oldest first, newest reading of a week winning:
+    // [{ day, age, pace, approx, from }]. WHOOP's numbers, not worked out here.
+    healthspanWeeks: () => { const w = {}; Object.values(store).filter((r) => r.kind === 'healthspan').sort((a, b) => (a.key < b.key ? -1 : 1)).forEach((r) => (r.weeks || []).forEach((x) => { w[x.day] = Object.assign({}, w[x.day], x, { approx: r.approx !== false, from: r.key }); })); return Object.keys(w).sort().map((k) => w[k]); },
     // The newest row of WHOOP's badge counts, { kind: 'badges', key: 'YYYY-MM-DD', at, badges }, or null.
     badges: () => Object.values(store).filter((r) => r.kind === 'badges').sort((a, b) => (a.key < b.key ? 1 : -1))[0] || null,
     days: () => Object.keys(byDay).sort().map((d) => byDay[d]),
