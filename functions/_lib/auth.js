@@ -32,7 +32,9 @@ async function derived(env, prefix, label) {
   const m = new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(label)));
   return prefix + Array.from(m.slice(0, 24), (x) => x.toString(16).padStart(2, '0')).join('');
 }
-export const readKey = (env) => derived(env, 'r_', 'strap read key v1');
+// READ_KEY_VERSION (a Cloudflare setting) replaces the read key alone: set it to v2, v3, ... and the
+// app hands out the new one. Left unset it is v1, the key given out before this setting existed.
+export const readKey = (env) => derived(env, 'r_', 'strap read key ' + (env.READ_KEY_VERSION || 'v1'));
 export const widgetKey = (env) => derived(env, 'w_', 'strap widget key ' + (env.WIDGET_KEY_VERSION || 'v1'));
 export const readable = async (request, env) => same(bearer(request), await readKey(env));
 export const widgetable = async (request, env) => same(bearer(request), await widgetKey(env));

@@ -243,6 +243,8 @@ await t('daily summaries: stored, replaced, newest first; Apple Health gets each
   assert.match(h.done, /done=2026-12-29$/);
   const mark = (d) => call(health, 'POST', '/api/health?done=' + d, { env, key: READ, body: {} });
   await call(health, 'GET', '/api/health?done=2026-12-30', { env, key: READ }); // reading alone marks nothing
+  assert.strictEqual((await mark('2026-12-30')).status, 409); // the read key can't skip a day
+  assert.strictEqual((await mark('9999-12-31')).status, 409);
   await mark('2026-12-29'); assert.deepStrictEqual((await call(health, 'GET', '/api/health', { env, key: READ })).data.days, ['2026-12-30']);
   await mark('2026-12-30');
   assert.deepStrictEqual((await call(health, 'GET', '/api/health', { env, key: READ })).data.days, []);
@@ -257,6 +259,13 @@ await t('the widget key opens three scores and nothing else', async () => {
   const later = Object.assign(Object.create(env), { WIDGET_KEY_VERSION: 'v2' }); // ends the old widget key alone
   assert.strictEqual((await call(widget, 'GET', '/api/widget', { env: later, key: w })).status, 401); assert.strictEqual((await call(summary, 'GET', '/api/summary', { env: later, key: READ })).status, 200);
   assert.strictEqual((await call(summary, 'GET', '/api/summary', { env, key: READ })).status, 200); // widgets set up earlier go on
+});
+await t('the read key can be replaced on its own', async () => {
+  const later = Object.assign(Object.create(env), { READ_KEY_VERSION: 'v2' });
+  const r2 = (await call(readkey, 'GET', '/api/readkey', { env: later, key: KEY })).data.key; assert.notStrictEqual(r2, READ);
+  assert.strictEqual((await call(summary, 'GET', '/api/summary', { env: later, key: READ })).status, 401);
+  assert.strictEqual((await call(summary, 'GET', '/api/summary', { env: later, key: r2 })).status, 200);
+  assert.strictEqual((await call(summary, 'GET', '/api/summary', { env: later, key: KEY })).status, 200);
 });
 await t('push: only real push services, and a phone can read the message', async () => {
   for (const bad of ['http://web.push.apple.com/x', 'https://example.com/x', 'https://web.push.apple.com.evil.com/x', 'https://web.push.apple.com:8443/x', 'https://a@web.push.apple.com/x', 'x']) assert.ok(!pushHost(bad), bad);
@@ -279,6 +288,15 @@ await t('push: only real push services, and a phone can read the message', async
   const sub = { endpoint: 'https://web.push.apple.com/abc', keys: { p256dh: b64(pub), auth: b64(auth) } };
   assert.strictEqual((await call(pushApi, 'POST', '/api/push', { env, key: READ, body: { subscription: { ...sub, endpoint: 'https://example.com/' } } })).status, 400);
   assert.strictEqual((await call(pushApi, 'POST', '/api/push', { env, key: READ, body: { subscription: sub } })).status, 200);
+  { // the read key: tests at most once a minute, and no more than 10 phones; a known phone may renew
+    const e2 = { DB: fakeD1(), SYNC_TOKEN: KEY }, R2 = (await call(readkey, 'GET', '/api/readkey', { env: e2, key: KEY })).data.key;
+    assert.strictEqual((await call(pushApi, 'POST', '/api/push', { env: e2, key: R2, body: { test: true } })).status, 200);
+    assert.strictEqual((await call(pushApi, 'POST', '/api/push', { env: e2, key: R2, body: { test: true } })).status, 429);
+    assert.strictEqual((await call(pushApi, 'POST', '/api/push', { env: e2, key: KEY, body: { test: true } })).status, 200);
+    for (let i = 0; i < 10; i++) assert.strictEqual((await call(pushApi, 'POST', '/api/push', { env: e2, key: R2, body: { subscription: { ...sub, endpoint: sub.endpoint + i } } })).status, 200);
+    assert.strictEqual((await call(pushApi, 'POST', '/api/push', { env: e2, key: R2, body: { subscription: { ...sub, endpoint: sub.endpoint + 'x' } } })).status, 409);
+    assert.strictEqual((await call(pushApi, 'POST', '/api/push', { env: e2, key: R2, body: { subscription: { ...sub, endpoint: sub.endpoint + 3 } } })).status, 200);
+  }
   const got = [], http = async (u, o) => { got.push(await open(o.body)); return { ok: true, status: 201 }; };
   const now = Date.UTC(2026, 11, 31, 4, 0); // 09:30 in India
   assert.deepStrictEqual(await run(env, now, http), ['morning']); assert.match(got[0].body, /Recovery 60%, Sleep 87%, 6 h 40 min asleep/);
