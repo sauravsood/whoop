@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 31; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 32; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -746,7 +746,7 @@
   // its ups and downs; a plain curve would sit at 3.0 for a whole workout.
   const ROOM = 10; // beats above the maximum before the line touches 3.0, so a new peak still shows
   const HIGH = 1.0; // z where high begins
-  const levelAt = (z, full) => { if (z > HIGH) return Math.round(100 * (2 + (1 - Math.exp(-Math.min(1, (z - HIGH) / Math.max(2, full - HIGH)))) / (1 - Math.exp(-1)))) / 100; let u = 0.52 * z - 0.08; if (u < 0) u /= Math.pow(1 + Math.pow(u / 1.3, 4), 0.25); return Math.round(30 * normCdf(u)) / 10; };
+  const levelAt = (z, full) => { if (z > HIGH) return Math.round(100 * (2 + Math.min(1, (z - HIGH) / Math.max(2, full - HIGH)))) / 100; let u = 0.52 * z - 0.08; if (u < 0) u /= Math.pow(1 + Math.pow(u / 1.3, 4), 0.25); return Math.round(30 * normCdf(u)) / 10; };
   const CALM3 = 36, CALM1 = 12; // calm waking time in 5-minute pieces: three hours for a full reading, one for an early one
   function stressOf(wins, past, least, top) {
     const hrs = past.map((x) => x.hr), lns = past.map((x) => x.ln).filter((x) => x != null);
