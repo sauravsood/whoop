@@ -214,7 +214,7 @@ t('body age: better habits read younger, each part has a cap', () => {
   const rows = (o) => S.healthYears(Array(30).fill(d(o)), { sex: 'm' }).rows, yy = (o, id) => rows(o).find((r) => r.id === id).years;
   near(yy({ z: 108 / 7, c: 70, h: 8, r: 60 }, 'hours'), 0, 1e-9); near(yy({ z: 108 / 7, c: 70, h: 8, r: 60 }, 'consistency'), 0, 1e-9); near(yy({ z: 108 / 7, c: 70, h: 8, r: 60 }, 'easy'), 0, 1e-9); near(yy({ z: 108 / 7, c: 70, h: 8, r: 60 }, 'rhr'), 0, 1e-9); near(yy({ z: 108 / 7, c: 70, h: 8, r: 60 }, 'strength'), 2, 1e-9);
   near(yy({ z: 10, c: 70, h: 6, r: 60 }, 'hours'), 0.8, 1e-9); assert.ok(yy({ z: 10, c: 100, h: 7, r: 60 }, 'consistency') === -3, 'one habit is capped at 3 years');
-  near(S.healthYears(Array(30).fill(d({ z: 108 / 7, c: 70, h: 8, r: 60 })), { sex: 'm' }).years, 2, 1e-9, 'a plain sum');
+  near(S.healthYears(Array(30).fill(d({ z: 108 / 7, c: 70, h: 8, r: 60 })), { sex: 'm' }).years, 2.75, 1e-9, 'a plain sum: no strength 2, no zone 4-5 time 0.75');
 });
 t('maximum heart rate: Gellish by age, own value first, a higher one seen after', () => { assert.deepStrictEqual([S.hrMaxOf({ age: 40 }), S.hrMaxOf({ age: 60 }), S.hrMaxOf({ age: 40, hrMax: 190 }), S.hrMaxOf({ age: 40 }, 188)], [181, 167, 190, 188]); });
 t('one odd day does not raise the maximum heart rate, two do', () => {
@@ -233,7 +233,7 @@ t('calories: a full day at rest is the resting burn, and effort adds to it', () 
 t('body age reads six months, pace sets the last month against them', () => {
   const day = (i, h) => ({ day: S.addDays(K, -i), hrMin: 900, zones: [10, 0, 0, 0, 0], consistency: 81, sleep: { asleep: h * 60, rhr: 60 }, workouts: [] });
   const go = (now, old) => S.bodyAge(Array.from({ length: 180 }, (_, i) => day(179 - i, 179 - i < 30 ? now : old)), K, 40);
-  assert.ok(go(5, 7.5).pace > 1 && go(7.5, 5).pace < 1); near(go(7.5, 7.5).pace, 1, 1e-9); assert.ok(go(7.5, 5).age > go(7.5, 7.5).age);
+  assert.ok(go(5, 7.5).pace > go(7.5, 7.5).pace && go(7.5, 5).pace < go(7.5, 7.5).pace); near(go(7.5, 7.5).pace, 0.54, 1e-9, 'steady habits, as fitted to WHOOP\'s pace'); assert.ok(go(7.5, 5).age > go(7.5, 7.5).age);
 });
 t('time to fall asleep counts as time in bed', () => {
   const ds = S.dayStart(K), d = (lay) => S.finalize([{ day: K, hrMin: 0, workouts: [], sleep: { bed: ds, wake: ds + 480 * 6e4, asleep: 432, lay, how: 'band', curve: [], ln5: [] } }], {})[0];

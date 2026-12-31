@@ -49,7 +49,7 @@ const { zip, EXPORT, CYC, SNAPSHOT } = require('./whoop-fixture.js');
     const c = W.merge(store, newer.records); assert.deepStrictEqual([c.added, c.changed], [0, 1]); assert.deepStrictEqual(c.days, ['2026-11-03']);
     const idx = W.index(store)['2026-11-03'];
     assert.strictEqual(idx.cycle.rec, 73); assert.strictEqual(idx.sleeps.length, 2); assert.strictEqual(idx.workouts.length, 1); assert.strictEqual(idx.journal.length, 2);
-    assert.deepStrictEqual(W.summary(store), { counts: { cycle: 3, sleep: 2, workout: 1, journal: 2, snapshot: 0, badges: 0 }, from: '2026-11-03', to: '2026-11-10' });
+    assert.deepStrictEqual(W.summary(store), { counts: { cycle: 3, sleep: 2, workout: 1, journal: 2, snapshot: 0, badges: 0, healthspan: 0 }, from: '2026-11-03', to: '2026-11-10' });
   });
   await t('bad rows are counted without quoting their values; other files are skipped', async () => {
     const r = await W.readExport([{ name: 'physiological_cycles.csv', bytes: Buffer.from(CYC + 'not a date,,UTC+05:30,1\n2026-11-12 23:00:00,,Mars time,2\n') }, { name: 'notes.csv', bytes: Buffer.from('a,b\n1,2\n') }]);
@@ -74,6 +74,12 @@ const { zip, EXPORT, CYC, SNAPSHOT } = require('./whoop-fixture.js');
     const r = await W.readExport([{ name: 'physiological_cycles.csv', bytes: Buffer.from(wide) }]);
     assert.ok(r.notes.some((x) => /new columns this app doesn't read yet: Stress score/.test(x)), r.notes.join(' | '));
     const plain = await W.readExport([{ name: 'e.zip', bytes: zip(EXPORT) }]); assert.ok(!plain.notes.some((x) => /new columns/.test(x)), plain.notes.join(' | '));
+  });
+  await t('WHOOP weekly ages read off its graphs import as one healthspan row, never as days', async () => {
+    const o = { kind: 'healthspan', key: '2026-01-04', approx: true, weeks: [{ day: '2025-12-21', age: 40.1, pace: 0.8 }, { day: '2025-12-28', age: 40.2 }, { day: 'bad', age: 1 }] };
+    const r = await W.readExport([{ name: 'weeks.json', bytes: Buffer.from(JSON.stringify(o)) }]);
+    assert.strictEqual(r.records.length, 1); assert.strictEqual(r.records[0].kind, 'healthspan'); assert.strictEqual(r.records[0].weeks.length, 2, 'a week without a date is dropped');
+    const store = {}; W.merge(store, r.records); assert.deepStrictEqual(Object.keys(W.index(store)), []); assert.strictEqual(W.summary(store).counts.healthspan, 1); assert.strictEqual(W.summary(store).from, null);
   });
   console.log(n + ' passed');
 })();
