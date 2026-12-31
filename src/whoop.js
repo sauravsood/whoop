@@ -189,6 +189,9 @@
     let o; try { o = JSON.parse(new TextDecoder().decode(bytes)); } catch (e) { notes.push(base(name) + ' is not readable JSON; skipped.'); return; }
     // or WHOOP's weekly ages and paces read off its Healthspan graphs: { kind: 'healthspan', key, weeks: [{ day, age, pace }] }
     if (o && o.kind === 'healthspan' && /^\d{4}-\d\d-\d\d$/.test(o.key || '') && Array.isArray(o.weeks)) { o.day = o.key; o.weeks = o.weeks.filter((w) => w && /^\d{4}-\d\d-\d\d$/.test(w.day || '') && (typeof w.age === 'number' || typeof w.pace === 'number')); tables.push({ name: base(name), kind: 'healthspan', rows: [o], bad: { rows: 0, why: {} }, missing: [] }); return; }
+    // or numbers read off WHOOP's Trend View screens, for metrics its export leaves out (steps, volume load, weight,
+    // stress, personal records): { kind: 'trends', key, range: [from, to], metrics: { name: { avg, prior, blocks, ... } }, records: [[name, value, unit]] }
+    if (o && o.kind === 'trends' && /^\d{4}-\d\d-\d\d$/.test(o.key || '') && o.metrics && typeof o.metrics === 'object') { o.day = o.key; tables.push({ name: base(name), kind: 'trends', rows: [o], bad: { rows: 0, why: {} }, missing: [] }); return; }
     if (!o || o.kind !== 'snapshot' || !/^\d{4}-\d\d-\d\d$/.test(o.key || '')) { notes.push(base(name) + ' is not a WHOOP snapshot; skipped.'); return; }
     o.day = o.key; tables.push({ name: base(name), kind: 'snapshot', rows: [o], bad: { rows: 0, why: {} }, missing: [] });
   }
@@ -212,7 +215,7 @@
   function index(store) {
     const by = {};
     for (const r of Object.values(store)) {
-      if (!r.day || r.kind === 'snapshot' || r.kind === 'healthspan' || /^api_/.test(r.kind)) continue; // API rows are shown on their own (linkReport)
+      if (!r.day || r.kind === 'snapshot' || r.kind === 'healthspan' || r.kind === 'trends' || /^api_/.test(r.kind)) continue; // API rows are shown on their own (linkReport)
       const d = by[r.day] || (by[r.day] = { day: r.day, cycle: null, sleeps: [], workouts: [], journal: [] });
       if (r.kind === 'cycle') { if (!d.cycle || r.start > d.cycle.start) d.cycle = r; }
       else if (r.kind === 'sleep') d.sleeps.push(r);
@@ -223,9 +226,9 @@
     return by;
   }
   function summary(store) {
-    const all = Object.values(store), c = { cycle: 0, sleep: 0, workout: 0, journal: 0, snapshot: 0, badges: 0, healthspan: 0 };
+    const all = Object.values(store), c = { cycle: 0, sleep: 0, workout: 0, journal: 0, snapshot: 0, badges: 0, healthspan: 0, trends: 0 };
     let from = null, to = null;
-    for (const r of all) { if (/^api_/.test(r.kind)) continue; c[r.kind] = (c[r.kind] || 0) + 1; if (r.day && r.kind !== 'snapshot' && r.kind !== 'badges' && r.kind !== 'healthspan') { if (!from || r.day < from) from = r.day; if (!to || r.day > to) to = r.day; } }
+    for (const r of all) { if (/^api_/.test(r.kind)) continue; c[r.kind] = (c[r.kind] || 0) + 1; if (r.day && r.kind !== 'snapshot' && r.kind !== 'badges' && r.kind !== 'healthspan' && r.kind !== 'trends') { if (!from || r.day < from) from = r.day; if (!to || r.day > to) to = r.day; } }
     return { counts: c, from, to };
   }
 
@@ -238,14 +241,14 @@
   function toAppDay(w) {
     const y = w.cycle || {}, s = w.sleeps.find((x) => !x.nap) || {};
     const d = { day: w.day, from: 'whoop', hrMin: 1440, vitals: {}, recovery: y.rec == null ? null : y.rec, band: band(y.rec), strain: y.strain == null ? null : y.strain,
-      sleepPct: s.perf != null ? s.perf : y.perf != null ? y.perf : null, consistency: s.cons != null ? s.cons : null, efficiency: s.eff != null ? s.eff : null,
+      sleepPct: s.perf != null ? s.perf : y.perf != null ? y.perf : null, consistency: s.cons != null ? s.cons : null, efficiency: s.asleep != null && s.inBed ? (100 * s.asleep) / s.inBed : s.eff != null ? s.eff : null,
       inBed: s.inBed != null ? s.inBed : null, hoursPct: s.asleep != null && s.need ? Math.min(100, Math.round((100 * s.asleep) / s.need)) : null,
-      kcal: y.kcal != null ? y.kcal : null, max: y.maxHr != null ? y.maxHr : null, steps: null, need: { total: s.need || 456, base: s.need || 456, debt: s.debt || 0, extra: 0, nap: 0 } };
+      kcal: y.kcal != null ? y.kcal : null, max: y.maxHr != null ? y.maxHr : null, avgHr: y.avgHr != null ? y.avgHr : null, steps: null, need: { total: s.need || 456, base: s.need || 456, debt: s.debt || 0, extra: 0, nap: 0 } };
     if (s.onset != null || y.hrv != null) d.sleep = { bed: s.onset, wake: s.wake, hrv: y.hrv, rhr: y.rhr, resp: s.resp != null ? s.resp : y.resp, temp: y.temp, spo2: y.spo2, asleep: s.asleep != null ? s.asleep : y.asleep,
-      min: s.asleep != null ? { w: s.awake || 0, l: s.light || 0, d: s.deep || 0, r: s.rem || 0 } : null, how: 'whoop' };
+      min: s.asleep != null ? { w: s.awake || 0, l: s.light || 0, d: s.deep || 0, r: s.rem || 0 } : null, how: 'whoop', tz: s.tz != null ? s.tz : w.cycle && w.cycle.tz };
     d.naps = w.sleeps.filter((x) => x.nap).map((x) => ({ start: x.onset, end: x.wake }));
     d.workouts = w.workouts.map((x) => ({ type: x.name || 'Activity', start: x.wStart, end: x.wEnd, strain: x.strain, kcal: x.kcal, from: 'whoop',
-      zones: [1, 2, 3, 4, 5].map((z) => (x.dur && x['z' + z] != null ? (x.dur * x['z' + z]) / 100 : 0)) }));
+      zones: [1, 2, 3, 4, 5].map((z) => (x.dur && x['z' + z] != null ? (x.dur * x['z' + z]) / 100 : 0)), dur: x.dur }));
     // Zone minutes of the day, from its activities only, as this app counts them too.
     d.zones = d.workouts.reduce((t, x) => t.map((v, i) => v + x.zones[i]), [0, 0, 0, 0, 0]);
     return d;
@@ -423,6 +426,8 @@
     snapshot: () => Object.values(store).filter((r) => r.kind === 'snapshot').sort((a, b) => (a.key < b.key ? 1 : -1))[0] || null,
     // WHOOP's own weekly ages and paces read off its graphs, oldest first, newest reading of a week winning:
     // [{ day, age, pace, approx, from }]. WHOOP's numbers, not worked out here.
+    // The newest numbers read off WHOOP's Trend View screens, or null.
+    trends: () => Object.values(store).filter((r) => r.kind === 'trends').sort((a, b) => (a.key < b.key ? 1 : -1))[0] || null,
     healthspanWeeks: () => { const w = {}; Object.values(store).filter((r) => r.kind === 'healthspan').sort((a, b) => (a.key < b.key ? -1 : 1)).forEach((r) => (r.weeks || []).forEach((x) => { w[x.day] = Object.assign({}, w[x.day], x, { approx: r.approx !== false, from: r.key }); })); return Object.keys(w).sort().map((k) => w[k]); },
     // The newest row of WHOOP's badge counts, { kind: 'badges', key: 'YYYY-MM-DD', at, badges }, or null.
     badges: () => Object.values(store).filter((r) => r.kind === 'badges').sort((a, b) => (a.key < b.key ? 1 : -1))[0] || null,

@@ -169,3 +169,16 @@ Each stage is a share of the time in bed. Lying still before falling asleep coun
 The band keeps a running count. A day adds up its rises from midnight to midnight, leaving out rises faster than 5 a second plus 15, which would be a misread. How well the band itself counts is not checked.
 
 The range beside the heart rate graph on Sleep is taken from the drawn one-minute averages, from falling asleep until five minutes before waking. Short wake-ups in between are included.
+
+## Trend view (6 months)
+
+Checked on 31 Dec 2026 against one member's WHOOP Trend View screens and the same months of their WHOOP export (the numbers stay private).
+
+- Daily numbers: the 180 days ending on the chosen day, in six blocks of 30. The header average is the mean of every finished day with a value.
+- Weekly totals (heart rate zones, strength activity time): whole Sunday to Saturday weeks in those days, six blocks of weeks, the first taking any extra (25 weeks: 5, 4, 4, 4, 4, 4). The header is the mean weekly total. A week not yet over is drawn but left out.
+- Blocks: the first is white. A later block is white when it reads the same as the one before, or when the number is neither good nor bad (strain, recovery, calories, average heart rate, weight, time in bed); otherwise green when better and orange when worse. Lower is better for resting heart rate, respiratory rate, sleep debt and stress. Percent changes use the shown (rounded) values; strain shows the change in points.
+- Strain average: WHOOP's is not the plain mean (about 2 points higher), while its count of days at each strain level matches the plain values. We average on the load scale, e^(0.21 x strain), and turn the result back. This is our fit: its blocks land within 0.3 of WHOOP's, not exactly.
+- From the export as WHOOP shows it: efficiency is time asleep over time in bed (the export's rounded column is a little off); restorative sleep (%) is deep plus REM over time in bed; hours vs. needed is capped at 100% a night; rock climbing counts in strength activity time; zone 0 is the rest of each activity's time.
+- Matched exactly on the test months: resting heart rate, calories, average heart rate, recovery and its day counts, strain day counts, respiratory rate (one block 0.1 off), sleep performance and its day counts, sleep needed and asleep, consistency and its day counts, restorative sleep, efficiency, bed and wake times, zone breakdown. HRV reads up to 1 ms low because the export rounds it down. Weekly zone and strength blocks land within a few minutes.
+- Still different: sleep debt (the export's debt column runs higher than WHOOP's trend), the day counts for hours vs. needed, restorative (%) and efficiency, and strain's average (see above).
+- Not in the export at all: steps, VO2 max, weight, lean mass, stress, volume load and personal records. These can be imported as numbers read off WHOOP's screens (a JSON row of kind 'trends'), shown on their own card as WHOOP's, never mixed into this app's averages.

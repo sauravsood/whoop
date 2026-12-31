@@ -1017,7 +1017,9 @@
     if (id === 'lean') return p ? yr(IMPACT.lean(v, p)) : null;
     return yr(IMPACT[id](v, p));
   }
-  const strengthOf = (ds) => ds.reduce((a, d) => a + (d.workouts || []).filter((w) => !w.recovery && isLift(w.type)).reduce((b, w) => b + (w.end - w.start) / MIN, 0), 0);
+  // WHOOP counts rock climbing in strength activity time too (its own breakdown lists it); it stays out of muscular load.
+  const isStrengthTime = (t) => isLift(t) || /climb/i.test(t || '');
+  const strengthOf = (ds) => ds.reduce((a, d) => a + (d.workouts || []).filter((w) => !w.recovery && isStrengthTime(w.type)).reduce((b, w) => b + (w.end - w.start) / MIN, 0), 0);
   // who: an age, or the whole profile, which adds fitness and lean mass
   function bodyAge(days, key, who) {
     const p = who && typeof who === 'object' ? who : { age: who }, age = p.age;
@@ -1054,7 +1056,7 @@
   }
 
   const api = { VERSION, scored, impactBy, dayKey, dayStart, addDays, dayWindow, analyzeDay, finalize, impact, hrMaxOf, vo2Of, dayCalories, strainOf, scaleOf, liftOf, caloriesOf,
-    recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, usual, stageProbs, stagesOf, moves, MOVE, BEATS, bodyAge, healthYears, habitYears, leanOf, strengthOf, baseline, stressOf, targetOf, week, streak, runs, vo2Level, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
+    recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, usual, stageProbs, stagesOf, moves, MOVE, BEATS, bodyAge, healthYears, habitYears, leanOf, strengthOf, isStrengthTime, baseline, stressOf, targetOf, week, streak, runs, vo2Level, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StrapScores = api;
 })(typeof window !== 'undefined' ? window : globalThis);
