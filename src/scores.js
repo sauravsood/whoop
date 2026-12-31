@@ -953,11 +953,29 @@
   }
 
   // ---------- body age ----------
-  // Published differences in death rates between groups of people, turned into
-  // years: the risk of dying doubles about every 8 years of adult life, so
-  // years = ln(ratio) / (ln 2 / 8). Zero is a typical adult. The habits overlap,
-  // so the sum is cut by 30%, which is our own choice. Sources in docs/scores.md.
-  const YEAR = Math.LN2 / 8;
+  // WHOOP says its age is the plain sum of nine age impacts, each from published death-rate studies, already
+  // corrected for overlap. Each impact here is zero at WHOOP's published target (or where WHOOP's own scale turns
+  // from orange to green) and has the slope that fits a year of weekly WHOOP ages read off a member's screens.
+  // Weeks held back from the fit came out about 0.2 years off. Shapes WHOOP's data could not show are marked
+  // "ours" and are guesses. Method and tests in docs/scores.md.
+  const YCAP = 3; // no single habit moves more than 3 years: ours
+  const yr = (v) => clamp(v, -YCAP, YCAP);
+  // Where each impact is zero. Hours 7-9, consistency 70%, steps 8,000 (5,600 from age 60), zones 1-3 108 min and
+  // zones 4-5 12-24 min a week (the grey on WHOOP's scales), strength 40 min a week, resting heart rate 60 (men) or
+  // 64 (women), VO2 max the "good" level for age and sex (44 for a man of 30, 38 for a woman), lean mass 80% of
+  // body weight (men) or 67% (women).
+  const IMPACT = {
+    hours: (h) => (h < 7 ? 0.8 * (7 - h) : h > 9 ? 0.8 * (h - 9) : 0), // above 9 h: ours, mirrored
+    consistency: (c) => (c >= 70 ? -0.133 * (c - 70) : 0.19 * (70 - c)),
+    steps: (s, p) => { const z = p && p.age >= 60 ? 5600 : 8000; return -0.178 * (s - z) / 1000; }, // below the target: ours, same slope
+    easy: (m) => (m >= 108 ? -0.0086 * (m - 108) : (108 - m) / 108), // below 108 min: ours, up to +1 year
+    hard: (m) => (m < 12 ? 0.75 * (12 - m) / 12 : m <= 24 ? 0 : -0.06 * (Math.min(m, 60) - 24)),
+    // strength: most of the gain comes by about 2 hours a week, and none at all costs about 2 years
+    strength: (m) => (m < 40 ? 2 * (40 - m) / 40 : -1.6 * (1 - Math.exp(-(m - 40) / 28))),
+    rhr: (r, p) => 0.1125 * (r - (p && p.sex === 'f' ? 64 : p && p.sex === 'm' ? 60 : 62)),
+    vo2: (v, p, mid) => -0.5 * (v - mid),
+    lean: (l, p) => Math.max(0, 0.094 * ((p.sex === 'f' ? 67 : p.sex === 'm' ? 80 : 73.5) - l)), // more than the target removes nothing, as on WHOOP's scale
+  };
   function along(x, pts) { // straight lines between points, flat outside
     if (x <= pts[0][0]) return pts[0][1];
     for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) return pts[i - 1][1] + ((pts[i][1] - pts[i - 1][1]) * (x - pts[i - 1][0])) / (pts[i][0] - pts[i - 1][0]);
@@ -970,39 +988,42 @@
     const m = 0.407 * p.weight + 0.267 * p.height - 19.2, f = 0.252 * p.weight + 0.473 * p.height - 48.3;
     return p.sex === 'm' ? m : p.sex === 'f' ? f : (m + f) / 2;
   }
+  // The "good" VO2 max for age and sex, which is WHOOP's target (44 for a man of 30).
+  const vo2Target = (p) => { const q = (sex) => VO2_LEVELS[sex][clamp(Math.floor(p.age / 10) - 2, 0, 5)][1]; return p && p.age ? (p.sex === 'm' || p.sex === 'f' ? q(p.sex) : (q('m') + q('f')) / 2) : null; };
   function healthYears(ds, p) {
     const avg = (f) => { const v = ds.map(f).filter((x) => x != null); return v.length >= 10 ? mean(v) : null; };
     ds = ds.filter((d) => d.hrMin || d.sleep); // days before the band was worn don't count
+    // zone time counts activities only, as WHOOP's does
     const full = ds.filter((d) => scored(d) && d.zones), wk = (f) => (full.length >= 10 ? 7 * mean(full.map(f)) : null);
     const v = { hours: avg((d) => (d.sleep && d.sleep.asleep != null ? d.sleep.asleep / 60 : null)), consistency: avg((d) => d.consistency), rhr: avg((d) => d.sleep && d.sleep.rhr), steps: avg((d) => (scored(d) ? d.steps : null)),
       easy: wk((d) => { const z = d.reserve || d.zones; return z[0] + z[1] + z[2]; }), hard: wk((d) => { const z = d.reserve || d.zones; return z[3] + z[4]; }), strength: ds.length ? strengthOf(ds) * 7 / ds.length : null };
-    const rows = [], add = (id, value, ln) => { if (value != null) rows.push({ id, value, years: 0.7 * ln / YEAR }); };
-    add('hours', v.hours, v.hours == null ? 0 : v.hours < 7 ? (7 - v.hours) * Math.log(1.06) : Math.max(0, v.hours - 8) * Math.log(1.13));
-    add('consistency', v.consistency, along(v.consistency, [[65, 0.288], [75.6, 0.065], [81, 0], [85.2, -0.041], [89.8, -0.069]]));
-    add('steps', v.steps, along(v.steps, [[3553, 0.554], [5801, 0.043], [7842, -0.044], [10901, -0.201]]));
-    // hard minutes count double, as in the activity guidelines
-    const eq = v.easy == null ? null : v.easy + 2 * v.hard, act = eq == null ? 0 : along(eq, [[0, 0.223], [75, 0], [225, -0.148], [375, -0.239]]), part = eq ? (2 * v.hard) / eq : 0;
-    add('easy', v.easy, act * (1 - part)); add('hard', v.hard, act * part);
-    add('strength', v.strength, along(v.strength || 0, [[0, 0], [45, -0.16]]));
-    add('rhr', v.rhr, v.rhr == null ? 0 : ((v.rhr - 65) / 10) * Math.log(1.09));
-    // fitness: 11% lower risk for each MET, against the middle of the age group. Half counts, because this
-    // VO2 max is itself worked out from resting rate, activity and build.
-    const vo = avg((d) => d.vo2), q = (sex) => { const t = VO2_LEVELS[sex], a = p && p.age ? t[clamp(Math.floor(p.age / 10) - 2, 0, 5)] : null; return a ? (a[0] + a[1]) / 2 : null; }, mid = p && p.age ? (p.sex === 'm' || p.sex === 'f' ? q(p.sex) : (q('m') + q('f')) / 2) : null;
-    if (vo != null && mid != null) add('vo2', vo, 0.5 * ((vo - mid) / 3.5) * Math.log(0.89));
-    // lean mass: risk 0.70 at 21.9 against 16.1 kg for each square metre of height; zero is a typical young adult
-    const lean = leanOf(p); if (lean != null) { const i = lean / Math.pow(p.height / 100, 2), t = p.sex === 'm' ? 18.9 : p.sex === 'f' ? 15.4 : 17.15; add('lean', lean, clamp(i - t, -4, 4) * Math.log(0.7) / 5.8); }
+    const rows = [], add = (id, value, years, more) => { if (value != null) rows.push(Object.assign({ id, value, years: yr(years) }, more)); };
+    ['hours', 'consistency', 'steps', 'easy', 'hard', 'strength', 'rhr'].forEach((k) => add(k, v[k], v[k] == null ? 0 : IMPACT[k](v[k], p)));
+    const vo = avg((d) => d.vo2), mid = vo2Target(p);
+    if (vo != null && mid != null) add('vo2', vo, IMPACT.vo2(vo, p, mid));
+    // lean mass as a share of body weight. WHOOP counts it only with body composition data, so an estimate
+    // from height and weight is shown but adds no years.
+    const lean = leanOf(p); if (lean != null) { const pc = (100 * lean) / p.weight; add('lean', pc, p.fat ? IMPACT.lean(pc, p) : 0, p.fat ? {} : { off: true }); }
     return { rows, years: clamp(rows.reduce((a, x) => a + x.years, 0), -15, 15) };
+  }
+  // One habit's years for a value, as the scale on Healthspan colours it. Lean mass only counts with a body fat share.
+  function habitYears(id, v, p) {
+    if (v == null || !IMPACT[id]) return null;
+    if (id === 'vo2') { const m = vo2Target(p); return m == null ? null : yr(IMPACT.vo2(v, p, m)); }
+    if (id === 'lean') return p ? yr(IMPACT.lean(v, p)) : null;
+    return yr(IMPACT[id](v, p));
   }
   const strengthOf = (ds) => ds.reduce((a, d) => a + (d.workouts || []).filter((w) => !w.recovery && isLift(w.type)).reduce((b, w) => b + (w.end - w.start) / MIN, 0), 0);
   // who: an age, or the whole profile, which adds fitness and lean mass
   function bodyAge(days, key, who) {
     const p = who && typeof who === 'object' ? who : { age: who }, age = p.age;
     const cut = (a, b) => days.filter((d) => d.day <= addDays(key, -a) && d.day > addDays(key, -b)), nights = (ds) => ds.filter((d) => d.sleep && d.sleep.asleep != null).length;
-    const month = cut(0, 30), n = nights(month);
-    if (!age || n < 21) return { nights: n, age: null };
+    const month = cut(0, 30), n = nights(cut(0, 31));
+    if (!age || n < 21) return { nights: n, age: null }; // WHOOP: 21 recoveries in 31 days
     // as WHOOP describes it: the age from six months, the pace from the last 30 days against them
     const h = healthYears(cut(0, 180), p), m30 = healthYears(month, p), now = nights(cut(30, 180)) >= 21 ? m30 : null;
-    // pace: 1 is steady; each half year gained or lost against the six months moves it by a quarter
+    // pace: 1 is steady. WHOOP projects the last 30 days six months ahead; a week-by-week check against a year of
+    // WHOOP's pace gave about half a step per year of difference (correlation 0.89), so a half it stays
     return { nights: n, age: age + h.years, years: h.years, rows: h.rows.map((r) => Object.assign({ now: (m30.rows.find((q) => q.id === r.id) || {}).value }, r)), pace: now ? clamp(1 + (now.years - h.years) / 2, -1, 3) : null };
   }
 
@@ -1028,7 +1049,7 @@
   }
 
   const api = { VERSION, scored, impactBy, dayKey, dayStart, addDays, dayWindow, analyzeDay, finalize, impact, hrMaxOf, vo2Of, dayCalories, strainOf, scaleOf, liftOf, caloriesOf,
-    recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, usual, stageProbs, stagesOf, moves, MOVE, BEATS, bodyAge, healthYears, leanOf, strengthOf, baseline, stressOf, targetOf, week, streak, runs, vo2Level, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
+    recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, usual, stageProbs, stagesOf, moves, MOVE, BEATS, bodyAge, healthYears, habitYears, leanOf, strengthOf, baseline, stressOf, targetOf, week, streak, runs, vo2Level, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StrapScores = api;
 })(typeof window !== 'undefined' ? window : globalThis);

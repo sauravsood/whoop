@@ -273,3 +273,9 @@
   .wnote { border-left:2px solid var(--warn); padding-left:8px; }
   .wmon { border-top:1px solid var(--line); padding:10px 0 4px; } .wmon summary { cursor:pointer; font-weight:600; } .wmon summary .dimt { font-weight:400; font-size:13px; margin-left:6px; }
   tr[data-wday] { cursor:pointer; }
+  /* Healthspan scales: ten steps coloured by what they do to body age, with the 6-month value above and the 30-day value below */
+  .sc1.sg { height:8px; margin:6px 0 8px; } .sc1.sg i { display:flex; gap:2px; background:none; } .sc1.sg i b { flex:1; border-radius:2px; background:rgba(255,255,255,.28); } .sc1.sg i b.o { background:#d9892b; } .sc1.sg i b.g { background:#2fbf7f; } .sc1.sg i b.e { background:#8a9298; }
+  .sc1.sg .six { top:-10px; } .sc1.sg .mon { top:10px; border-bottom-color:#c5cbcf; }
+  .hs1 .mk1 { position:relative; width:max-content; transform:translateX(-50%); text-align:center; margin-top:16px; font-size:11px; color:var(--dim); line-height:13px; } .hs1 .mk1 b { display:block; font-size:16px; color:#fff; line-height:20px; } .hs1 .mk1.dn { margin-top:4px; } .hs1 .mk1.dn b { color:#c5cbcf; font-size:14px; line-height:17px; }
+  .hs1 .lo { margin-top:2px; } h4.hs2 { margin:14px 0 2px; font-size:14.5px; font-weight:600; color:#fff; } .hs1 .lk { margin-top:10px; }
+  h2.hsg { display:flex; align-items:baseline; justify-content:space-between; } h2.hsg .dimt { font-size:11px; color:var(--dim); } h2.hsg .dimt i { display:inline-block; width:1px; height:10px; background:rgba(255,255,255,.25); margin:0 6px; }

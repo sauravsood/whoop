@@ -15,7 +15,7 @@ Nothing here is WHOOP's code. WHOOP publishes which inputs it uses, the scales a
 | Strain target | Rises with recovery | 10 at 34%, 14 at 67%, 17 at 100%, plus or minus 1 | Recovery exists |
 | Stress | 0 to 3 from heart rate and HRV against a 14-day baseline; low under 1, medium under 2, high above | Normal curve, stretched so that an ordinary waking day is mostly medium (the stretch is our own estimate); about 1.4 is a usual waking moment, one value every five minutes; from 2 to 3 it climbs in a straight line with effort up to 10 beats above your maximum heart rate, so a new peak still shows and a workout keeps its ups and downs, as on WHOOP's own chart; far below it the scale flattens near 0.3, so nights are low but not a flat zero; walking is left blank, activities count in the total day only | 3 h of calm waking data on earlier days. Until then, from 1 h on, the day's own calm hours count too: marked as an early reading, left out of weekly averages, comparisons and the sleep score |
 | Health monitor | Breathing rate, resting heart rate, HRV, skin temperature, usual range | Range is 1.5 SD either side of 30 days | 4 nights |
-| Body age, pace | The idea and most of the inputs | Everything else, see below | 21 nights in 30 days |
+| Body age, pace | Inputs, targets, plain sum, windows; slopes fitted to WHOOP's own ages | Shapes WHOOP's data could not show, see below | 21 nights in 31 days |
 | Journal impact | Yes days against no days, 90 days, 5 of each | Coloured only when beyond two standard errors | 5 + 5 days |
 
 Other pieces: sleep window from the band's sleep state, else heart rate only (Perez-Pozuelo et al. 2022, Sci Rep 12:7956). Breathing rate from beat intervals (after Natarajan et al. 2021, npj Digit Med). Max heart rate 192 - 0.007 x age² (Gellish 2007), your own value, or a higher 30-second mean once two different days have reached it. Calories: resting burn (revised Harris-Benedict, or Schofield 1985 without a height) for the recorded minutes at rest, plus Keytel et al. 2005 above 30% of heart rate reserve. VO2 max: Jurca et al. 2005, once a week.
@@ -71,7 +71,7 @@ Checked on 30 December 2026. "Follows" means our way of measuring matches what W
 | Strain target | Higher on green days, lower on red (same page) | Follows. The exact points are our estimate |
 | Calories | Resting burn from height, weight, age and sex, plus active burn ([source](https://whoop.com/thelocker/calorie-tracking-science)) | **Fixed**, follows. It showed active calories only. The formulas are published ones, not WHOOP's |
 | VO2 max | Overnight heart rate, activity, sex, age, height and weight; weekly; 14 recoveries in 21 days ([source](https://www.whoop.com/us/en/thelocker/how-accurate-is-whoop-vo2-max/)) | **Fixed**, follows for most inputs. It was maximum over resting heart rate. WHOOP also uses sleep, and running with GPS |
-| Body age, pace | Six months of habits; pace sets 30 days against them | **Fixed**, follows for the periods. It read 30 days. The formula is our estimate |
+| Body age, pace | Six months of habits; pace sets 30 days against them | **Fitted** to a year of WHOOP ages, 0.2 years off on held-back weeks (31 Dec 2026). Pace is our estimate |
 | Averages with short days | "[A basic average](https://www.whoop.com/us/en/thelocker/ask-us-anything-strain/)" of the past 30 days of data; a day with [too little data](https://developer.whoop.com/docs/developing/user-data/cycle/) gets no score | **Fixed**, follows. It left out days under 10 hours. How little is too little isn't published: ours asks for one hour. The day in progress waits until it is over, which is our choice |
 | New day | Starts once a sleep has been processed ([staff post](https://www.community.whoop.com/t/date-isn-t-changing-in-the-bar/16842)) | **Fixed**, follows. It turned at 4 am. Without a sleep ours turns at noon |
 | Stress | 0 to 3 against a 14-day baseline | Follows for the scale and baseline. The formula is our estimate |
@@ -110,21 +110,29 @@ For scale: a 2020 study of the WHOOP strap found 64% agreement and kappa 0.47 fo
 
 ## Body age
 
-Each habit's published link with death rates is turned into years with `ln(ratio) / (ln 2 / 8)`, because adult risk doubles about every 8 years. The sum is cut by 30% because the habits overlap (our choice) and capped at 15 years. It is updated once a week, for the six months up to Sunday, and needs 21 nights in the last 30 days.
+[WHOOP describes](https://www.whoop.com/us/en/thelocker/how-healthspan-on-whoop-helps-you-optimize-longevity/) its age as the plain sum of nine age impacts, each from published death-rate studies and already corrected for overlap (VO2 max and resting heart rate, for example). It reads six months, updates on Sundays, and needs 21 recoveries in 31 days. Ours does the same. Pace of aging projects the last 30 days six months ahead, from -1.0x to 3.0x.
 
-- Hours: 6% more risk per hour under 7, 13% per hour over (Yin 2017); we start the upper side at 8.
-- Consistency: 0.80, 0.75, 0.72, 0.70 against the least regular fifth (Windred 2024).
-- Steps: 0.60, 0.55, 0.47 against 3,553 a day (Paluch 2022).
-- Activity: 0.80, 0.69, 0.63 against none (Arem 2015), hard minutes counted double.
-- Strength: about 15% lower risk at 30 to 60 minutes a week (Momma 2022).
-- Resting heart rate: 9% per 10 beats (Zhang 2016), against 65.
+Since 31 December 2026 each impact is a straight line (or a curve, for strength) that is zero at WHOOP's published target, or where WHOOP's own scale turns from orange to green, with a slope fitted to a year of weekly WHOOP ages read off one member's Healthspan screens. The member's numbers are kept private; only the method is here.
 
-The fitness level beside VO2 max uses the Cooper Institute's percentiles by age and sex, [as Garmin prints them](https://www8.garmin.com/manuals/webhelp/venu/EN-US/GUID-1FBCCD9E-19E1-4E4C-BD60-1793B5B97EB3.html): fair from the 40th, good 60th, excellent 80th, superior 95th.
+| Habit | Zero at | Each step past it | Short of it |
+|---|---|---|---|
+| Hours of sleep | 7 to 9 h | ours: +0.8 years an hour over 9 | +0.8 years an hour |
+| Sleep consistency | 70% | -0.133 years a point | +0.19 years a point |
+| Steps | 8,000 a day (5,600 from age 60) | -0.178 years per 1,000 | ours: the same slope |
+| Zones 1-3, activities only | 108 min a week | -0.0086 years a minute | ours: up to +1 year at none |
+| Zones 4-5, activities only | 12 to 24 min a week | -0.06 years a minute, up to 60 | +0.75 years at none |
+| Strength | 40 min a week | levels off at -1.6 years, most of it by about 2 hours | +2 years at none |
+| Resting heart rate | 60 (men), 64 (women) | 0.1125 years a beat | the same |
+| VO2 max | the "good" level for age and sex (44 for a man of 30, 38 for a woman) | -0.5 years per ml/kg/min | the same |
+| Lean body mass | 80% of body weight (men), 67% (women) | nothing, as on WHOOP's scale | +0.094 years a point |
 
-- VO2 max: 11% lower risk for each MET, the more careful of the two figures in [Lang 2024](https://pmc.ncbi.nlm.nih.gov/articles/PMC11103301), against the middle of the age group. Half of it counts, because our VO2 max is itself worked out from resting heart rate, activity and build.
-- Lean body mass: 0.70 at 21.9 against 16.1 kg for each square metre of height ([Sedlmeier 2021](https://pred.uni-regensburg.de/id/eprint/47126/)), read as a straight line. Zero is a typical young adult, [18.9 for men and 15.4 for women](https://link.springer.com/article/10.1038/sj.ijo.0802037). The mass comes from a body fat share typed in Your details, else from height and weight with [Boer's formula](https://www.omnicalculator.com/health/lean-body-mass), which can't see how muscular someone is.
+- No habit moves more than 3 years (ours), the total no more than 15.
+- Zone time counts activities only, and strength counts weightlifting, strength training and functional fitness: with those rules the six-month numbers from a WHOOP export matched WHOOP's own Healthspan screen for hours, consistency, resting heart rate and zones 1-3 to the minute, and strength within a few minutes.
+- Lean body mass counts only with a body fat share in Your details, as WHOOP counts it only with body composition data. An estimate from height and weight is shown, marked "not counted".
 
-Pace is 1 plus half the difference in years between the last 30 days and the six months.
+How it was tested: weekly WHOOP ages for a year were read off the two age graphs (about 0.1 years either way), and the six habits the export holds were worked out from the export for each week. Steps, VO2 max and lean mass are not in the export, so they were taken as one fixed number. The slopes were fitted on alternate four-week blocks and tested on the others: held-back weeks came out 0.2 years off on average (at most 0.5). The previous formula, built only from the studies, was 0.9 years off (at most 1.5). Fitting on the first half of the year and testing on the second was worse (0.6 to 1.0 years), because strength only changed in the second half.
+
+Pace is 1 plus half the difference in years between the last 30 days and the six months. Against 26 weeks of WHOOP's pace it moves the same way (correlation 0.89), but it reads about half a step higher on average and swings further. Why is not known: the export lacks steps and VO2 max, and the 30-day values could not be matched exactly. It is unchanged until that is understood.
 
 ## Sleep times from the band
 
