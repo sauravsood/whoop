@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 29; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 30; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -300,7 +300,7 @@
   // Off: on a real night with this band it found far too little REM. Heart rate alone is used until that is solved.
   const MOVE = { on: false };
   // Stages from the time between heartbeats (stages.js).
-  const BEATS = { on: false }, Beat = typeof module !== 'undefined' && module.exports ? require('./stages.js') : root.StrapStages;
+  const BEATS = { on: true }, Beat = typeof module !== 'undefined' && module.exports ? require('./stages.js') : root.StrapStages;
   // accel: [ms, x, y, z] in g, about one a second. For each 30 seconds: the share of seconds that moved by
   // more than 0.02 and 0.1 g, and how far the arm's position changed since the piece before.
   // null when more than a fifth of the night has no movement data.
@@ -742,20 +742,22 @@
   // From how unusual a moment is (z) to 0 to 3. An ordinary waking day should be mostly medium,
   // where a plain normal curve would give low, medium and high a third each. The stretch is our own estimate. Far below a
   // calm waking moment, as in deep sleep, it flattens near 0.3, so a restless spell at night still shows.
-  const levelAt = (z) => { let u = 0.52 * z - 0.08; if (u < 0) u /= Math.pow(1 + Math.pow(u / 1.3, 4), 0.25); return Math.round(30 * normCdf(u)) / 10; };
+  // High runs from there up to the wearer's maximum heart rate (full: how unusual that would be), so hard effort still shows
+  // its ups and downs; a plain curve would sit at 3.0 for a whole workout.
+  const HIGH = 1.0; // z where high begins
+  const levelAt = (z, full) => { if (z > HIGH) return Math.round(100 * (2 + (1 - Math.exp(-Math.min(1, (z - HIGH) / Math.max(2, full - HIGH)))) / (1 - Math.exp(-1)))) / 100; let u = 0.52 * z - 0.08; if (u < 0) u /= Math.pow(1 + Math.pow(u / 1.3, 4), 0.25); return Math.round(30 * normCdf(u)) / 10; };
   const CALM3 = 36, CALM1 = 12; // calm waking time in 5-minute pieces: three hours for a full reading, one for an early one
-  function stressOf(wins, past, least) {
+  function stressOf(wins, past, least, top) {
     const hrs = past.map((x) => x.hr), lns = past.map((x) => x.ln).filter((x) => x != null);
     if (hrs.length < (least || CALM3)) return null;
     const h = baseline(hrs, 7), l = lns.length >= 24 ? baseline(lns, 0.3) : null;
+    const zOf = (hr, ln) => { // 0.75: spread of the mean of two z at r = 0.5
+      const z = (bpm) => { const a = (bpm - h.mean) / h.sd; return l && ln != null ? (a + (l.mean - ln) / l.sd) / 2 / Math.sqrt(0.75) : a; };
+      return levelAt(z(hr), z(top || 190)); // 190 only while no maximum is known
+    };
     const curve = new Array(288).fill(null);
-    wins.forEach((x) => {
-      const a = (x.hr - h.mean) / h.sd;
-      const z = l && x.ln != null ? (a + (l.mean - x.ln) / l.sd) / 2 / Math.sqrt(0.75) : a; // 0.75: spread of the mean of two z at r = 0.5
-      curve[x.i] = levelAt(z);
-    });
+    wins.forEach((x) => { curve[x.i] = zOf(x.hr, x.ln); });
     const v = curve.filter((x) => x != null);
-    const zOf = (hr, ln) => { const a = (hr - h.mean) / h.sd; return levelAt(l && ln != null ? (a + (l.mean - ln) / l.sd) / 2 / Math.sqrt(0.75) : a); };
     return v.length ? { curve, zOf, avg: mean(v), last: v[v.length - 1], high: v.filter((x) => x >= 2).length * 5, hrvShare: wins.filter((x) => x.ln != null).length / wins.length } : null;
   }
 
@@ -837,7 +839,7 @@
       if (d.sleep) {
         const pastCalm = [];
         for (const x of within(14)) pastCalm.push.apply(pastCalm, restingWindows(x, prev.find((q) => q.day === addDays(x.day, 1)) || d));
-        const ref = stressOf([{ i: 0, hr: 60, ln: null }], pastCalm);
+        const ref = stressOf([{ i: 0, hr: 60, ln: null }], pastCalm, CALM3, top);
         if (ref) {
           const c = d.sleep.curve.map((h, k) => (h == null ? null : ref.zOf(h, d.sleep.ln5 && d.sleep.ln5[k]))), v = c.filter((q) => q != null);
           if (v.length >= 24) o.sleepStress = { curve: c, avg: mean(v), pct: Math.round(100 * v.filter((q) => q >= 2).length / v.length) };
@@ -882,14 +884,14 @@
       if (!calm[o.day].length) return;
       const past = [];
       for (let n = 1; n <= 14; n++) past.push.apply(past, calm[addDays(o.day, -n)] || []);
-      o.stress = stressOf(calm[o.day], past);
+      o.stress = stressOf(calm[o.day], past, CALM3, top);
       // The first days have too little behind them. From one calm hour on they are read against what there is, their
       // own day included: the ups and downs are real, but the level is a guess, so it is marked early and is
       // neither compared with other days nor used in the sleep score.
       if (!o.stress) {
         const all = past.concat(calm[o.day]); o.stressWait = past.length; o.calmMin = all.length;
-        o.stress = stressOf(calm[o.day], all, CALM1); if (o.stress) o.stress.early = true;
-        const ref = o.sleep && !o.sleepStress ? stressOf([{ i: 0, hr: 60, ln: null }], all, CALM1) : null;
+        o.stress = stressOf(calm[o.day], all, CALM1, top); if (o.stress) o.stress.early = true;
+        const ref = o.sleep && !o.sleepStress ? stressOf([{ i: 0, hr: 60, ln: null }], all, CALM1, top) : null;
         if (ref) {
           const c = o.sleep.curve.map((h, k) => (h == null ? null : ref.zOf(h, o.sleep.ln5 && o.sleep.ln5[k]))), v = c.filter((q) => q != null);
           if (v.length >= 24) o.sleepStress = { curve: c, avg: mean(v), pct: Math.round(100 * v.filter((q) => q >= 2).length / v.length), early: true };
