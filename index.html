@@ -6631,7 +6631,7 @@
       if (n > 60) { segs = []; let i = 0; blockSizes(P.ws.length, 6).forEach((z) => { const l = P.ws.slice(i, i + z).filter((w) => w.v != null && !w.open).map((w) => w.v); if (l.length) segs.push({ a: i, b: i + z - 1, v: S.mean(l) }); i += z; }); }
     } else if (n > 60) { // every day faintly, with six 30-day blocks on top
       type = 'line'; pts.forEach((p) => { p.color = null; p.parts = null; }); segs = [];
-      for (let i = 0; i * 30 < n; i++) { const b = ds.slice(30 * i, 30 * i + 30), l = whole(k, b).map(m.get).filter((v) => v != null); if (l.length) segs.push({ a: 30 * i, b: 30 * i + b.length - 1, v: avgOf(k, l) }); }
+      for (let i = 0; i * 30 < n; i++) { const b = ds.slice(30 * i, 30 * i + 30), l = whole(k, b).map(m.get).filter((v) => v != null); if (l.length >= 3) segs.push({ a: 30 * i, b: 30 * i + b.length - 1, v: avgOf(k, l) }); }
       ticks = monthTicks(ds.map((d) => d.day));
       if (k === 'hoursHm') { const two = []; for (let i = 0; i * 30 < n; i++) { const l = ds.slice(30 * i, 30 * i + 30).map(m.need).filter((v) => v != null); if (l.length) two.push({ a: 30 * i, b: 30 * i + 29, v: S.mean(l), text: hm(S.mean(l)), sub: '', color: COL.teal }); } segs.forEach((q) => { q.text = hm(q.v); q.sub = ''; q.color = COL.sleep; }); segs = segs.concat(two); }
     }
@@ -6680,7 +6680,7 @@
     const q = t.metrics[SAW[k]]; if (!q) return '';
     const sh = (d) => dateOf(d, { day: 'numeric', month: 'short', year: 'numeric' }), r = q.range || t.range || [], f = (v) => (Array.isArray(v) ? v.join(' / ') + '%' : typeof v === 'number' ? (Number.isInteger(v) ? big3(v) : String(v)) : esc(String(v)));
     const rows = [['Average', q.avg], ['Before that', q.prior], ['Need (average)', k === 'hoursHm' && t.metrics.need ? t.metrics.need.avg : null], ['Bedtime by block', q.bed ? q.bed.join(', ') : null], ['Wake time by block', q.wake ? q.wake.join(', ') : null]].filter((x) => x[1] != null);
-    return '<section class="card"><h2>What WHOOP showed</h2><p class="sub">Read by eye off WHOOP\'s own Trend View, ' + (r.length ? sh(r[0]) + ' to ' + sh(r[1]) : '') + '. Not measured by this app and not in its averages.</p>' +
+    return '<section class="card"><h2>What WHOOP showed</h2><p class="sub">Read by eye off WHOOP\'s own Trend View, ' + (r.length ? sh(r[0]) + ' to ' + sh(r[1]) : '') + '. Not measured by this app and not in its averages. It stays the same whatever dates are picked above.</p>' +
       '<div class="rows">' + rows.map((x) => '<div class="bl1"><b class="num">' + f(x[1]) + '</b> ' + x[0] + '</div>').join('') + (q.blocks ? '<div class="bl1"><b class="num">' + q.blocks.map(f).join(', ') + '</b> six blocks</div>' : '') + '</div></section>';
   }
   function recordsCard() {
