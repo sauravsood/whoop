@@ -3060,9 +3060,9 @@
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
 <script>// Sleep stages from the time between heartbeats.
-// Trained (tools/beat-stages/) on 144 nights of the Haaglanden Medisch Centrum sleep staging database (PhysioNet,
+// Trained (tools/train-beat-stages.py) on 144 nights of the Haaglanden Medisch Centrum sleep staging database (PhysioNet,
 // CC BY 4.0) with heartbeats taken from the ECG, plus noisy copies of them, because a wrist sensor is less exact.
-// On people it had not seen it knows well when deep and REM sleep come, and poorly how much of them there was:
+// On people it had not seen it is better at when deep and REM sleep come than at how much of them there was:
 // so the amount leans on the usual one, the person's own where it is known.
 // stages(rr, bed, n, wake, usual): rr [[ms, interval ms, follows the one before]], bed in ms, n pieces of 30 s,
 // wake: per piece, whether you were awake; usual { d, r }: your usual share of deep and REM sleep, in percent.
