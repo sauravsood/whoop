@@ -3158,7 +3158,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 30; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 31; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -3896,8 +3896,9 @@
   // From how unusual a moment is (z) to 0 to 3. An ordinary waking day should be mostly medium,
   // where a plain normal curve would give low, medium and high a third each. The stretch is our own estimate. Far below a
   // calm waking moment, as in deep sleep, it flattens near 0.3, so a restless spell at night still shows.
-  // High runs from there up to the wearer's maximum heart rate (full: how unusual that would be), so hard effort still shows
+  // High runs from there up to a little above the wearer's maximum heart rate (full: how unusual that would be), so hard effort still shows
   // its ups and downs; a plain curve would sit at 3.0 for a whole workout.
+  const ROOM = 10; // beats above the maximum before the line touches 3.0, so a new peak still shows
   const HIGH = 1.0; // z where high begins
   const levelAt = (z, full) => { if (z > HIGH) return Math.round(100 * (2 + (1 - Math.exp(-Math.min(1, (z - HIGH) / Math.max(2, full - HIGH)))) / (1 - Math.exp(-1)))) / 100; let u = 0.52 * z - 0.08; if (u < 0) u /= Math.pow(1 + Math.pow(u / 1.3, 4), 0.25); return Math.round(30 * normCdf(u)) / 10; };
   const CALM3 = 36, CALM1 = 12; // calm waking time in 5-minute pieces: three hours for a full reading, one for an early one
@@ -3907,7 +3908,7 @@
     const h = baseline(hrs, 7), l = lns.length >= 24 ? baseline(lns, 0.3) : null;
     const zOf = (hr, ln) => { // 0.75: spread of the mean of two z at r = 0.5
       const z = (bpm) => { const a = (bpm - h.mean) / h.sd; return l && ln != null ? (a + (l.mean - ln) / l.sd) / 2 / Math.sqrt(0.75) : a; };
-      return levelAt(z(hr), z(top || 190)); // 190 only while no maximum is known
+      return levelAt(z(hr), z((top || 190) + ROOM)); // 190 only while no maximum is known
     };
     const curve = new Array(288).fill(null);
     wins.forEach((x) => { curve[x.i] = zOf(x.hr, x.ln); });

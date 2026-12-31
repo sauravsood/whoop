@@ -113,8 +113,8 @@ t('stress: usual is near 1.4, tense is high, exercise and sleep are blank', () =
   const past = Array.from({ length: 200 }, (_, i) => ({ hr: 70 + (i % 11), ln: 3.4 + (i % 7) * 0.05 }));
   const at = (hr, ln) => S.stressOf([{ i: 0, hr, ln }], past).last;
   near(at(75, 3.55), 1.4, 0.1); assert.ok(at(92, 3.0) >= 2.2); assert.ok(at(62, 4.1) < 0.4); assert.ok(at(92, null) >= 2.1);
-  const eff = [90, 115, 137, 150, 164, 180, 190].map((hr) => S.stressOf([{ i: 0, hr, ln: null }], past, 36, 190).last); // hard effort keeps its ups and downs, 3.0 is for the maximum
-  assert.ok(eff.every((v, i) => !i || v > eff[i - 1]), String(eff)); assert.ok(eff[0] >= 2 && eff[4] < 3 && eff[6] === 3, String(eff));
+  const eff = [90, 115, 137, 150, 164, 190, 197, 200, 204].map((hr) => S.stressOf([{ i: 0, hr, ln: null }], past, 36, 190).last); // hard effort keeps its ups and downs, with 10 beats of room above the maximum
+  assert.ok(eff.every((v, i) => !i || v > eff[i - 1] || i === 8), String(eff)); assert.ok(eff[0] >= 2 && eff[6] < 3 && eff[7] === 3 && eff[8] === 3, String(eff));
   assert.strictEqual(S.stressOf([{ i: 0, hr: 70, ln: 3 }], past.slice(0, 20)), null);
 });
 t('naps come off the next night and only from the band', () => {
