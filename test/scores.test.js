@@ -208,12 +208,13 @@ t('sleep stages: too short gives none, and the labels cover the whole night', ()
   assert.strictEqual(S.stagesOf([50, 51]), null); const s = one.sleep; assert.strictEqual(s.stages.length, Math.floor((s.wake - s.bed) / 30000)); near(s.min.w + s.min.l + s.min.d + s.min.r, s.stages.length / 2, 0.01); assert.ok(/^[wldr]+$/.test(s.stages));
 });
 t('body age: better habits read younger, each part has a cap', () => {
-  const d = (o) => ({ hrMin: 900, zones: [o.z, 0, 0, 0, 0], consistency: o.c, sleep: { asleep: o.h * 60, rhr: o.r }, workouts: [] }), y = (o) => S.healthYears(Array(30).fill(d(o))).years;
+  const d = (o) => ({ hrMin: 900, zones: [o.z + 50, 0, 0, 0, 0], consistency: o.c, sleep: { asleep: o.h * 60, rhr: o.r }, workouts: [{ type: 'Run', start: 0, end: 0, zones: [o.z, 0, 0, 0, 0] }] }), y = (o) => S.healthYears(Array(30).fill(d(o))).years;
   assert.ok(y({ z: 40, c: 88, h: 7.5, r: 52 }) < -2); assert.ok(y({ z: 0, c: 60, h: 5, r: 80 }) > 4);
   // zero at each target: 7-9 h, 70%, 108 min of zones 1-3 a week, 60 bpm; no strength costs 2 years
   const rows = (o) => S.healthYears(Array(30).fill(d(o)), { sex: 'm' }).rows, yy = (o, id) => rows(o).find((r) => r.id === id).years;
   near(yy({ z: 108 / 7, c: 70, h: 8, r: 60 }, 'hours'), 0, 1e-9); near(yy({ z: 108 / 7, c: 70, h: 8, r: 60 }, 'consistency'), 0, 1e-9); near(yy({ z: 108 / 7, c: 70, h: 8, r: 60 }, 'easy'), 0, 1e-9); near(yy({ z: 108 / 7, c: 70, h: 8, r: 60 }, 'rhr'), 0, 1e-9); near(yy({ z: 108 / 7, c: 70, h: 8, r: 60 }, 'strength'), 2, 1e-9);
   near(yy({ z: 10, c: 70, h: 6, r: 60 }, 'hours'), 0.8, 1e-9); assert.ok(yy({ z: 10, c: 100, h: 7, r: 60 }, 'consistency') === -3, 'one habit is capped at 3 years');
+  near(rows({ z: 108 / 7, c: 70, h: 8, r: 60 }).find((r) => r.id === 'easy').value, 108, 1e-9, 'zone time counts activities only, not the 50 minutes outside them');
   near(S.healthYears(Array(30).fill(d({ z: 108 / 7, c: 70, h: 8, r: 60 })), { sex: 'm' }).years, 2.75, 1e-9, 'a plain sum: no strength 2, no zone 4-5 time 0.75');
 });
 t('maximum heart rate: Gellish by age, own value first, a higher one seen after', () => { assert.deepStrictEqual([S.hrMaxOf({ age: 40 }), S.hrMaxOf({ age: 60 }), S.hrMaxOf({ age: 40, hrMax: 190 }), S.hrMaxOf({ age: 40 }, 188)], [181, 167, 190, 188]); });

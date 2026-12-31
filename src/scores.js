@@ -991,13 +991,16 @@
   }
   // The "good" VO2 max for age and sex, which is WHOOP's target (44 for a man of 30).
   const vo2Target = (p) => { const q = (sex) => VO2_LEVELS[sex][clamp(Math.floor(p.age / 10) - 2, 0, 5)][1]; return p && p.age ? (p.sex === 'm' || p.sex === 'f' ? q(p.sex) : (q('m') + q('f')) / 2) : null; };
+  // Zone minutes in logged or found activities only, as WHOOP counts them for Healthspan (a day's own zones
+  // cover the whole day). WHOOP's imported days already hold activity zones only.
+  const actZones = (d) => (d.from === 'whoop' ? d.zones : (d.workouts || []).filter((w) => !w.recovery).reduce((t, w) => { const z = w.reserve || w.zones || []; return t.map((v, i) => v + (z[i] || 0)); }, [0, 0, 0, 0, 0]));
   function healthYears(ds, p) {
     const avg = (f) => { const v = ds.map(f).filter((x) => x != null); return v.length >= 10 ? mean(v) : null; };
     ds = ds.filter((d) => d.hrMin || d.sleep); // days before the band was worn don't count
     // zone time counts activities only, as WHOOP's does
     const full = ds.filter((d) => scored(d) && d.zones), wk = (f) => (full.length >= 10 ? 7 * mean(full.map(f)) : null);
     const v = { hours: avg((d) => (d.sleep && d.sleep.asleep != null ? d.sleep.asleep / 60 : null)), consistency: avg((d) => d.consistency), rhr: avg((d) => d.sleep && d.sleep.rhr), steps: avg((d) => (scored(d) ? d.steps : null)),
-      easy: wk((d) => { const z = d.reserve || d.zones; return z[0] + z[1] + z[2]; }), hard: wk((d) => { const z = d.reserve || d.zones; return z[3] + z[4]; }), strength: ds.length ? strengthOf(ds) * 7 / ds.length : null };
+      easy: wk((d) => { const z = actZones(d); return z[0] + z[1] + z[2]; }), hard: wk((d) => { const z = actZones(d); return z[3] + z[4]; }), strength: ds.length ? strengthOf(ds) * 7 / ds.length : null };
     const rows = [], add = (id, value, years, more) => { if (value != null) rows.push(Object.assign({ id, value, years: yr(years) }, more)); };
     ['hours', 'consistency', 'steps', 'easy', 'hard', 'strength', 'rhr'].forEach((k) => add(k, v[k], v[k] == null ? 0 : IMPACT[k](v[k], p)));
     const vo = avg((d) => d.vo2), mid = vo2Target(p);
