@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const MIN = 60000, HOUR = 3600000;
-  const VERSION = 32; // bump when analyzeDay changes, so cached days are redone
+  const VERSION = 33; // bump when analyzeDay changes, so cached days are redone
 
   // ---------- small maths ----------
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -759,8 +759,11 @@
     const curve = new Array(288).fill(null);
     wins.forEach((x) => { curve[x.i] = zOf(x.hr, x.ln); });
     const v = curve.filter((x) => x != null);
-    return v.length ? { curve, zOf, avg: mean(v), last: v[v.length - 1], high: v.filter((x) => x >= 2).length * 5, hrvShare: wins.filter((x) => x.ln != null).length / wins.length } : null;
+    return v.length ? { curve, zOf, avg: mean(v), last: v[v.length - 1], high: v.filter((x) => x >= STRESS_CUT[1]).length * 5, hrvShare: wins.filter((x) => x.ln != null).length / wins.length } : null;
   }
+
+  // Minutes at low, medium and high stress in a curve of 5-minute windows. The cut-offs live here only.
+  const STRESS_CUT = [1, 2], stressLevels = (v) => [v.filter((x) => x < STRESS_CUT[0]).length * 5, v.filter((x) => x >= STRESS_CUT[0] && x < STRESS_CUT[1]).length * 5, v.filter((x) => x >= STRESS_CUT[1]).length * 5];
 
   // Strain target from recovery: straight lines through 10 at 34%, 14 at 67% and
   // 17 at 100%, so green days aim for high strain and red days for light. The
@@ -843,7 +846,7 @@
         const ref = stressOf([{ i: 0, hr: 60, ln: null }], pastCalm, CALM3, top);
         if (ref) {
           const c = d.sleep.curve.map((h, k) => (h == null ? null : ref.zOf(h, d.sleep.ln5 && d.sleep.ln5[k]))), v = c.filter((q) => q != null);
-          if (v.length >= 24) o.sleepStress = { curve: c, avg: mean(v), pct: Math.round(100 * v.filter((q) => q >= 2).length / v.length) };
+          if (v.length >= 24) o.sleepStress = { curve: c, avg: mean(v), pct: Math.round(100 * v.filter((q) => q >= STRESS_CUT[1]).length / v.length), levels: stressLevels(v) };
         }
       }
       o.sleepPct = d.sleep ? sleepScore({ hours: o.hoursPct, consistency: o.consistency, efficiency: o.efficiency, stress: o.sleepStress ? o.sleepStress.pct : null }) : null;
@@ -895,17 +898,18 @@
         const ref = o.sleep && !o.sleepStress ? stressOf([{ i: 0, hr: 60, ln: null }], all, CALM1, top) : null;
         if (ref) {
           const c = o.sleep.curve.map((h, k) => (h == null ? null : ref.zOf(h, o.sleep.ln5 && o.sleep.ln5[k]))), v = c.filter((q) => q != null);
-          if (v.length >= 24) o.sleepStress = { curve: c, avg: mean(v), pct: Math.round(100 * v.filter((q) => q >= 2).length / v.length), early: true };
+          if (v.length >= 24) o.sleepStress = { curve: c, avg: mean(v), pct: Math.round(100 * v.filter((q) => q >= STRESS_CUT[1]).length / v.length), levels: stressLevels(v), early: true };
         }
       }
       if (o.stress) {
         const st = o.stress, ds = dayStart(o.day), nx = res.find((x) => x.day === addDays(o.day, 1));
+        st.calm = stressLevels(st.curve.filter((x) => x != null)); // waking hours outside activities, before sleep and activities join
         // the night's stretches that fall on this calendar day
         [o, nx].forEach((x) => { if (x && x.sleep) x.sleep.curve.forEach((h, k) => { const i = Math.floor((x.sleep.bed + k * 5 * MIN - ds) / (5 * MIN)); if (h != null && i >= 0 && i < 288 && st.curve[i] == null) st.curve[i] = st.zOf(h, x.sleep.ln5 && x.sleep.ln5[k]); }); });
         // the whole day includes activities, as WHOOP's total does
         (o.curve || []).forEach((h, i) => { const t = ds + i * 5 * MIN; if (h != null && st.curve[i] == null && (o.workouts || []).some((a) => t + 5 * MIN > a.start && t < a.end)) st.curve[i] = st.zOf(h, null); });
         const v = st.curve.filter((x) => x != null);
-        st.day = mean(v); st.last = v[v.length - 1]; st.levels = [v.filter((x) => x < 1).length * 5, v.filter((x) => x >= 1 && x < 2).length * 5, v.filter((x) => x >= 2).length * 5];
+        st.day = mean(v); st.last = v[v.length - 1]; st.levels = stressLevels(v);
         delete st.zOf;
       }
     });
@@ -1056,7 +1060,7 @@
   }
 
   const api = { VERSION, scored, impactBy, dayKey, dayStart, addDays, dayWindow, analyzeDay, finalize, impact, hrMaxOf, vo2Of, dayCalories, strainOf, scaleOf, liftOf, caloriesOf,
-    recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, usual, stageProbs, stagesOf, moves, MOVE, BEATS, bodyAge, healthYears, habitYears, leanOf, strengthOf, isStrengthTime, baseline, stressOf, targetOf, week, streak, runs, vo2Level, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
+    recoveryOf, sleepScore, levelOf, consistencyOf, strainWord, versus, usual, stageProbs, stagesOf, moves, MOVE, BEATS, bodyAge, healthYears, habitYears, leanOf, strengthOf, isStrengthTime, stressLevels, STRESS_CUT, baseline, stressOf, targetOf, week, streak, runs, vo2Level, normCdf, windowRmssd, windowPsd, respFrom, band, mean, median, sd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StrapScores = api;
 })(typeof window !== 'undefined' ? window : globalThis);
