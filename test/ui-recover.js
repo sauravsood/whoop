@@ -8,10 +8,11 @@ async function scene(browser, name, outage, check, hang, extra) {
   await page.addInitScript(require('./fake-bluetooth.js'));
   await page.addInitScript((n) => { window.strapHistoryMode = 'sync'; window.simOpts = { historyLocked: false, historyRecords: n, mtu: 512 }; }, RECORDS);
   if (extra) await page.addInitScript(extra);
-  const saved = new Map(), trims = []; let tries = 0, down = 0;
+  let offline = false; const saved = new Map(), trims = []; let tries = 0, down = 0;
   await page.route('https://whoop.test/**', async (route) => {
     const req = route.request(), path = new URL(req.url()).pathname, json = (x) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(x) });
     if (path === '/') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(__dirname + '/../index.html') });
+    if (offline && path !== '/api/sync') return route.abort('internetdisconnected');
     if (path === '/version.json') return route.fulfill({ contentType: 'application/json', body: fs.readFileSync(__dirname + '/../version.json') });
     if (path === '/api/status') return json({ configured: true, authorized: true });
     if (path === '/api/records') return json({ records: [] });
@@ -25,7 +26,7 @@ async function scene(browser, name, outage, check, hang, extra) {
   await page.goto('https://whoop.test/#key=k'); await page.click('#status'); await page.click('#connect'); await page.waitForTimeout(1500);
   await page.evaluate(() => { window.warned = []; new MutationObserver(() => window.warned.push(document.getElementById('msg').textContent)).observe(document.getElementById('msg'), { childList: true }); });
   await page.click('#pair'); await page.click('#pair');
-  await check(page, { trims, sum: () => [...saved.values()].reduce((a, b) => a + b, 0), down: () => down });
+  await check(page, { offline: (v) => (offline = v), trims, sum: () => [...saved.values()].reduce((a, b) => a + b, 0), down: () => down });
   // While the database is gone, the screens' own reads fail too: expected, the page is about to be loaded again.
   assert.deepStrictEqual(errors.filter((e) => !(extra && /Database server lost/.test(e))), []); console.log('ok  ' + name); await page.context().close();
 }
@@ -75,7 +76,10 @@ async function scene(browser, name, outage, check, hang, extra) {
       await page.waitForTimeout(9000);
       assert.ok(await page.isVisible('#typing'), 'must not leave while someone types');
       const mid = await page.evaluate(() => [window.simFlash.trim, window.trimAtCut]); assert.strictEqual(mid[0], mid[1]); assert.ok(mid[0] <= reached);
-      await Promise.all([page.waitForNavigation(), page.evaluate(() => document.activeElement.blur())]);
+      assert.match(await page.textContent('#msg'), /when you are done here/);
+      x.offline(true); await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(5000);
+      assert.strictEqual(await page.evaluate(() => sessionStorage.getItem('ends')), null); // no internet: stays
+      x.offline(false); await page.waitForNavigation({ timeout: 10000 });
       const [end] = await page.evaluate(() => JSON.parse(sessionStorage.getItem('ends'))); assert.ok(end.dead && end.trim === end.atCut, JSON.stringify(end));
       await page.waitForTimeout(1200);
       const kept = await page.evaluate(async () => [(await StrapStore.sessions()).map((s) => s.hr.length), localStorage.getItem('strap.sessions.v1')]);

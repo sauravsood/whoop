@@ -1617,7 +1617,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '20';
+  const LOGKEY = 'strap.log.v1', VERSION = '21';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -1753,14 +1753,23 @@
       storageLost = true; syncStatus('Reopening storage');
       // Never pull the page away from under someone who is typing or has a panel open.
       const inUse = () => document.hidden || document.querySelector('.sheet') || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
-      while (inUse()) await C.sleep(1000);
+      // Without internet the page could not come back at all, so wait for that too.
+      const reachable = async () => { if (location.protocol !== 'https:') return true; try { return (await fetch('/version.json?' + Date.now(), { cache: 'no-store', signal: AbortSignal.timeout(6000) })).ok; } catch (e) { return false; } };
+      for (let n = 0; ; n++) {
+        const busy = inUse();
+        if (!busy && await reachable() && !inUse()) break;
+        if (n === 3) msg('warn', 'The phone has closed this app\'s storage. This page loads again by itself ' + (busy ? 'when you are done here.' : 'when the internet is back.') + ' The band keeps its records until then.', 'storage');
+        await C.sleep(busy ? 1000 : 3000);
+      }
+      const stuck = () => { storageLost = false; msg('bad', 'The phone has closed this app\'s storage and has no room left. Free up some space, then close Bluefy completely and open it again.', 'storage'); };
+      // Noted first: what can't be counted could loop, and a full phone must not hide that.
+      try { localStorage.setItem(RELOADS, JSON.stringify(last.concat(Date.now()))); } catch (e) { return stuck(); }
       if (session && !demo && session.hr.length > 1) unsaved.add(session);
       const keepAll = Array.from(unsaved).filter((s) => s.source !== 'demo');
       try {
         const ids = new Set(keepAll.map((s) => s.id)), old = (JSON.parse(localStorage.getItem(OLDSTORE)) || []).filter((s) => !ids.has(s.id));
         if (keepAll.length) localStorage.setItem(OLDSTORE, JSON.stringify(old.concat(keepAll)));
       } catch (e) { log('Could not set the session aside: ' + C.errText(e)); } // the band has these minutes too
-      try { localStorage.setItem(RELOADS, JSON.stringify(last.concat(Date.now()))); } catch (e) { return; } // can't count: don't risk a loop
       log('Loading the page again to get the storage back.');
       if (location.protocol === 'https:') location.replace('/?s' + Date.now() + location.hash); else location.reload();
       await C.sleep(15000);
