@@ -1,7 +1,7 @@
 // The network dies in the middle of a sync, as it does when an iPhone app comes back
 // from the background. Nothing may be released by the band, and it recovers by itself.
 const assert = require('assert'), fs = require('fs'), crypto = require('crypto');
-let pw; try { pw = require('playwright'); } catch (e) { pw = require('/opt/node-tools/node_modules/playwright'); }
+let pw; try { pw = require('playwright'); } catch (e) { pw = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright'); }
 const RECORDS = 1500;
 async function scene(browser, name, outage, check, hang, extra) {
   const page = await (await browser.newContext()).newPage(), errors = []; page.on('pageerror', (e) => errors.push(e.message));
@@ -17,8 +17,8 @@ async function scene(browser, name, outage, check, hang, extra) {
     if (path === '/api/status') return json({ configured: true, authorized: true });
     if (path === '/api/records') return json({ records: [] });
     if (path !== '/api/sync') return json({});
-    const r = JSON.parse(req.postData()).records;
-    if (!r) return json({ ok: true });
+    const body = JSON.parse(req.postData()), r = body.records;
+    if (!r) return json({ ok: true, stored: body.session ? { hr: body.hr.length, rr: body.rr.length } : undefined });
     if (++tries > 5 && tries <= 5 + outage) { down++; trims.push(await page.evaluate(() => window.simFlash.trim)); return hang ? undefined : route.abort('connectionfailed'); }
     saved.set(r.id, r.n);
     json({ ok: true, stored: { n: r.n, sha256: crypto.createHash('sha256').update(Buffer.from(r.data, 'base64')).digest('hex') } });
@@ -31,7 +31,7 @@ async function scene(browser, name, outage, check, hang, extra) {
   assert.deepStrictEqual(errors.filter((e) => !(extra && /Database server lost/.test(e))), []); console.log('ok  ' + name); await page.context().close();
 }
 (async () => {
-  const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
+  const browser = await pw.chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--no-sandbox'] });
   const done = (page) => page.waitForFunction(() => document.getElementById('status').textContent === 'Live, caught up', null, { timeout: 40000 });
   const warned = (page) => page.evaluate(() => window.warned.filter((x) => /could not be stored/.test(x)).length);
   const logged = (page, re) => page.evaluate((s) => (localStorage.getItem('strap.log.v1').match(new RegExp(s, 'g')) || []).length, re);

@@ -1,9 +1,9 @@
 // The score screens in a phone-sized page: empty, sample, and real saved data.
-const { chromium } = require('/opt/node-tools/node_modules/playwright');
+const { chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright');
 const assert = require('assert'), M = require('../src/sample.js'), S = require('../src/scores.js');
 const OUT = process.env.SHOTS || '/tmp';
 (async () => {
-  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const errors = [], url = 'file://' + __dirname + '/../index.html';
   const open = async (hash, init, arg) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true }), page = await ctx.newPage();

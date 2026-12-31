@@ -87,12 +87,22 @@ export async function onRequestPost({ request, env }) {
   ];
   if (hr.length || rr.length) {
     const ts = hr.map((x) => x[0]).concat(rr.map((x) => x[0]));
-    stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO chunks
+    // A retry from the same place may carry more points than the copy that already arrived
+    // (the session grew while the answer was lost): the longer one replaces it, never the shorter.
+    stmts.push(env.DB.prepare(`INSERT INTO chunks
       (session_id, hr_from, rr_from, t_first, t_last, hr_count, rr_count, hr, rr, received_ms)
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+      ON CONFLICT(session_id, hr_from, rr_from) DO UPDATE SET t_first = excluded.t_first, t_last = excluded.t_last,
+        hr_count = excluded.hr_count, rr_count = excluded.rr_count, hr = excluded.hr, rr = excluded.rr, received_ms = excluded.received_ms
+      WHERE excluded.hr_count >= chunks.hr_count AND excluded.rr_count >= chunks.rr_count
+        AND (excluded.hr_count > chunks.hr_count OR excluded.rr_count > chunks.rr_count)`)
       .bind(s.id, from.hr, from.rr, Math.min(...ts), Math.max(...ts), hr.length, rr.length,
         JSON.stringify(hr.map((x) => [x[0], x[1]])), JSON.stringify(rr.map((x) => [x[0], x[1], x[2] ? 1 : 0])), now));
+    // Read it back in the same trip: the phone carries on from what the database really holds.
+    stmts.push(env.DB.prepare('SELECT hr_count, rr_count FROM chunks WHERE session_id = ?1 AND hr_from = ?2 AND rr_from = ?3').bind(s.id, from.hr, from.rr));
   }
-  await env.DB.batch(stmts);
-  return json({ ok: true, stored: { hr: hr.length, rr: rr.length } });
+  const answers = await env.DB.batch(stmts);
+  const row = stmts.length > 1 ? answers[2].results[0] : null;
+  if (stmts.length > 1 && !row) return json({ error: 'not stored' }, 500);
+  return json({ ok: true, stored: row ? { hr: row.hr_count, rr: row.rr_count } : { hr: 0, rr: 0 } });
 }

@@ -1,7 +1,7 @@
 // logging.js in a phone-sized page: recovery activities, across midnight, the ⋯ menu,
 // strength sets, the habit picker, cycle and pregnancy, a GPS route and the Strava file.
 // Invented data only.
-const { chromium } = require('/opt/node-tools/node_modules/playwright');
+const { chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright');
 const assert = require('assert'), L = require('../src/logging.js');
 const OUT = process.env.SHOTS || '/tmp';
 (async () => {
@@ -19,7 +19,7 @@ const OUT = process.env.SHOTS || '/tmp';
   const t = L.fileOf({ type: 'Tennis', start: Date.UTC(2026, 0, 5, 7), end: Date.UTC(2026, 0, 5, 8) }, [[Date.UTC(2026, 0, 5, 7, 5), 140]]);
   assert.match(t.text, /<HeartRateBpm><Value>140<\/Value>/); console.log('ok   routes, volume, types, habits and Strava files');
 
-  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const http = require('http'), fs = require('fs'), srv = http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(fs.readFileSync(__dirname + '/../index.html')); }).listen(0); await new Promise((r) => srv.once('listening', r));
   const errors = [], url = 'http://localhost:' + srv.address().port + '/'; // geolocation needs a real origin
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, permissions: ['geolocation'], geolocation: { latitude: 51.5, longitude: -0.12, accuracy: 10 } });

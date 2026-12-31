@@ -1629,7 +1629,7 @@
   let session = null, beats = [], lastSave = 0, reconnectTries = 0;
 
   // ---------- log + messages ----------
-  const LOGKEY = 'strap.log.v1', VERSION = '21';
+  const LOGKEY = 'strap.log.v1', VERSION = '22';
   let logLines = [], linkT0 = 0;
   try { logLines = JSON.parse(localStorage.getItem(LOGKEY)) || []; } catch (e) {}
   function log(m) {
@@ -2465,7 +2465,12 @@
         const hr = s.hr.slice(y.hr, y.hr + 3000), rr = s.rr.slice(y.rr, y.rr + 3000);
         const r = await cloudPost({ session: { id: s.id, start: s.start, end: s.end, source: s.source, serial: s.serial, firmware: s.firmware }, from: { hr: y.hr, rr: y.rr }, hr, rr });
         if (!r.ok) { failed = r.status; break; }
-        const done = { hr: y.hr + hr.length, rr: y.rr + rr.length, end: hr.length + y.hr >= s.hr.length ? s.end : y.end };
+        // Carry on from what the database says it holds, not from what was sent: a copy that
+        // arrived earlier with fewer points may still be the one it kept.
+        const got = ((await r.json().catch(() => null)) || {}).stored;
+        if (!got || !(got.hr >= 0) || !(got.rr >= 0)) { failed = 'no count'; break; }
+        const done = { hr: Math.min(s.hr.length, y.hr + got.hr), rr: Math.min(s.rr.length, y.rr + got.rr) };
+        done.end = done.hr >= s.hr.length ? s.end : y.end;
         s.synced = done;
         await saveSession(s);
         sent++;
@@ -2485,7 +2490,36 @@
   // remembered, so an interrupted restore goes on where it stopped. The phone is looked
   // at right away, before the band can put anything new in it.
   const RESTKEY = 'strap.restore';
-  const wasEmpty = DB.count().then((n) => { try { if (!n) localStorage.setItem(RESTKEY, '0'); } catch (e) {} return !n; }).catch(() => false);
+  const RESTSESS = 'strap.restore.sessions'; // the live sessions come back too: how far that got
+  const wasEmpty = DB.count().then((n) => { try { if (!n) { localStorage.setItem(RESTKEY, '0'); localStorage.setItem(RESTSESS, String(8.64e15)); } } catch (e) {} return !n; }).catch(() => false);
+  // Live sessions, newest first, each with its samples in upload order. One that is already
+  // on the phone is left as it is. The phone remembers it has them all, so none goes up again.
+  async function restoreSessions() {
+    let before = localStorage.getItem(RESTSESS), n = 0;
+    if (before == null || before === 'done') return 0;
+    const get = async (q) => { const r = await fetch('/api/sessions?' + q, { headers: { authorization: 'Bearer ' + getKey() }, signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error('status ' + r.status); return r.json(); };
+    for (;;) {
+      await sessionsReady;
+      const list = (await get('limit=50&before=' + before)).sessions;
+      if (!list.length) break;
+      for (const x of list) {
+        if (x.source === 'band' && !sessionList.some((y) => y.id === x.id)) {
+          const s = { id: x.id, start: x.start_ms, end: x.end_ms, source: 'band', serial: x.serial, firmware: x.firmware, hr: [], rr: [], synced: { hr: 0, rr: 0, end: x.end_ms } };
+          for (let after = 0; ; ) {
+            const part = (await get('id=' + x.id + '&after=' + after)).chunks;
+            if (!part.length) break;
+            for (const c of part) { s.hr.push(...c.hr); s.rr.push(...c.rr); s.synced.hr = Math.max(s.synced.hr, c.hr_from + c.hr.length); s.synced.rr = Math.max(s.synced.rr, c.rr_from + c.rr.length); }
+            after += part.length;
+          }
+          if (s.hr.length > 1) { await DB.saveSession(s); if (!sessionList.some((y) => y.id === s.id)) sessionList.push(s); DB.changed(s.start, s.end); n++; }
+        }
+        before = String(x.start_ms); localStorage.setItem(RESTSESS, before);
+      }
+    }
+    localStorage.setItem(RESTSESS, 'done');
+    if (n) { sessionList.sort((a, b) => b.id - a.id); renderSessions(); log('Restored ' + n + ' live session(s) from the cloud.'); }
+    return n;
+  }
   let restoring = false;
   async function restore() {
     if (restoring || demo || !getKey() || location.protocol !== 'https:') return;
@@ -2494,15 +2528,15 @@
     try {
       await wasEmpty;
       let after = localStorage.getItem(RESTKEY);
-      if (after == null || after === 'done') return;
-      for (;;) {
+      if (after != null && after !== 'done') for (;;) {
         const r = await fetch('/api/records?after=' + after, { headers: { authorization: 'Bearer ' + getKey() }, signal: AbortSignal.timeout(30000) });
         if (!r.ok) throw new Error('status ' + r.status);
         const rows = (await r.json()).records;
         if (!rows.length) break;
         for (const row of rows) { const recs = await DB.unpack(row); await DB.saveRecords(recs, true); n += recs.length; after = row.seq; localStorage.setItem(RESTKEY, String(after)); }
       }
-      localStorage.setItem(RESTKEY, 'done');
+      if (after != null) localStorage.setItem(RESTKEY, 'done');
+      await restoreSessions();
     } catch (e) { log('Restore: ' + C.errText(e)); }
     finally {
       restoring = false;

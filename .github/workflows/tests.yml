@@ -1,0 +1,32 @@
+# Runs every test on each push and pull request, so none depends on someone remembering.
+name: tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: index.html is built from src/
+        run: node build.js && git diff --exit-code index.html version.json
+      - name: Protocol, scores, API and import tests
+        run: |
+          node test/test.js
+          node test/scores.test.js
+          node test/badges.test.js
+          node test/whoop.test.js
+          node test/route.test.js
+          node --no-warnings test/api.test.mjs
+      - name: Playwright for the page tests
+        run: npm install --no-save --prefix /tmp/pw playwright@1
+      - name: Page tests in headless Chrome
+        env:
+          PLAYWRIGHT_PATH: /tmp/pw/node_modules/playwright
+          CHROME_PATH: /usr/bin/google-chrome
+        run: |
+          set -e
+          for t in ui ui-link ui-cloud ui-recover ui-version ui-whoop ui-outside ui-settings ui-logging ui-app; do
+            echo "== $t"; node test/$t.js
+          done

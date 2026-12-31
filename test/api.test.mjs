@@ -85,6 +85,22 @@ await t('next chunk extends the session', async () => {
   assert.strictEqual(s.hr_samples, 61);
   assert.strictEqual(s.end_ms, session.end + 1000);
 });
+await t('a retry from the same place with more points keeps the longer copy and says what is held', async () => {
+  const e = { DB: fakeD1(), SYNC_TOKEN: KEY }, s2 = { ...session, id: session.id + 1, start: session.start + 1 }, pts = (n) => Array.from({ length: n }, (_, i) => [s2.start + i * 1000, 60]);
+  const first = await call(sync, 'POST', '/api/sync', { env: e, key: KEY, body: { session: s2, from: { hr: 0, rr: 0 }, hr: pts(1000), rr: [] } });
+  assert.deepStrictEqual(first.data.stored, { hr: 1000, rr: 0 });
+  const retry = await call(sync, 'POST', '/api/sync', { env: e, key: KEY, body: { session: s2, from: { hr: 0, rr: 0 }, hr: pts(1060), rr: [] } }); // the answer to the first was lost
+  assert.deepStrictEqual(retry.data.stored, { hr: 1060, rr: 0 });
+  const shorter = await call(sync, 'POST', '/api/sync', { env: e, key: KEY, body: { session: s2, from: { hr: 0, rr: 0 }, hr: pts(900), rr: [] } }); // an older copy never wins
+  assert.deepStrictEqual(shorter.data.stored, { hr: 1060, rr: 0 });
+  const row = (await call(sessions, 'GET', '/api/sessions', { env: e, key: KEY })).data.sessions.find((x) => x.id === s2.id);
+  assert.strictEqual(row.hr_samples, 1060);
+  // A new phone reads the session back, chunk by chunk.
+  const back = (await call(sessions, 'GET', '/api/sessions?id=' + s2.id, { env: e, key: KEY })).data.chunks;
+  assert.strictEqual(back.length, 1); assert.strictEqual(back[0].hr.length, 1060); assert.deepStrictEqual(back[0].hr[5], pts(6)[5]);
+  assert.strictEqual((await call(sessions, 'GET', '/api/sessions?id=' + s2.id + '&after=1', { env: e, key: KEY })).data.chunks.length, 0);
+  assert.strictEqual((await call(sessions, 'GET', '/api/sessions?before=' + s2.start, { env: e, key: KEY })).data.sessions.length, 0);
+});
 await t('bad input is refused', async () => {
   const r = await call(sync, 'POST', '/api/sync', { env, key: KEY, body: { session: { id: 'x' }, from: {}, hr: [] } });
   assert.strictEqual(r.status, 400);
@@ -227,6 +243,8 @@ await t('daily summaries: stored, replaced, newest first; Apple Health gets each
   assert.match(h.done, /done=2026-12-29$/);
   const mark = (d) => call(health, 'POST', '/api/health?done=' + d, { env, key: READ, body: {} });
   await call(health, 'GET', '/api/health?done=2026-12-30', { env, key: READ }); // reading alone marks nothing
+  assert.strictEqual((await mark('2026-12-30')).status, 409); // the read key can't skip a day
+  assert.strictEqual((await mark('9999-12-31')).status, 409);
   await mark('2026-12-29'); assert.deepStrictEqual((await call(health, 'GET', '/api/health', { env, key: READ })).data.days, ['2026-12-30']);
   await mark('2026-12-30');
   assert.deepStrictEqual((await call(health, 'GET', '/api/health', { env, key: READ })).data.days, []);
@@ -241,6 +259,13 @@ await t('the widget key opens three scores and nothing else', async () => {
   const later = Object.assign(Object.create(env), { WIDGET_KEY_VERSION: 'v2' }); // ends the old widget key alone
   assert.strictEqual((await call(widget, 'GET', '/api/widget', { env: later, key: w })).status, 401); assert.strictEqual((await call(summary, 'GET', '/api/summary', { env: later, key: READ })).status, 200);
   assert.strictEqual((await call(summary, 'GET', '/api/summary', { env, key: READ })).status, 200); // widgets set up earlier go on
+});
+await t('the read key can be replaced on its own', async () => {
+  const later = Object.assign(Object.create(env), { READ_KEY_VERSION: 'v2' });
+  const r2 = (await call(readkey, 'GET', '/api/readkey', { env: later, key: KEY })).data.key; assert.notStrictEqual(r2, READ);
+  assert.strictEqual((await call(summary, 'GET', '/api/summary', { env: later, key: READ })).status, 401);
+  assert.strictEqual((await call(summary, 'GET', '/api/summary', { env: later, key: r2 })).status, 200);
+  assert.strictEqual((await call(summary, 'GET', '/api/summary', { env: later, key: KEY })).status, 200);
 });
 await t('push: only real push services, and a phone can read the message', async () => {
   for (const bad of ['http://web.push.apple.com/x', 'https://example.com/x', 'https://web.push.apple.com.evil.com/x', 'https://web.push.apple.com:8443/x', 'https://a@web.push.apple.com/x', 'x']) assert.ok(!pushHost(bad), bad);
@@ -263,6 +288,15 @@ await t('push: only real push services, and a phone can read the message', async
   const sub = { endpoint: 'https://web.push.apple.com/abc', keys: { p256dh: b64(pub), auth: b64(auth) } };
   assert.strictEqual((await call(pushApi, 'POST', '/api/push', { env, key: READ, body: { subscription: { ...sub, endpoint: 'https://example.com/' } } })).status, 400);
   assert.strictEqual((await call(pushApi, 'POST', '/api/push', { env, key: READ, body: { subscription: sub } })).status, 200);
+  { // the read key: tests at most once a minute, and no more than 10 phones; a known phone may renew
+    const e2 = { DB: fakeD1(), SYNC_TOKEN: KEY }, R2 = (await call(readkey, 'GET', '/api/readkey', { env: e2, key: KEY })).data.key;
+    assert.strictEqual((await call(pushApi, 'POST', '/api/push', { env: e2, key: R2, body: { test: true } })).status, 200);
+    assert.strictEqual((await call(pushApi, 'POST', '/api/push', { env: e2, key: R2, body: { test: true } })).status, 429);
+    assert.strictEqual((await call(pushApi, 'POST', '/api/push', { env: e2, key: KEY, body: { test: true } })).status, 200);
+    for (let i = 0; i < 10; i++) assert.strictEqual((await call(pushApi, 'POST', '/api/push', { env: e2, key: R2, body: { subscription: { ...sub, endpoint: sub.endpoint + i } } })).status, 200);
+    assert.strictEqual((await call(pushApi, 'POST', '/api/push', { env: e2, key: R2, body: { subscription: { ...sub, endpoint: sub.endpoint + 'x' } } })).status, 409);
+    assert.strictEqual((await call(pushApi, 'POST', '/api/push', { env: e2, key: R2, body: { subscription: { ...sub, endpoint: sub.endpoint + 3 } } })).status, 200);
+  }
   const got = [], http = async (u, o) => { got.push(await open(o.body)); return { ok: true, status: 201 }; };
   const now = Date.UTC(2026, 11, 31, 4, 0); // 09:30 in India
   assert.deepStrictEqual(await run(env, now, http), ['morning']); assert.match(got[0].body, /Recovery 60%, Sleep 87%, 6 h 40 min asleep/);

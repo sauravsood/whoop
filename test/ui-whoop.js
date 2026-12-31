@@ -1,10 +1,10 @@
 // Importing an invented WHOOP export through More > WHOOP history, in a phone-sized page.
-const { chromium } = require('/opt/node-tools/node_modules/playwright');
+const { chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright');
 const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path');
 const { zip, shifted, SNAPSHOT } = require('./whoop-fixture.js');
 const OUT = process.env.SHOTS || '/tmp';
 (async () => {
-  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 }), p = await ctx.newPage(), errors = [];
   p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await p.goto('file://' + __dirname + '/../index.html'); await p.waitForTimeout(800);

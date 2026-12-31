@@ -42,7 +42,7 @@ export async function token(v, endpoint, now = Date.now()) {
 }
 // Sends to every phone that asked for it. A subscription that is gone is removed.
 export async function sendAll(env, note, http = fetch) {
-  const v = await vapid(env), { results } = await env.DB.prepare('SELECT endpoint, p256dh, auth FROM push_subs LIMIT 10').all();
+  const v = await vapid(env), { results } = await env.DB.prepare('SELECT endpoint, p256dh, auth FROM push_subs ORDER BY created_ms LIMIT 10').all();
   let sent = 0;
   for (const s of results) {
     try {

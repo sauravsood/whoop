@@ -1,9 +1,9 @@
 // Your details and choices on a fake https origin: they are copied to the cloud,
 // a cleared phone gets them back, and a half-filled one can't blank the copy.
-const { chromium } = require('/opt/node-tools/node_modules/playwright');
+const { chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright');
 const fs = require('fs'), assert = require('assert');
 (async () => {
-  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const cloud = {}, errors = []; let down = false;
   const phone = async (seed) => {
     const ctx = await browser.newContext(), page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(e.message));
