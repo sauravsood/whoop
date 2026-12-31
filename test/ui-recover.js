@@ -17,8 +17,8 @@ async function scene(browser, name, outage, check, hang, extra) {
     if (path === '/api/status') return json({ configured: true, authorized: true });
     if (path === '/api/records') return json({ records: [] });
     if (path !== '/api/sync') return json({});
-    const r = JSON.parse(req.postData()).records;
-    if (!r) return json({ ok: true });
+    const body = JSON.parse(req.postData()), r = body.records;
+    if (!r) return json({ ok: true, stored: body.session ? { hr: body.hr.length, rr: body.rr.length } : undefined });
     if (++tries > 5 && tries <= 5 + outage) { down++; trims.push(await page.evaluate(() => window.simFlash.trim)); return hang ? undefined : route.abort('connectionfailed'); }
     saved.set(r.id, r.n);
     json({ ok: true, stored: { n: r.n, sha256: crypto.createHash('sha256').update(Buffer.from(r.data, 'base64')).digest('hex') } });

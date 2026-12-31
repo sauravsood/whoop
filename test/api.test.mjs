@@ -85,6 +85,22 @@ await t('next chunk extends the session', async () => {
   assert.strictEqual(s.hr_samples, 61);
   assert.strictEqual(s.end_ms, session.end + 1000);
 });
+await t('a retry from the same place with more points keeps the longer copy and says what is held', async () => {
+  const e = { DB: fakeD1(), SYNC_TOKEN: KEY }, s2 = { ...session, id: session.id + 1, start: session.start + 1 }, pts = (n) => Array.from({ length: n }, (_, i) => [s2.start + i * 1000, 60]);
+  const first = await call(sync, 'POST', '/api/sync', { env: e, key: KEY, body: { session: s2, from: { hr: 0, rr: 0 }, hr: pts(1000), rr: [] } });
+  assert.deepStrictEqual(first.data.stored, { hr: 1000, rr: 0 });
+  const retry = await call(sync, 'POST', '/api/sync', { env: e, key: KEY, body: { session: s2, from: { hr: 0, rr: 0 }, hr: pts(1060), rr: [] } }); // the answer to the first was lost
+  assert.deepStrictEqual(retry.data.stored, { hr: 1060, rr: 0 });
+  const shorter = await call(sync, 'POST', '/api/sync', { env: e, key: KEY, body: { session: s2, from: { hr: 0, rr: 0 }, hr: pts(900), rr: [] } }); // an older copy never wins
+  assert.deepStrictEqual(shorter.data.stored, { hr: 1060, rr: 0 });
+  const row = (await call(sessions, 'GET', '/api/sessions', { env: e, key: KEY })).data.sessions.find((x) => x.id === s2.id);
+  assert.strictEqual(row.hr_samples, 1060);
+  // A new phone reads the session back, chunk by chunk.
+  const back = (await call(sessions, 'GET', '/api/sessions?id=' + s2.id, { env: e, key: KEY })).data.chunks;
+  assert.strictEqual(back.length, 1); assert.strictEqual(back[0].hr.length, 1060); assert.deepStrictEqual(back[0].hr[5], pts(6)[5]);
+  assert.strictEqual((await call(sessions, 'GET', '/api/sessions?id=' + s2.id + '&after=1', { env: e, key: KEY })).data.chunks.length, 0);
+  assert.strictEqual((await call(sessions, 'GET', '/api/sessions?before=' + s2.start, { env: e, key: KEY })).data.sessions.length, 0);
+});
 await t('bad input is refused', async () => {
   const r = await call(sync, 'POST', '/api/sync', { env, key: KEY, body: { session: { id: 'x' }, from: {}, hr: [] } });
   assert.strictEqual(r.status, 400);
