@@ -31,7 +31,7 @@ async function scene(browser, name, outage, check, hang, extra) {
   assert.deepStrictEqual(errors.filter((e) => !(extra && /Database server lost/.test(e))), []); console.log('ok  ' + name); await page.context().close();
 }
 (async () => {
-  const browser = await pw.chromium.launch({ args: ['--no-sandbox'] });
+  const browser = await pw.chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--no-sandbox'] });
   const done = (page) => page.waitForFunction(() => document.getElementById('status').textContent === 'Live, caught up', null, { timeout: 40000 });
   const warned = (page) => page.evaluate(() => window.warned.filter((x) => /could not be stored/.test(x)).length);
   const logged = (page, re) => page.evaluate((s) => (localStorage.getItem('strap.log.v1').match(new RegExp(s, 'g')) || []).length, re);
