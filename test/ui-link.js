@@ -1,9 +1,9 @@
 // Real page + fake Web Bluetooth: how the app copes with bands that refuse or drop.
 // All cases run side by side, each in its own page.
-const { chromium } = require('/opt/node-tools/node_modules/playwright');
+const { chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright');
 const assert = require('assert');
 (async () => {
-  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   async function scene(name, simOpts, fn) {
     const ctx = await browser.newContext(); const page = await ctx.newPage();
     const errors = []; page.on('pageerror', (e) => errors.push(e.message));

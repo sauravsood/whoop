@@ -1,6 +1,6 @@
 // The Band page's setup card, the daily summaries sent to the cloud, the Home Screen copy
 // and the widget script, in headless Chrome against a fake /api. No real data.
-const { chromium } = require('/opt/node-tools/node_modules/playwright');
+const { chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright');
 const fs = require('fs'), path = require('path'), assert = require('assert'), root = path.join(__dirname, '..');
 const O = require('../src/outside.js'), READ = 'r_' + 'ab'.repeat(24), WID = 'w_' + 'cd'.repeat(24), H = 3600000;
 (async () => {
@@ -12,7 +12,7 @@ const O = require('../src/outside.js'), READ = 'r_' + 'ab'.repeat(24), WID = 'w_
   assert.strictEqual(O.summary(mk(0, { sleep: null }), days, Date.now()).sleep, undefined);
   assert.strictEqual(O.summary(days[0], days, days[0].sleep.wake + 40 * H).over, true);
 
-  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 }), errors = [], posts = [];
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'https://whoop.test' });
   const now = Date.now(), feed = [{ day: '2026-12-30', updated: now, strain: 7.3, steps: 4200, kcal: 1500, recovery: null, sleepPct: null }, { day: '2026-12-29', updated: now, strain: 11, recovery: 71, sleepPct: 88, hrv: 61.2, rhr: 51, resp: 15.1, sleep: { asleep: 431 } }];

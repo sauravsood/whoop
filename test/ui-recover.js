@@ -1,7 +1,7 @@
 // The network dies in the middle of a sync, as it does when an iPhone app comes back
 // from the background. Nothing may be released by the band, and it recovers by itself.
 const assert = require('assert'), fs = require('fs'), crypto = require('crypto');
-let pw; try { pw = require('playwright'); } catch (e) { pw = require('/opt/node-tools/node_modules/playwright'); }
+let pw; try { pw = require('playwright'); } catch (e) { pw = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright'); }
 const RECORDS = 1500;
 async function scene(browser, name, outage, check, hang, extra) {
   const page = await (await browser.newContext()).newPage(), errors = []; page.on('pageerror', (e) => errors.push(e.message));

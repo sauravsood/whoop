@@ -1,8 +1,8 @@
 // An old copy of the page must move to the new version before it can connect.
-const { chromium } = require('/opt/node-tools/node_modules/playwright');
+const { chromium } = require(process.env.PLAYWRIGHT_PATH || '/opt/node-tools/node_modules/playwright');
 const fs = require('fs'), assert = require('assert');
 (async () => {
-  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const page = await browser.newPage();
   const html = fs.readFileSync(__dirname + '/../index.html', 'utf8'), cur = JSON.parse(fs.readFileSync(__dirname + '/../version.json')).version;
   let mode = 'old';
