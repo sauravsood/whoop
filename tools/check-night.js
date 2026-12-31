@@ -1,6 +1,7 @@
 // Why do stages with movement differ from stages by heart rate, and are oxygen readings lost?
 // node tools/check-night.js data.json YYYY-MM-DD    (same data.json as tools/screens.js, with accel and spo2)
 // Prints summaries only. Keep the output out of the repo.
+process.env.TZ = process.env.STRAP_TZ || 'Asia/Kolkata'; // days are cut at the wearer's midnight, wherever this runs
 const fs = require('fs'), path = require('path'), S = require(path.join(__dirname, '../src/scores.js')), C = require(path.join(__dirname, '../src/core.js'));
 const d = JSON.parse(fs.readFileSync(process.argv[2])), key = process.argv[3], w = S.dayWindow(key), cut = {};
 for (const k of ['hr', 'rr', 'motion', 'accel', 'temp', 'steps', 'sleep', 'spo2']) cut[k] = (d[k] || []).filter((x) => x[0] >= w.from && x[0] < w.to).sort((a, b) => a[0] - b[0]);
