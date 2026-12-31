@@ -956,9 +956,9 @@
   // WHOOP says its age is the plain sum of nine age impacts, each from published death-rate studies, already
   // corrected for overlap. Each impact here is zero at WHOOP's published target (or where WHOOP's own scale turns
   // from orange to green) and has the slope that fits a year of weekly WHOOP ages read off a member's screens.
-  // Weeks held back from the fit came out about 0.2 years off. Shapes WHOOP's data could not show are marked
+  // Tested on the half of the year it was not fitted on: 0.6 to 1.0 years off (1.8 before). Shapes WHOOP's data could not show are marked
   // "ours" and are guesses. Method and tests in docs/scores.md.
-  const PACE = [0.54, 0.45];
+  const PACE = [1, 0.5]; // steady habits read 1.0x, as WHOOP defines it
   const YCAP = 3; // no single habit moves more than 3 years: ours
   const yr = (v) => clamp(v, -YCAP, YCAP);
   // Where each impact is zero. Hours 7-9, consistency 70%, steps 8,000 (5,600 from age 60), zones 1-3 108 min and
@@ -1023,9 +1023,9 @@
     if (!age || n < 21) return { nights: n, age: null }; // WHOOP: 21 recoveries in 31 days
     // as WHOOP describes it: the age from six months, the pace from the last 30 days against them
     const h = healthYears(cut(0, 180), p), m30 = healthYears(month, p), now = nights(cut(30, 180)) >= 21 ? m30 : null;
-    // pace: WHOOP projects the last 30 days six months ahead, from -1x to 3x. Fitted to 26 weeks of a member's WHOOP
-    // pace: 0.54 + 0.45 x (30-day years minus six-month years). Held-back weeks 0.33-0.43x off, against 0.55x for
-    // 1 + half the difference. Steady habits read about 0.5x here, below WHOOP's stated 1.0x: see docs/scores.md.
+    // pace: WHOOP projects the last 30 days six months ahead, from -1x to 3x, and 1.0x is steady. 1 + half the
+    // difference moves with a member's WHOOP pace (correlation 0.89) but reads about 0.5x higher. A fitted offset
+    // did no better on a fair test (first half against second half), so it isn't used. See docs/scores.md.
     return { nights: n, age: age + h.years, years: h.years, rows: h.rows.map((r) => Object.assign({ now: (m30.rows.find((q) => q.id === r.id) || {}).value }, r)), pace: now ? clamp(PACE[0] + PACE[1] * (now.years - h.years), -1, 3) : null };
   }
 

@@ -233,7 +233,7 @@ t('calories: a full day at rest is the resting burn, and effort adds to it', () 
 t('body age reads six months, pace sets the last month against them', () => {
   const day = (i, h) => ({ day: S.addDays(K, -i), hrMin: 900, zones: [10, 0, 0, 0, 0], consistency: 81, sleep: { asleep: h * 60, rhr: 60 }, workouts: [] });
   const go = (now, old) => S.bodyAge(Array.from({ length: 180 }, (_, i) => day(179 - i, 179 - i < 30 ? now : old)), K, 40);
-  assert.ok(go(5, 7.5).pace > go(7.5, 7.5).pace && go(7.5, 5).pace < go(7.5, 7.5).pace); near(go(7.5, 7.5).pace, 0.54, 1e-9, 'steady habits, as fitted to WHOOP\'s pace'); assert.ok(go(7.5, 5).age > go(7.5, 7.5).age);
+  assert.ok(go(5, 7.5).pace > go(7.5, 7.5).pace && go(7.5, 5).pace < go(7.5, 7.5).pace); near(go(7.5, 7.5).pace, 1, 1e-9, 'steady habits read 1.0x'); assert.ok(go(7.5, 5).age > go(7.5, 7.5).age);
 });
 t('time to fall asleep counts as time in bed', () => {
   const ds = S.dayStart(K), d = (lay) => S.finalize([{ day: K, hrMin: 0, workouts: [], sleep: { bed: ds, wake: ds + 480 * 6e4, asleep: 432, lay, how: 'band', curve: [], ln5: [] } }], {})[0];
