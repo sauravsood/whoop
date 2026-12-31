@@ -11,7 +11,7 @@ import { json } from '../_lib/auth.js';
 const TABLE = `CREATE TABLE IF NOT EXISTS whoop_rows (
   kind TEXT NOT NULL, key TEXT NOT NULL, day TEXT NOT NULL, data TEXT NOT NULL, updated_ms INTEGER NOT NULL,
   PRIMARY KEY (kind, key))`;
-const KINDS = ['cycle', 'sleep', 'workout', 'journal', 'snapshot', 'badges', 'healthspan'];
+const KINDS = ['cycle', 'sleep', 'workout', 'journal', 'snapshot', 'badges', 'healthspan', 'trends'];
 const PAGE = 500;
 
 // POST { rows: [{ kind, key, day, data }] }, at most 500 at a time.
