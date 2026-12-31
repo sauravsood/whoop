@@ -4127,9 +4127,9 @@
   // WHOOP says its age is the plain sum of nine age impacts, each from published death-rate studies, already
   // corrected for overlap. Each impact here is zero at WHOOP's published target (or where WHOOP's own scale turns
   // from orange to green) and has the slope that fits a year of weekly WHOOP ages read off a member's screens.
-  // Weeks held back from the fit came out about 0.2 years off. Shapes WHOOP's data could not show are marked
+  // Tested on the half of the year it was not fitted on: 0.6 to 1.0 years off (1.8 before). Shapes WHOOP's data could not show are marked
   // "ours" and are guesses. Method and tests in docs/scores.md.
-  const PACE = [0.54, 0.45];
+  const PACE = [1, 0.5]; // steady habits read 1.0x, as WHOOP defines it
   const YCAP = 3; // no single habit moves more than 3 years: ours
   const yr = (v) => clamp(v, -YCAP, YCAP);
   // Where each impact is zero. Hours 7-9, consistency 70%, steps 8,000 (5,600 from age 60), zones 1-3 108 min and
@@ -4194,9 +4194,9 @@
     if (!age || n < 21) return { nights: n, age: null }; // WHOOP: 21 recoveries in 31 days
     // as WHOOP describes it: the age from six months, the pace from the last 30 days against them
     const h = healthYears(cut(0, 180), p), m30 = healthYears(month, p), now = nights(cut(30, 180)) >= 21 ? m30 : null;
-    // pace: WHOOP projects the last 30 days six months ahead, from -1x to 3x. Fitted to 26 weeks of a member's WHOOP
-    // pace: 0.54 + 0.45 x (30-day years minus six-month years). Held-back weeks 0.33-0.43x off, against 0.55x for
-    // 1 + half the difference. Steady habits read about 0.5x here, below WHOOP's stated 1.0x: see docs/scores.md.
+    // pace: WHOOP projects the last 30 days six months ahead, from -1x to 3x, and 1.0x is steady. 1 + half the
+    // difference moves with a member's WHOOP pace (correlation 0.89) but reads about 0.5x higher. A fitted offset
+    // did no better on a fair test (first half against second half), so it isn't used. See docs/scores.md.
     return { nights: n, age: age + h.years, years: h.years, rows: h.rows.map((r) => Object.assign({ now: (m30.rows.find((q) => q.id === r.id) || {}).value }, r)), pace: now ? clamp(PACE[0] + PACE[1] * (now.years - h.years), -1, 3) : null };
   }
 
@@ -6158,7 +6158,7 @@
       const end = spanEnd(view), h = S.bodyAge(days, end, profileNow()), N = { hours: ['Hours of sleep', 'moon', (v) => hm(v * 60)], consistency: ['Sleep consistency', 'nights', (v) => n0(v) + '%'], steps: ['Steps a day', 'shoe', big3], easy: ['Zones 1-3 a week', 'zlow', hm], hard: ['Zones 4-5 a week', 'zhigh', hm], strength: ['Strength a week', 'weight', hm], rhr: ['Resting heart rate', 'heart', n0], vo2: ['VO₂ max', 'lungs', n0], lean: ['Lean body mass', 'person', (v) => n1(v) + '%'] };
       if (h.age == null) return '<div class="orb"><canvas class="orbC" width="680" height="680"></canvas><div class="in"><div class="num">' + ofN([S.bodyAge(days, view, 0).nights, 21]) + '</div><div class="lab">Nights recorded</div></div></div>' + card('', '<p class="sub">' + (profileNow().age ? 'Body age shows after 21 nights of sleep within 30 days.' : 'Needs your age, and 21 nights of sleep.') + '</p>' + (profileNow().age ? '' : '<div class="row"><button class="primary" data-tab="you">Add my details</button></div>'));
       return '<p class="note" style="text-align:center;margin:-6px 0 6px">Next update ' + shortDay(S.addDays(spanEnd(today), 8)) + '</p><div class="day wk"><button data-go="-7" aria-label="Previous week"' + (view <= S.addDays(today, -HISTORY + 7) ? ' disabled' : '') + '>' + ic('back') + '</button><span>' + shortDay(S.addDays(end, -6)) + ' - ' + shortDay(end) + '</span><button data-go="7" aria-label="Next week"' + (end >= spanEnd(today) ? ' disabled' : '') + '>' + ic('next') + '</button></div><div class="orb"><canvas class="orbC" width="680" height="680"></canvas><div class="in"><div class="num">' + n1(h.age) + '</div><div class="lab" style="margin-top:4px">Body age</div><div style="font-size:13px;font-weight:600;color:' + (h.years <= 0 ? COL.teal : COL.warn) + ';margin-top:8px">' + n1(Math.abs(h.years)) + ' years ' + (h.years <= 0 ? 'younger' : 'older') + '</div></div></div>' +
-        '<div class="hsTop" aria-hidden="true"><span><b class="num" style="color:' + (h.years <= 0 ? COL.teal : COL.warn) + '">' + n1(Math.abs(h.years)) + '</b>years ' + (h.years <= 0 ? 'younger' : 'older') + '</span><span class="mid"><b class="num">' + n1(h.age) + '</b>body age</span><span><b class="num">' + (h.pace == null ? '--' : n1(h.pace) + 'x') + '</b>pace of aging</span></div>' + '<h2 style="margin:6px 0 0">Pace of aging' + paceTag(h, end) + '</h2>' + (h.pace == null ? '<p class="sub" style="margin:6px 0 16px">Shows after 21 more nights from the months before, to compare with.</p>' : paceBar(h)) +
+        '<div class="hsTop" aria-hidden="true"><span><b class="num" style="color:' + (h.years <= 0 ? COL.teal : COL.warn) + '">' + n1(Math.abs(h.years)) + '</b>years ' + (h.years <= 0 ? 'younger' : 'older') + '</span><span class="mid"><b class="num">' + n1(h.age) + '</b>body age</span><span><b class="num">' + (h.pace == null ? '--' : n1(h.pace) + 'x') + '</b>pace of aging</span></div>' + '<h2 style="margin:6px 0 0">Pace of aging' + paceTag(h, end) + '</h2>' + (h.pace == null ? '<p class="sub" style="margin:6px 0 16px">Shows after 21 more nights from the months before, to compare with.</p>' : paceBar(h) + '<p class="note" style="margin:-8px 0 14px">Ours tends to read higher than WHOOP\'s: by about 0.5x on average, against a year of a member\'s WHOOP pace. It rises and falls with it.</p>') +
         '<section class="card notchy">' + paceText(h) + '</section><h3>What moves it</h3>' + [['Sleep', ['hours', 'consistency']], ['Strain', ['easy', 'hard', 'strength', 'steps']], ['Fitness', ['vo2', 'rhr', 'lean']]].map((g) => { const l = g[1].map((k) => h.rows.find((r) => r.id === k)).filter(Boolean); return l.length ? '<h2 class="gh hsg">' + g[0] + '<span class="dimt">▼ 6 months <i></i> ▲ 30 days</span></h2>' + l.map((r) => hsRow(r, N)).join('') : ''; }).join('') + '<div class="half hsL"><button class="card" data-tab="badges"><span class="lab">Achievements</span><span class="st">Badges, body age ones included</span></button><button class="card" data-tab="editPlan"><span class="lab">Make a plan</span><span class="st">Pick the habits to work on</span></button></div>' + ageTrend(end) + paceTrend(end) + '<p class="note" id="paceNote">Years, from the six months up to the end of that week. Built from published studies of large groups, so it is a rough guide and not a diagnosis. Each habit is zero at its target and can move the total by up to 3 years. Lean body mass counts only with a body fat share in Your details.</p>';
     },
     stressSet,
