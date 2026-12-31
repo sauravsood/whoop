@@ -1,6 +1,7 @@
 // Compares ways of finding sleep stages on real nights, and shows what the stress line rests on after waking.
 //   node tools/compare-nights.js data.json profile.json YYYY-MM-DD [YYYY-MM-DD ...]
 // data.json as for tools/screens.js, profile.json as for its --profile. Prints summaries only: keep them out of the repo.
+// USUAL=20,23 before the command gives the usual share of deep and REM sleep, in percent.
 // stage-candidate.json is a model trained on the same lab nights as src/scores.js, with varied copies of them
 // (larger swings, restless spells, waking in between). The app does not use it.
 process.env.TZ = process.env.STRAP_TZ || 'Asia/Kolkata'; // days are cut at the wearer's midnight, wherever this runs
@@ -8,7 +9,7 @@ const fs = require('fs'), path = require('path'), app = path.join(__dirname, '..
 const appAt = path.resolve(app); const S = require(path.join(appAt, 'src/scores.js')), p = require(path.join(appAt, 'tools/profile.js'))(prof), MODEL = JSON.parse(fs.readFileSync(path.join(__dirname, 'stage-candidate.json')));
 const SRC = fs.readFileSync(path.join(appAt, 'src/scores.js'), 'utf8'), i0 = SRC.indexOf('  const SM = {'), i1 = SRC.indexOf(' };', i0) + 3, cut0 = SRC.indexOf('    b: [', i0);
 const sm = SRC.slice(i0, i1), rest = /, a: \[\[[\s\S]*?pi: \[[^\]]*\]/.exec(sm)[0];
-const m2 = { exports: {} }; new Function('module', 'exports', SRC.slice(0, i0) + '  const SM = { w: ' + JSON.stringify(MODEL.w) + ', b: ' + JSON.stringify(MODEL.b) + rest + ' };' + SRC.slice(i1))(m2, m2.exports); const V = m2.exports;
+const m2 = { exports: {} }; new Function('module', 'exports', 'require', SRC.slice(0, i0) + '  const SM = { w: ' + JSON.stringify(MODEL.w) + ', b: ' + JSON.stringify(MODEL.b) + rest + ' };' + SRC.slice(i1))(m2, m2.exports, () => require('../src/stages.js')); const V = m2.exports;
 const d = JSON.parse(fs.readFileSync(path.resolve(file))), pct = (v) => Math.round(100 * v) + '%', qt = (v, q) => { const x = v.slice().sort((a, b) => a - b); return x.length ? x[Math.min(x.length - 1, Math.floor(q * x.length))] : null; }, f1 = (v) => (v == null ? '--' : (+v).toFixed(1));
 const NAMES = ['hr', 'rr', 'motion', 'accel', 'temp', 'steps', 'sleep', 'activity', 'quality', 'spo2'], days = [], MIN = 60000;
 for (const key of keys) { const w = S.dayWindow(key), cut = {}; for (const k of NAMES) cut[k] = (d[k] || []).filter((x) => x[0] >= w.from && x[0] < w.to).sort((a, b) => a[0] - b[0]); days.push([key, cut, S.analyzeDay(key, cut, p)]); }
@@ -32,9 +33,11 @@ days.forEach(([key, cut], di) => {
   out.v = show('varied model', V.stagesOf(h)); show('varied model, sleep only', only(V, h)); show('varied model, own spread', V.stagesOf(scale(h)));
   for (const k of [2, 4]) show('model now, heart rate evened out over ' + k * 2 + ' pieces', S.stagesOf(h.map((_, i) => { const l = h.slice(Math.max(0, i - k), i + k + 1); return qt(l, 0.5); })));
   if (mv) { show('with movement', S.stagesOf(h, mv)); show('with movement, own spread', S.stagesOf(scale(h), mv)); show('movement, no turning', S.stagesOf(h, mv.map((x) => [x[0], x[1], 0]))); } else console.log('  no movement data');
-  const raw = cut.rr.filter((x) => x[0] >= s.bed - 120000 && x[0] < s.wake + 120000), bs = require('./beat-stages.js'), got = bs.measure(raw, s.bed, n), be = bs.stages(raw, s.bed, n, wake);
+  const raw = cut.rr.filter((x) => x[0] >= s.bed - 120000 && x[0] < s.wake + 120000), bs = require('../src/stages.js'), got = bs.measure(raw, s.bed, n); let be = bs.stages(raw, s.bed, n, wake);
   console.log('  beats: ' + raw.length + ', following the one before ' + pct(raw.filter((x) => x[2]).length / Math.max(1, raw.length)) + (got ? '' : ', too few usable'));
-  out.b = be ? show('BEAT MODEL', be) : null; if (be) for (const ms of [10, 20]) { let q = 1; const rnd = () => (q = (q * 16807) % 2147483647) / 2147483647 - 0.5; show('beat model, ' + ms + ' ms of error added', bs.stages(raw.map((x) => [x[0], x[1] + 3.46 * ms * rnd(), x[2]]), s.bed, n, wake) || st); }
+  show('beat model as read', bs.stages(raw, s.bed, n, wake, null, true) || st); show('beat model, amount leaning on adults', bs.stages(raw, s.bed, n, wake) || st);
+  const own = process.env.USUAL ? { d: +process.env.USUAL.split(',')[0], r: +process.env.USUAL.split(',')[1] } : null; if (own) be = bs.stages(raw, s.bed, n, wake, own);
+  out.b = be ? show(own ? 'BEAT MODEL, leaning on own usual' : 'BEAT MODEL', be) : null; if (be) for (const ms of [10, 20]) { let q = 1; const rnd = () => (q = (q * 16807) % 2147483647) / 2147483647 - 0.5; show('beat model, ' + ms + ' ms of error added', bs.stages(raw.map((x) => [x[0], x[1] + 3.46 * ms * rnd(), x[2]]), s.bed, n, wake, own) || st); }
   const P = S.stageProbs(h), rr = cut.rr.filter((x) => x[0] >= s.bed && x[0] < s.wake && x[1] > 300 && x[1] < 2000);
   console.log('per 20 min: heart rate, lowest-highest half minute | RMSSD | breathing-like share of beat change | awake min | chance of light, deep, REM | minutes deep: now, varied, beats | minutes REM: now, beats');
   for (let i = 0; i < n; i += 40) { const e = Math.min(n, i + 40), l = h.slice(i, e), a = s.bed + i * 30000, b = s.bed + e * 30000, x = []; let q = 0; for (let j = 1; j < rr.length; j++) if (rr[j][0] >= a && rr[j][0] < b && rr[j][2]) { const v = rr[j][1] - rr[j - 1][1]; if (Math.abs(v) < 300) x.push(v); } for (let j = 1; j < x.length; j++) if (x[j] * x[j - 1] < 0) q++;

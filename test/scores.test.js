@@ -193,6 +193,13 @@ t('movement joins the sleep stages when most of the night has it', () => {
   const i = Math.round((ds + 3.1 * H - a.bed) / 30000); assert.strictEqual(a.stages[i], 'w', 'twelve restless minutes read as awake');
   const m = S.moves(night(9), ds, 480); assert.ok(m[10][0] === 0 && m[370][1] > 0.8); assert.strictEqual(S.moves(night(2), ds, 960), null);
 });
+t('stages from heartbeats: cover the night, keep the band\'s waking, lean on the usual amount', () => {
+  const B = require('../src/stages.js'), n = 900, rr = []; let x = 0, s = 5; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647 - 0.5;
+  while (x < n * 30000) { const h = x / 36e5, deep = Math.floor(h * 2) % 4 === 1, ms = 1100 + (deep ? 45 : 25) * Math.sin(x / 1000 * 2 * Math.PI * 0.24) + (deep ? 5 : 60) * Math.sin(x / 1000 * 2 * Math.PI * 0.02) + 30 * rnd(); x += ms; rr.push([x, Math.round(ms), 1]); }
+  const wake = Array.from({ length: n }, (_, i) => i >= 400 && i < 420), go = (u) => B.stages(rr, 0, n, wake, u), sh = (st, c) => (100 * (st.split(c).length - 1)) / (n - 20), a = go({ d: 12, r: 20 }), b = go({ d: 28, r: 20 });
+  assert.strictEqual(a.length, n); assert.ok(/^w{20}$/.test(a.slice(400, 420)) && !a.slice(0, 400).includes('w')); assert.ok(sh(b, 'd') > sh(a, 'd') + 8, sh(a, 'd') + ' ' + sh(b, 'd'));
+  assert.strictEqual(B.stages(rr.slice(0, 5000), 0, n, wake), null, 'too few beats');
+});
 t('sleep stages: too short gives none, and the labels cover the whole night', () => {
   assert.strictEqual(S.stagesOf([50, 51]), null); const s = one.sleep; assert.strictEqual(s.stages.length, Math.floor((s.wake - s.bed) / 30000)); near(s.min.w + s.min.l + s.min.d + s.min.r, s.stages.length / 2, 0.01); assert.ok(/^[wldr]+$/.test(s.stages));
 });

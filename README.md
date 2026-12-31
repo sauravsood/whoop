@@ -50,7 +50,7 @@ The band records one summary per second by itself, whether or not a phone is nea
 
 ## Fonts and data
 
-Text is set in Metropolis (Unlicense). Numbers use a renamed subset of D-DIN (SIL Open Font License, `src/fonts/OFL.txt`). The sleep stage model was trained on sleep-accel from PhysioNet (Walch et al. 2019, Open Data Commons Attribution License).
+Text is set in Metropolis (Unlicense). Numbers use a renamed subset of D-DIN (SIL Open Font License, `src/fonts/OFL.txt`). The sleep stage model was trained on sleep-accel from PhysioNet (Walch et al. 2019, Open Data Commons Attribution License), the one from heartbeats on the Haaglanden Medisch Centrum sleep staging database from PhysioNet (Alvarez-Estevez and Rijsman 2022, CC BY 4.0).
 
 ## Outside the app
 
